@@ -1,0 +1,39 @@
+{#
+  2.3 (published_spaces): the owner's published spaces and the search over their public pages.
+  Variables: layout, scope, spaces (list<WikiPublishedSpace>), query, results (null or list<WikiPublishedArticle>),
+  search_form (WikiSearchType, GET, no CSRF).
+#}
+{% extends layout %}
+{% trans_default_domain 'NowoWikiBundle' %}
+
+{% block title %}{{ 'wiki.published.title'|trans }}{% endblock %}
+
+{% block body %}
+    <h1>{{ 'wiki.published.title'|trans }}</h1>
+    {{ form_start(search_form, {attr: {class: 'nowo-wiki-published__search', role: 'search'}}) }}
+    {{ form_widget(search_form) }}
+    <button type="submit">{{ 'wiki.published.search'|trans }}</button>
+    {{ form_end(search_form) }}
+    {% if results is not null %}
+        <section class="nowo-wiki-published__results" aria-live="polite">
+            <h2>{{ 'wiki.published.results'|trans({'%query%': query}) }}</h2>
+            {% if results is empty %}
+                <p>{{ 'wiki.published.no_results'|trans }}</p>
+            {% else %}
+                <ul>
+                    {% for article in results %}
+                        <li>
+                            <a href="{{ path('nowo_wiki_published_page', {scope: scope, spaceSlug: article.spaceSlug, pageSlug: article.pageSlug}) }}">{{ article.title }}</a>
+                            {% if article.excerpt is not empty %}<p>{{ article.excerpt }}</p>{% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </section>
+    {% endif %}
+    <ul class="nowo-wiki-published__spaces">
+        {% for space in spaces %}
+            <li><a href="{{ path('nowo_wiki_published_space', {scope: scope, spaceSlug: space.slug}) }}">{{ space.name }}</a></li>
+        {% endfor %}
+    </ul>
+{% endblock %}

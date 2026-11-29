@@ -12,6 +12,7 @@
 - [Page layout (1.29)](#page-layout-129)
 - [REST API (1.24, spec 218)](#rest-api-124-spec-218)
 - [SearchKit provider (1.44)](#searchkit-provider-144)
+- [Published spaces (2.3)](#published-spaces-23)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Limits and DoS](#limits-and-dos)
@@ -319,6 +320,34 @@ leaks through titles, excerpts, counts, filters or recents):
 | Host entity manager (audit VN-3) | The group re-reads its candidates and their ancestors with `HINT_REFRESH`. When the wiki's entity manager is the host's own (no `database.private_entity_manager`), a search in the same request as an unflushed change the host made to a `WikiPage` overwrites that change in memory (the page and its parent chain get the database state back); flush before searching, or use the private entity manager. Nothing is written either way |
 | Logging | None: no query text, no record data |
 | Worker mode | Stateless services (nothing memoised; every hook resolves the viewer, the spaces and the rows again); tests reuse one container across viewers and right changes with no `kernel.reset`. Read-only: no write, flush, clear, transaction or reset of any entity manager, no route of its own |
+
+## Published spaces (2.3)
+
+Off by default. With `published_spaces.enabled` the `nowo_wiki_published` routes are anonymous by design; everything
+else stays behind the host's firewall and the space checker.
+
+- **Deny by default.** A page is readable only when it is marked published **and** its space is published **and**
+  neither is archived (nor the space purging) **and** the page was saved once. The rule is applied in SQL on every read;
+  owner id and slugs are compared again byte for byte (look-alike collations).
+- **Tenant isolation.** Every read takes one owner (`WikiPublishedScope`); another owner's spaces are never listed and
+  never searched. Hidden is **404, never 403**: an unknown scope, an owner without a published space, another owner's
+  space and a hidden page give the same answer.
+- **No personal data.** No comments, history, revisions, author or editor names or ids, member badges, avatars or
+  provenance; mentions are not resolved to a person; the search hits carry no author field.
+- **No leaking links.** In the public body a link to a page that is not public (by `[[wiki:…]]` or by a plain link to any
+  route of the private wiki or its API) reads as plain text: no URL, slug, id or title of the target. A body over the
+  renderer's limits is never shown (its raw text could hold page ids).
+- **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL; host file
+  references and host leaf directives are not resolved in the public render. A public attachment route is not part of
+  2.3.
+- **Caching.** Public answers carry `Cache-Control: public, max-age=<max_age>` and a strong `ETag` of the exact body
+  (304 when it matches); a 404 is never marked public. No session is read or started and no cookie is set (the search
+  form is GET without CSRF). After unpublishing, a shared cache may serve the old page for up to `max_age` seconds:
+  keep it short or purge the cache.
+- **Publication rights.** Publishing needs the space's `Manage` (overridable per action by `nowo_wiki.space.access_check`);
+  each change is audited by an event and a log line with ids only.
+- **Host duties.** Mount the routes outside login-only firewalls, set the content security policy of the public layout,
+  rate-limit the public search if the application is exposed to abuse.
 
 ## Secrets and cryptography
 

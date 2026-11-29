@@ -62,6 +62,7 @@ Root key: `nowo_wiki`.
 - [History timeline (1.15)](#history-timeline-115)
 - [Favourites, recents and backlinks (1.45)](#favourites-recents-and-backlinks-145)
 - [Comments (1.16)](#comments-116)
+- [Published spaces (2.3)](#published-spaces-23)
 - [Avatars (1.16)](#avatars-116)
 - [Search text (1.16)](#search-text-116)
 - [Sanitizer allowlist (1.11)](#sanitizer-allowlist-111)
@@ -473,6 +474,44 @@ erases them with the person's comments and actor labels; `WikiCommentService::ex
 Both are always available and act on every table of the two that exists, whatever the switches say now. The backlink
 index holds no personal data. Since 2.0.1 the same command also exports (`collab_seed_claims`) and clears the person's
 co-editing seed claims (see [Collaboration](#collaboration-113)).
+
+## Published spaces (2.3)
+
+```yaml
+nowo_wiki:
+    published_spaces:
+        enabled: true            # literal boolean; off (default) = no service, route or column
+        owner_scope_type: team   # default scope resolver: the {scope} URL segment is an owner id of this kind (team | user)
+        scope_resolver: null     # service id of a WikiPublishedScopeResolverInterface (segment <-> owner)
+        max_age: 300             # Cache-Control max-age of the public pages (0-86400; 0 = no-cache, revalidate)
+        search_limit: 20         # hits of the public search page (1-50)
+        layout: null             # Twig template the public pages extend (blocks title, body); null = the bundle's minimal layout
+```
+
+A page is **public** when it is marked published, its space is published (not archived, not being purged), the page
+is not archived or trashed and it was saved once. Columns (mapped only with the option on; DDL in
+[UPGRADING](UPGRADING.md#to-230)): `<prefix>_spaces.published_at`, `<prefix>_pages.published_at`,
+`<prefix>_pages.publish_version`.
+
+The anonymous routes are a separate resource the application imports where it wants them, outside every firewall that
+requires a login:
+
+```yaml
+# config/routes/nowo_wiki_published.yaml
+nowo_wiki_published:
+    resource: .
+    type: nowo_wiki_published
+    prefix: /kb
+```
+
+| Route | Path | Answer |
+|-------|------|--------|
+| `nowo_wiki_published_spaces` | `GET /{scope}` (`?q=`, `?space=`) | the owner's published spaces; with `q` the search over their public pages |
+| `nowo_wiki_published_space` | `GET /{scope}/{spaceSlug}` | the space's public pages |
+| `nowo_wiki_published_page` | `GET /{scope}/{spaceSlug}/{pageSlug}` | the public page |
+
+`{scope}` accepts `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`; a custom scope resolver gives segments of that form. See
+[USAGE](USAGE.md#published-spaces-public-knowledge-base-23) and [SECURITY](SECURITY.md#published-spaces-23).
 
 ## Comments (1.16)
 

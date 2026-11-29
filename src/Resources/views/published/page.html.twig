@@ -1,0 +1,22 @@
+{#
+  2.3 (published_spaces): a public page — title, public breadcrumb, body rendered for the public, last update.
+  Variables: layout, scope, view (WikiPublishedPageView). No comment, history, author or editor data.
+#}
+{% extends layout %}
+{% trans_default_domain 'NowoWikiBundle' %}
+
+{% block title %}{{ view.page.title }} · {{ view.space.name }}{% endblock %}
+
+{% block body %}
+    <nav aria-label="{{ 'wiki.published.breadcrumbs'|trans }}">
+        <a href="{{ path('nowo_wiki_published_space', {scope: scope, spaceSlug: view.space.slug}) }}">{{ view.space.name }}</a>
+        {% for crumb in view.breadcrumbs %}
+            › <a href="{{ path('nowo_wiki_published_page', {scope: scope, spaceSlug: view.space.slug, pageSlug: crumb.slug}) }}">{{ crumb.title }}</a>
+        {% endfor %}
+    </nav>
+    <article class="nowo-wiki-published__page">
+        <h1>{{ view.page.title }}</h1>
+        <div class="nowo-wiki-published__body">{{ view.html|nowo_wiki_safe_html }}</div>
+        <p class="nowo-wiki-published__updated">{{ 'wiki.published.updated'|trans({'%date%': view.page.updatedAt|nowo_wiki_datetime(app.request.locale|default(null))}) }}</p>
+    </article>
+{% endblock %}

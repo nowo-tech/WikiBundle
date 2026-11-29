@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/2.3.0-published-spaces`
 **Created**: 2026-11-29
-**Status**: In progress for 2.3.0
+**Status**: Implemented for 2.3.0
 **Input**: A host publishes one or more spaces of an owner (a tenant, a team) as a public knowledge base. Only pages
 marked published are public, read-only, without comments, revisions or author names, with a search over public pages
 only; a suggester of the host searches the same pages to insert a public link in a reply.

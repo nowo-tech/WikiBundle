@@ -72,6 +72,7 @@ use Nowo\WikiBundle\Doctrine\WikiEntityManagerProvider;
 use Nowo\WikiBundle\Doctrine\WikiExactKeyColumns;
 use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\Doctrine\WikiSpaceCollationListener;
+use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\History\WikiActorLabels;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
@@ -123,6 +124,20 @@ use Nowo\WikiBundle\Provenance\NullWikiWriteProvenanceProvider;
 use Nowo\WikiBundle\Provenance\WikiProvenanceAuthorErasedListener;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenanceErasure;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenanceProviderInterface;
+use Nowo\WikiBundle\Published\WikiPublicationOperations;
+use Nowo\WikiBundle\Published\WikiPublicationOperationsInterface;
+use Nowo\WikiBundle\Published\WikiPublishedArticleSearch;
+use Nowo\WikiBundle\Published\WikiPublishedArticleSearchInterface;
+use Nowo\WikiBundle\Published\WikiPublishedBodyRenderer;
+use Nowo\WikiBundle\Published\WikiPublishedController;
+use Nowo\WikiBundle\Published\WikiPublishedOwnerIdScopeResolver;
+use Nowo\WikiBundle\Published\WikiPublishedPageResolver;
+use Nowo\WikiBundle\Published\WikiPublishedPages;
+use Nowo\WikiBundle\Published\WikiPublishedReader;
+use Nowo\WikiBundle\Published\WikiPublishedReaderInterface;
+use Nowo\WikiBundle\Published\WikiPublishedRouteLoader;
+use Nowo\WikiBundle\Published\WikiPublishedScopeResolverInterface;
+use Nowo\WikiBundle\Published\WikiPublishedUrls;
 use Nowo\WikiBundle\Query\WikiPageQuery;
 use Nowo\WikiBundle\Query\WikiPageQueryInterface;
 use Nowo\WikiBundle\Query\WikiSpaceQuery;
@@ -601,6 +616,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $this->registerApi($container, $loader, $config);
         $this->registerSpaceLifecycle($container, $config);
         $this->registerReadModel($container, $config);
+        $this->registerPublishedSpaces($container, $config);
         $this->registerSearchKitProvider($container, $config);
         $this->registerRequestBoundary($container);
         $this->registerMemberBadgesAndProvenance($container, $emProviderRef, $config);
@@ -1404,6 +1420,81 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(WikiArchivedSpaceAccessChecker::class, (new Definition(WikiArchivedSpaceAccessChecker::class))
             ->setDecoratedService(WikiSpaceAccessCheckerInterface::class)
             ->setArgument('$inner', new Reference('.inner')));
+    }
+
+    /**
+     * 2.3: published spaces (`published_spaces.enabled`): the public read model, search and publication ports (public
+     * aliases), the public render (with Milkdown: its public environment and page resolver), the scope resolver, the
+     * anonymous controller and the `nowo_wiki_published` route loader. Off: nothing is registered.
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerPublishedSpaces(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{enabled: bool, owner_scope_type: string, scope_resolver: string|null, max_age: int, search_limit: int, layout: string|null} $published */
+        $published = $config['published_spaces'];
+        if (!$published['enabled']) {
+            return;
+        }
+        $entityManager = new Reference(WikiEntityManagerProvider::class);
+        $container->setDefinition(WikiPublishedPages::class, (new Definition(WikiPublishedPages::class))->setArgument('$entityManager', $entityManager));
+        if (is_string($published['scope_resolver']) && $published['scope_resolver'] !== '') {
+            $container->setAlias(WikiPublishedScopeResolverInterface::class, $published['scope_resolver']);
+        } else {
+            $container->setDefinition(WikiPublishedOwnerIdScopeResolver::class, (new Definition(WikiPublishedOwnerIdScopeResolver::class))
+                ->setArgument('$ownerScopeType', WikiSpaceOwnerScope::from($published['owner_scope_type'])));
+            $container->setAlias(WikiPublishedScopeResolverInterface::class, WikiPublishedOwnerIdScopeResolver::class);
+        }
+        $container->setDefinition(WikiPublishedUrls::class, (new Definition(WikiPublishedUrls::class))
+            ->setArgument('$scopes', new Reference(WikiPublishedScopeResolverInterface::class))
+            ->setArgument('$urlGenerator', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        if ($container->hasDefinition(MilkdownWikiMarkdownRenderer::class)) {
+            $container->setDefinition(WikiPublishedPageResolver::class, (new Definition(WikiPublishedPageResolver::class))
+                ->setArgument('$pages', new Reference(WikiPublishedPages::class))
+                ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
+                ->setArgument('$renderContext', new Reference(WikiRenderContext::class)));
+            $container->getDefinition(MilkdownWikiMarkdownRenderer::class)->setArgument('$publicPages', new Reference(WikiPublishedPageResolver::class));
+        }
+        $container->setDefinition(WikiPublishedBodyRenderer::class, (new Definition(WikiPublishedBodyRenderer::class))
+            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class))
+            ->setArgument('$sanitizer', new Reference(WikiHtmlSanitizerInterface::class))
+            ->setArgument('$renderContext', new Reference(WikiRenderContext::class))
+            ->setArgument('$pages', new Reference(WikiPublishedPages::class))
+            ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
+            ->setArgument('$matcher', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$translator', new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        $container->setDefinition(WikiPublishedReader::class, (new Definition(WikiPublishedReader::class))
+            ->setArgument('$pages', new Reference(WikiPublishedPages::class))
+            ->setArgument('$body', new Reference(WikiPublishedBodyRenderer::class)));
+        $container->setAlias(WikiPublishedReaderInterface::class, WikiPublishedReader::class)->setPublic(true);
+        $container->setDefinition(WikiPublishedArticleSearch::class, (new Definition(WikiPublishedArticleSearch::class))
+            ->setArgument('$pages', new Reference(WikiPublishedPages::class))
+            ->setArgument('$search', new Reference(WikiSearchService::class))
+            ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
+            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class)));
+        $container->setAlias(WikiPublishedArticleSearchInterface::class, WikiPublishedArticleSearch::class)->setPublic(true);
+        $container->setDefinition(WikiPublicationOperations::class, (new Definition(WikiPublicationOperations::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+            ->setArgument('$pages', new Reference(WikiPageRepositoryInterface::class))
+            ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
+            ->setArgument('$dispatcher', new Reference('event_dispatcher'))
+            ->setArgument('$deferral', new Reference(WikiEventDeferral::class))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+        $container->setAlias(WikiPublicationOperationsInterface::class, WikiPublicationOperations::class)->setPublic(true);
+        $container->setDefinition(WikiPublishedController::class, (new Definition(WikiPublishedController::class))
+            ->setArgument('$reader', new Reference(WikiPublishedReaderInterface::class))
+            ->setArgument('$search', new Reference(WikiPublishedArticleSearchInterface::class))
+            ->setArgument('$scopes', new Reference(WikiPublishedScopeResolverInterface::class))
+            ->setArgument('$twig', new Reference('twig'))
+            ->setArgument('$forms', new Reference('form.factory'))
+            ->setArgument('$layout', is_string($published['layout']) && $published['layout'] !== '' ? $published['layout'] : '@NowoWikiBundle/published/layout.html.twig')
+            ->setArgument('$maxAge', $published['max_age'])
+            ->setArgument('$searchLimit', $published['search_limit'])
+            ->setPublic(true)
+            ->addTag('controller.service_arguments'));
+        $container->setDefinition(WikiPublishedRouteLoader::class, (new Definition(WikiPublishedRouteLoader::class))->addTag('routing.loader'));
     }
 
     /**

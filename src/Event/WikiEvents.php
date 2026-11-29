@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Event;
 
+use Nowo\WikiBundle\Published\WikiPagePublicationEvent;
 use Nowo\WikiBundle\Service\WikiPageArchivedEvent;
 use Nowo\WikiBundle\Service\WikiPageSavedEvent;
 
@@ -140,9 +141,9 @@ final class WikiEvents
     /** 2.3: a space's publication was taken back ({@see WikiSpaceLifecycleEvent}, action `unpublish`). */
     public const SPACE_UNPUBLISHED = 'nowo_wiki.space.unpublished';
 
-    /** 2.3: a page was marked published ({@see \Nowo\WikiBundle\Published\WikiPagePublicationEvent}). */
+    /** 2.3: a page was marked published ({@see WikiPagePublicationEvent}). */
     public const PAGE_PUBLISHED = 'nowo_wiki.page.published';
 
-    /** 2.3: a page's published mark was taken back ({@see \Nowo\WikiBundle\Published\WikiPagePublicationEvent}). */
+    /** 2.3: a page's published mark was taken back ({@see WikiPagePublicationEvent}). */
     public const PAGE_UNPUBLISHED = 'nowo_wiki.page.unpublished';
 }

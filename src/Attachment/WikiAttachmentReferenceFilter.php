@@ -67,6 +67,29 @@ final readonly class WikiAttachmentReferenceFilter
     }
 
     /**
+     * 2.3 (`published_spaces`, deny by default): removes every attachment reference — images go, links lose their
+     * {@code href} (their text stays). No query.
+     *
+     * @param string $html sanitized HTML
+     *
+     * @return string filtered HTML
+     */
+    public static function withoutAttachments(string $html): string
+    {
+        $html = (string) preg_replace_callback(
+            '#<img\b[^>]*\ssrc="([^"]*)"[^>]*>#i',
+            static fn (array $m): string => preg_match(self::ID_PATTERN, $m[1]) === 1 ? '' : $m[0],
+            $html,
+        );
+
+        return (string) preg_replace_callback(
+            '#<a\b([^>]*?)\shref="([^"]*)"([^>]*)>#i',
+            static fn (array $m): string => preg_match(self::ID_PATTERN, $m[2]) === 1 ? '<a' . $m[1] . $m[3] . '>' : $m[0],
+            $html,
+        );
+    }
+
+    /**
      * @param list<string> $allowed attachment ids of the space
      */
     private function isForeign(string $url, array $allowed): bool

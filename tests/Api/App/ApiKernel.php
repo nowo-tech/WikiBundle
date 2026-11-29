@@ -235,5 +235,9 @@ final class ApiKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->import('.', 'nowo_wiki');
+        // 2.3: the anonymous routes of published spaces, when the test turns them on.
+        if (($this->wiki['published_spaces']['enabled'] ?? false) === true) {
+            $routes->import('.', 'nowo_wiki_published')->prefix('/kb');
+        }
     }
 }

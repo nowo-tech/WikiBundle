@@ -20,7 +20,7 @@ final readonly class WikiPublishedArticle
      * @param string $excerpt plain-text excerpt around the match (no markup; never text of a page that is not public)
      * @param DateTimeImmutable $updatedAt last change of the page
      * @param array{scope: string, spaceSlug: string, pageSlug: string}|null $routeParameters parameters of the public page
-     *                                                                                           route; null when the scope has no public URL segment
+     *                                                                                        route; null when the scope has no public URL segment
      * @param string|null $url absolute public URL of the page; null when the public routes are not loaded
      */
     public function __construct(

@@ -244,10 +244,7 @@ final readonly class WikiMetadataListener
             return;
         }
         foreach ($fields as $field) {
-            if (!isset($metadata->fieldMappings[$field])) {
-                continue;
-            }
-            unset($metadata->fieldNames[$metadata->fieldMappings[$field]->columnName], $metadata->fieldMappings[$field]);
+            unset($metadata->fieldNames[($metadata->fieldMappings[$field] ?? null)?->columnName ?? ''], $metadata->fieldMappings[$field]);
         }
     }
 

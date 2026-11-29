@@ -29,24 +29,24 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
 interface WikiPublicationOperationsInterface
 {
     /**
-     * @throws WikiSpaceNotFoundException|WikiSpaceAccessDeniedException|WikiSpaceStateException|WikiSpaceVersionConflictException
+     * @throws WikiSpaceAccessDeniedException|WikiSpaceNotFoundException|WikiSpaceStateException|WikiSpaceVersionConflictException
      */
     public function publishSpace(string $spaceId, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiSpaceSnapshot;
 
     /**
-     * @throws WikiSpaceNotFoundException|WikiSpaceAccessDeniedException|WikiSpaceVersionConflictException
+     * @throws WikiSpaceAccessDeniedException|WikiSpaceNotFoundException|WikiSpaceVersionConflictException
      */
     public function unpublishSpace(string $spaceId, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiSpaceSnapshot;
 
     /**
      * @param int|null $expectedVersion the page's publish version the caller read ({@see WikiPagePublication::$version})
      *
-     * @throws WikiPageNotFoundException|WikiSpaceNotFoundException|WikiSpaceAccessDeniedException|WikiSpaceStateException|WikiPublishVersionConflictException
+     * @throws WikiPageNotFoundException|WikiPublishVersionConflictException|WikiSpaceAccessDeniedException|WikiSpaceNotFoundException|WikiSpaceStateException
      */
     public function publishPage(string $pageId, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiPagePublication;
 
     /**
-     * @throws WikiPageNotFoundException|WikiSpaceNotFoundException|WikiSpaceAccessDeniedException|WikiPublishVersionConflictException
+     * @throws WikiPageNotFoundException|WikiPublishVersionConflictException|WikiSpaceAccessDeniedException|WikiSpaceNotFoundException
      */
     public function unpublishPage(string $pageId, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiPagePublication;
 

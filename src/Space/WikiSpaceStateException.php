@@ -30,8 +30,13 @@ final class WikiSpaceStateException extends RuntimeException
     {
         parent::__construct(match ($reason) {
             self::NOT_ARCHIVED => 'Archive the space before purging it.',
-            self::ARCHIVED     => $action === WikiSpaceLifecycleAction::Icon ? 'Bring the space back before changing its icon.' : 'Bring the space back before renaming it.',
-            default            => 'The space is being purged.',
+            self::ARCHIVED     => match ($action) {
+                WikiSpaceLifecycleAction::Icon        => 'Bring the space back before changing its icon.',
+                WikiSpaceLifecycleAction::Publish     => 'Bring the space back before publishing it.',
+                WikiSpaceLifecycleAction::PublishPage => 'Bring the space back before publishing its pages.',
+                default                               => 'Bring the space back before renaming it.',
+            },
+            default => 'The space is being purged.',
         });
     }
 }

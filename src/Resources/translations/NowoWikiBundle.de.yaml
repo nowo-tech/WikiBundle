@@ -1,4 +1,14 @@
 wiki:
+  # 2.3: published spaces (public knowledge base).
+  published:
+    title: "Wissensdatenbank"
+    search: "Suchen"
+    results: "Ergebnisse für „%query%“"
+    no_results: "Kein öffentlicher Artikel passt."
+    empty_space: "Noch keine öffentlichen Artikel."
+    breadcrumbs: "Brotkrümelnavigation"
+    updated: "Aktualisiert am %date%"
+    too_large: "Dieser Inhalt ist zu groß, um ihn hier anzuzeigen."
   # 1.29: accessible name of the scroll box around a table of the page body.
   table_scroll: 'Tabelle'
   code_block: 'Codeblock'
