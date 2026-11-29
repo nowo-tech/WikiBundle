@@ -9,6 +9,8 @@ wiki:
     breadcrumbs: "Percorso di navigazione"
     updated: "Aggiornato il %date%"
     too_large: "Questo contenuto è troppo grande per essere mostrato qui."
+    too_short: "Digita almeno %count% caratteri."
+    hidden_link: "Contenuto non visibile"
   # 1.29: accessible name of the scroll box around a table of the page body.
   table_scroll: 'Tabella'
   code_block: 'Blocco di codice'

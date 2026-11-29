@@ -16,6 +16,8 @@ use Nowo\WikiBundle\Published\WikiPublishedPageResolver;
 use Nowo\WikiBundle\Published\WikiPublishedReaderInterface;
 use Nowo\WikiBundle\Published\WikiPublishedRouteLoader;
 use Nowo\WikiBundle\Published\WikiPublishedScopeResolverInterface;
+use Nowo\WikiBundle\Published\WikiPublishedSlugSpaceSegmentResolver;
+use Nowo\WikiBundle\Published\WikiPublishedSpaceSegmentResolverInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -46,18 +48,23 @@ final class WikiExtensionPublishedSpacesTest extends TestCase
             self::assertTrue($container->getAlias($alias)->isPublic(), $alias);
         }
         self::assertSame(WikiPublishedOwnerIdScopeResolver::class, (string) $container->getAlias(WikiPublishedScopeResolverInterface::class));
+        self::assertSame(WikiPublishedSlugSpaceSegmentResolver::class, (string) $container->getAlias(WikiPublishedSpaceSegmentResolverInterface::class));
         self::assertSame(WikiSpaceOwnerScope::User, $container->getDefinition(WikiPublishedOwnerIdScopeResolver::class)->getArgument('$ownerScopeType'));
         self::assertEquals(new Reference(WikiPublishedPageResolver::class), $container->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$publicPages'));
         $controller = $container->getDefinition(WikiPublishedController::class);
         self::assertSame('base.html.twig', $controller->getArgument('$layout'));
         self::assertSame(60, $controller->getArgument('$maxAge'));
+        self::assertNull($controller->getArgument('$searchRateLimiter'));
         self::assertTrue($container->getDefinition(WikiPublishedRouteLoader::class)->hasTag('routing.loader'));
         self::assertTrue($container->getDefinition(WikiMetadataListener::class)->getArgument('$publishedSpacesEnabled'));
     }
 
     public function testHostScopeResolver(): void
     {
-        $container = $this->load(['published_spaces' => ['enabled' => true, 'scope_resolver' => 'app.kb_scopes']]);
+        $container = $this->load(['published_spaces' => ['enabled' => true, 'scope_resolver' => 'app.kb_scopes', 'space_segment_resolver' => 'app.kb_segments', 'search_rate_limiter' => 'limiter.kb', 'search_min_length' => 4]]);
+        self::assertSame('app.kb_segments', (string) $container->getAlias(WikiPublishedSpaceSegmentResolverInterface::class));
+        self::assertEquals(new Reference('limiter.kb'), $container->getDefinition(WikiPublishedController::class)->getArgument('$searchRateLimiter'));
+        self::assertSame(4, $container->getDefinition(WikiPublishedController::class)->getArgument('$searchMinLength'));
 
         self::assertSame('app.kb_scopes', (string) $container->getAlias(WikiPublishedScopeResolverInterface::class));
         self::assertFalse($container->hasDefinition(WikiPublishedOwnerIdScopeResolver::class));

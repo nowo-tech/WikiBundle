@@ -7,12 +7,15 @@ namespace Nowo\WikiBundle\Published;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Markdown\WikiMarkdownLimitsInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
+use Nowo\WikiBundle\Search\WikiPlainText;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
+use function array_filter;
 use function array_values;
 use function count;
 use function max;
+use function mb_strlen;
 use function min;
 use function trim;
 
@@ -24,11 +27,19 @@ use function trim;
  */
 final readonly class WikiPublishedArticleSearch implements WikiPublishedArticleSearchInterface
 {
+    /** Shortest query searched by default (`published_spaces.search_min_length`). */
+    public const DEFAULT_MIN_LENGTH = 3;
+
+    /** Rows of the text pass per hit asked for. */
+    private const TEXT_ROWS_FACTOR = 4;
+
     public function __construct(
         private WikiPublishedPages $pages,
         private WikiSearchService $search,
         private WikiPublishedUrls $urls,
+        private WikiPublishedBodyRenderer $body,
         private ?WikiMarkdownRendererInterface $renderer = null,
+        private int $minLength = self::DEFAULT_MIN_LENGTH,
     ) {
     }
 
@@ -36,14 +47,15 @@ final readonly class WikiPublishedArticleSearch implements WikiPublishedArticleS
     {
         $query = trim($query);
         $limit = min(max($limit, 1), self::MAX_LIMIT);
-        if ($query === '') {
+        if ($query === '' || mb_strlen($query) < max(1, $this->minLength)) {
             return [];
         }
         if ($spaceSlug === null) {
-            $spaces = $this->pages->spaces($scope);
+            $spaces = array_values(array_filter($this->pages->spaces($scope), fn (WikiSpace $space): bool => $this->urls->spaceSegment($space) !== null));
         } else {
-            $space  = $this->pages->space($scope, $spaceSlug);
-            $spaces = $space instanceof WikiSpace ? [$space] : [];
+            $slug   = $this->urls->spaceSlug($scope, $spaceSlug);
+            $space  = $slug === null ? null : $this->pages->space($scope, $slug);
+            $spaces = $space instanceof WikiSpace && $this->urls->spaceSegment($space) === $spaceSlug ? [$space] : [];
         }
         if ($spaces === []) {
             return [];
@@ -51,19 +63,26 @@ final readonly class WikiPublishedArticleSearch implements WikiPublishedArticleS
 
         $limits = $this->renderer instanceof WikiMarkdownLimitsInterface ? $this->renderer : null;
         $found  = [];
-        foreach ([true, false] as $titlesOnly) {
-            foreach ($this->pages->matching($spaces, $query, $titlesOnly, WikiPublishedPages::MAX_ROWS) as $row) {
+        // Audit ZEM-L1: about `$limit` rows per pass (titles: `$limit`; text: a few times more, as private URLs and
+        // over-limit bodies drop candidates), never the whole budget for an anonymous request.
+        foreach ([[true, $limit], [false, min($limit * self::TEXT_ROWS_FACTOR, WikiPublishedPages::MAX_ROWS)]] as [$titlesOnly, $rows]) {
+            if (count($found) >= $limit) {
+                break;
+            }
+            foreach ($this->pages->matching($spaces, $query, $titlesOnly, $rows) as $row) {
                 $page = $row[0];
                 if (isset($found[$page->getId()]) || count($found) >= $limit) {
                     continue;
                 }
-                $hit = $this->search->plainTextHit($page, $row['contentHtml'], $row['contentText'], $row['contentMarkdown'], $query, $limits);
+                // Audit ZEM-M1: private wiki URLs in the text neither match nor reach the excerpt.
+                $text = $this->body->publicText($page->getSpace(), $row['contentText'] ?? WikiPlainText::fromHtml($row['contentHtml'] ?? ''));
+                $hit  = $this->search->plainTextHit($page, $row['contentHtml'], $text, $row['contentMarkdown'], $query, $limits);
                 if ($hit === null) {
                     continue;
                 }
                 $found[$page->getId()] = new WikiPublishedArticle(
                     $page->getId(),
-                    $page->getSpace()->getSlug(),
+                    (string) $this->urls->spaceSegment($page->getSpace()),
                     $page->getSlug(),
                     $page->getTitle(),
                     $hit['excerpt'],

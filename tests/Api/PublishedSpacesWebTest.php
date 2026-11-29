@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Api;
 
+use Nowo\WikiBundle\Doctrine\WikiEntityManagerProvider;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiAction;
@@ -22,13 +23,16 @@ use Nowo\WikiBundle\Published\WikiPublishedScope;
 use Nowo\WikiBundle\Published\WikiPublishVersionConflictException;
 use Nowo\WikiBundle\Service\WikiPageNotFoundException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
+use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Space\WikiSpaceStateException;
 use Nowo\WikiBundle\Space\WikiSpaceVersionConflictException;
+use Nowo\WikiBundle\Tests\Api\App\ApiKernel;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use ReflectionClass;
 use ReflectionProperty;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
@@ -77,8 +81,11 @@ final class PublishedSpacesWebTest extends ApiTestCase
         $this->guide    = $this->page($this->eng, 'Guide', "Read [[wiki:{$this->faq->getId()}]] and [[wiki:{$this->secret->getId()}]].\n\n"
             . '[plain faq](/tools/wiki/spaces/eng/pages/faq) [plain secret](/tools/wiki/spaces/eng/pages/secret-roadmap) '
             . '[space](/tools/wiki/spaces/eng) [index](/tools/wiki) [external](https://example.org/x) [mail](mailto:a@example.org) '
-            . "[other host](https://elsewhere.example/tools/wiki/spaces/eng/pages/secret-roadmap) [relative](pages/secret-roadmap) [anchor](#top)\n\n"
-            . "![file](/tools/wiki/spaces/eng/attachments/0b6b1c2e-1111-4222-8333-944455556666)\n\nAsk @ana about widgets.");
+            . "[other host](https://elsewhere.example/tools/wiki/spaces/eng/pages/secret-roadmap) [relative](notes/intro) [anchor](#top)\n\n"
+            . "![file](/tools/wiki/spaces/eng/attachments/0b6b1c2e-1111-4222-8333-944455556666) ![upper](/tools/wiki/spaces/eng/%41ttachments/0B6B1C2E-1111-4222-8333-944455556666)\n\n"
+            . 'Bare https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap, auto <https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap> '
+            . 'public <https://app.example/tools/wiki/spaces/eng/pages/faq> code `/tools/wiki/spaces/eng/pages/secret-roadmap` '
+            . "[https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap](https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap).\n\nAsk @ana about widgets.");
         $foreignPage = $this->page($foreign, 'Foreign widgets', 'Widgets of another tenant.');
 
         $dispatcher = self::getContainer()->get(EventDispatcherInterface::class);
@@ -214,7 +221,20 @@ final class PublishedSpacesWebTest extends ApiTestCase
         self::assertStringNotContainsString('href="/tools/wiki', $html);
         self::assertStringContainsString('href="https://example.org/x"', $html);
         self::assertStringContainsString('href="mailto:a', $html);
-        self::assertStringContainsString('elsewhere.example', $html);
+        // Audit ZEM-M1: absolute links on any host, bare URLs, autolinks and URLs in code never show a hidden page.
+        self::assertStringNotContainsString('elsewhere.example', $html);
+        self::assertStringContainsString('other host', $html);
+        self::assertStringNotContainsString('secret-roadmap', $html, 'no slug of the hidden page in any form');
+        self::assertStringNotContainsString('app.example', $html);
+        self::assertStringContainsString('public <a href="/kb/owner-1/eng/faq">/kb/owner-1/eng/faq</a>', $html);
+        self::assertStringContainsString('Bare Content not visible,', $html);
+        self::assertStringNotContainsString('0B6B1C2E', $html);
+
+        // A forged Host header changes nothing (the request host never decides what is private).
+        $this->client->request('GET', '/kb/owner-1/eng/guide', [], [], ['HTTP_HOST' => 'app.example']);
+        $forged = (string) $this->client->getResponse()->getContent();
+        self::assertStringNotContainsString('secret-roadmap', $forged);
+        self::assertSame('Accept-Language', $this->client->getResponse()->headers->get('Vary'));
         self::assertStringNotContainsString('0b6b1c2e-1111-4222-8333-944455556666', $html);
         self::assertStringContainsString('&#64;ana about widgets', $html, 'a mention stays as written, never a name or link');
         self::assertStringNotContainsString('u-ana', $html);
@@ -232,6 +252,57 @@ final class PublishedSpacesWebTest extends ApiTestCase
         self::assertNotNull($after);
         self::assertStringContainsString('Secret Roadmap', $after->html);
         self::assertNotSame($view->etag, $after->etag);
+    }
+
+    public function testShortQueryIsNotSearched(): void
+    {
+        $this->client->request('GET', '/kb/owner-1', ['q' => 'wi']);
+        self::assertStringContainsString('Type at least 3 characters.', (string) $this->client->getResponse()->getContent());
+    }
+
+    public function testBreadcrumbsAreReadAgainAfterAnotherWorkerChangedAnAncestor(): void
+    {
+        $billing = $this->reader()->page($this->scope(), 'eng', 'billing');
+        self::assertNotNull($billing);
+        self::assertSame(['FAQ'], array_map(static fn (WikiPublishedPageSummary $crumb): string => $crumb->title, $billing->breadcrumbs));
+
+        // Another worker (a second kernel on the same database) renames, then unpublishes the parent.
+        $other = new ApiKernel(self::$apiConfig, self::$wikiConfig, self::$withFirewall, self::$legacySpaceChecker, self::$debug, self::$slugLocator);
+        $other->boot();
+        $container = $other->getContainer()->get('test.service_container');
+        self::assertInstanceOf(ContainerInterface::class, $container);
+        $wiki = $container->get(WikiEntityManagerProvider::class);
+        self::assertInstanceOf(WikiEntityManagerProvider::class, $wiki);
+        $wiki->get()->getConnection()->executeStatement("UPDATE wiki_pages SET title = 'FAQ (renamed)' WHERE id = ?", [$this->faq->getId()]);
+        $renamed = $this->reader()->page($this->scope(), 'eng', 'billing');
+        self::assertNotNull($renamed);
+        self::assertSame(['FAQ (renamed)'], array_map(static fn (WikiPublishedPageSummary $crumb): string => $crumb->title, $renamed->breadcrumbs));
+
+        $otherOps = $container->get(WikiPublicationOperationsInterface::class);
+        self::assertInstanceOf(WikiPublicationOperationsInterface::class, $otherOps);
+        $otherOps->unpublishPage($this->faq->getId());
+        $other->shutdown();
+
+        $after = $this->reader()->page($this->scope(), 'eng', 'billing');
+        self::assertNotNull($after);
+        self::assertSame([], $after->breadcrumbs);
+    }
+
+    public function testArchiveAndTrashTakeThePublicationBack(): void
+    {
+        $em   = $this->wikiEm();
+        $page = $em->find(WikiPage::class, $this->faq->getId());
+        self::assertInstanceOf(WikiPage::class, $page);
+        $this->pages()->archive($page, $this->ana);
+        $this->pages()->unarchive($em->find(WikiPage::class, $this->faq->getId()) ?? $page, $this->ana);
+        self::assertFalse($this->ops()->pagePublication($this->faq->getId())->isPublished(), 'unarchiving never republishes');
+
+        $lifecycle = self::getContainer()->get(WikiSpaceLifecycleInterface::class);
+        self::assertInstanceOf(WikiSpaceLifecycleInterface::class, $lifecycle);
+        $lifecycle->archiveSpace($this->eng->getId());
+        self::assertFalse($lifecycle->unarchiveSpace($this->eng->getId())->isPublished(), 'unarchiving the space never republishes it');
+        $this->client->request('GET', '/kb/owner-1/eng/guide');
+        self::assertSame(404, $this->client->getResponse()->getStatusCode());
     }
 
     public function testBreadcrumbsShowPublicAncestorsOnly(): void
@@ -267,6 +338,13 @@ final class PublishedSpacesWebTest extends ApiTestCase
 
         self::assertSame([], $search->search($this->scope(), 'Falcon'), 'the unpublished page body is never searched');
         self::assertSame([], $search->search($this->scope(), 'Codename'));
+        // Audit ZEM-M1: a slug that appears only in private URLs is neither matched nor excerpted.
+        self::assertSame([], $search->search($this->scope(), 'roadmap'));
+        foreach ($search->search($this->scope(), 'widgets') as $hit) {
+            self::assertStringNotContainsString('secret-roadmap', $hit->excerpt);
+        }
+        // Audit ZEM-L1: a query below search_min_length (3) gives no hit.
+        self::assertSame([], $search->search($this->scope(), 'wi'));
         self::assertSame([], $search->search($this->scope(), '   '));
         self::assertSame([], $search->search($this->scope(), 'widgets', 10, 'nope'));
         self::assertSame([], $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'owner-2'), 'widgets'));
@@ -274,6 +352,8 @@ final class PublishedSpacesWebTest extends ApiTestCase
         self::assertCount(3, $search->search($this->scope(), 'widgets', 500, 'eng'));
         $foreign = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'owner-9'), 'widgets');
         self::assertSame(['foreign-widgets'], array_map(static fn (WikiPublishedArticle $a): string => $a->pageSlug, $foreign));
+        // The title pass alone fills a limit of one.
+        self::assertCount(1, $search->search($this->scope(), 'faq', 1));
         // A title match comes first.
         self::assertSame('faq', $search->search($this->scope(), 'faq')[0]->pageSlug);
     }

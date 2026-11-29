@@ -14,7 +14,7 @@ final readonly class WikiPublishedArticle
 {
     /**
      * @param string $pageId page id (UUID; stable across renames, for a host that stores the suggestion)
-     * @param string $spaceSlug slug of the published space
+     * @param string $spaceSlug public segment of the published space (the host's mapping; by default its slug)
      * @param string $pageSlug page slug
      * @param string $title page title
      * @param string $excerpt plain-text excerpt around the match (no markup; never text of a page that is not public)

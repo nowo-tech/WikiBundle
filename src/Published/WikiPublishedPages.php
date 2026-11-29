@@ -110,6 +110,30 @@ final readonly class WikiPublishedPages
     }
 
     /**
+     * Audit ZEM-L2: a page of the space by id, read again from the database (whatever the identity map holds: in worker
+     * mode another worker may have renamed, unpublished or trashed it), public or not; null when it is gone or elsewhere.
+     */
+    public function fresh(WikiSpace $space, string $id): ?WikiPage
+    {
+        /** @var list<WikiPage> $pages */
+        $pages = $this->manager()->createQueryBuilder()
+            ->select('p')
+            ->from(WikiPage::class, 'p')
+            ->where('p.id = :id')
+            ->andWhere('p.space = :space')
+            ->setParameter('id', $id)
+            ->setParameter('space', $space)
+            ->getQuery()->setHint(Query::HINT_REFRESH, true)->getResult();
+        foreach ($pages as $page) {
+            if ($page->getId() === $id) {
+                return $page;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The public pages among these ids whose space is a public space of the scope (page links of a public render).
      *
      * @param list<string> $ids

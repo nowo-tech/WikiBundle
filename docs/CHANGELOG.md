@@ -343,7 +343,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.page.unpublished`); optional anonymous routes (`type: nowo_wiki_published`). Hidden is 404, never 403; another
   owner's space is never listed; no comments, history, author or editor data; links to pages that are not public read
   as plain text; attachments are left out. New columns (only with the option on): `wiki_spaces.published_at`,
-  `wiki_pages.published_at`, `wiki_pages.publish_version` — see UPGRADING.
+  `wiki_pages.published_at`, `wiki_pages.publish_version` — see UPGRADING. Private wiki URLs never reach the public
+  page or search (any host, bare URLs, autolinks, code; the request `Host` is never trusted); search reads about
+  `search_limit` rows per pass, needs `search_min_length` characters (3) and can be limited with `search_rate_limiter`;
+  `space_segment_resolver` (`WikiPublishedSpaceSegmentResolverInterface`) maps the internal space slug to the public
+  `{spaceSlug}` segment everywhere (links, breadcrumbs, search hits, `?space=`), the internal slug then 404s;
+  breadcrumb ancestors are read fresh (worker mode); archiving or trashing clears the published mark; answers carry
+  `Vary: Accept-Language`.
+- `WikiPage::archive()` and archiving a space (`WikiSpace::changeArchived(true)`) clear the published mark (only
+  meaningful with `published_spaces.enabled`); the attachment filter of public pages decodes entities and
+  percent-escapes and ignores letter case.
 
 ## [2.2.0] - 2026-11-29
 

@@ -9,12 +9,16 @@ use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Twig\Environment;
 
 use function hash;
 use function in_array;
 use function is_string;
+use function max;
+use function mb_strlen;
 use function mb_substr;
+use function time;
 use function trim;
 
 /**
@@ -37,18 +41,33 @@ final readonly class WikiPublishedController
         private string $layout = '@NowoWikiBundle/published/layout.html.twig',
         private int $maxAge = 300,
         private int $searchLimit = 20,
+        private int $searchMinLength = WikiPublishedArticleSearch::DEFAULT_MIN_LENGTH,
+        private ?RateLimiterFactoryInterface $searchRateLimiter = null,
     ) {
     }
 
     public function spaces(Request $request, string $scope): Response
     {
+        $query    = $request->query->get('q');
+        $query    = is_string($query) ? mb_substr(trim($query), 0, 200) : '';
+        $tooShort = $query !== '' && mb_strlen($query) < $this->searchMinLength;
+        if ($query !== '' && !$tooShort && $this->searchRateLimiter instanceof RateLimiterFactoryInterface) {
+            // Audit ZEM-L1 / host request: the host's limiter, per client address, on searches only (pages and indexes
+            // are cacheable), before anything is read: the same answer for a known and an unknown scope.
+            $limit = $this->searchRateLimiter->create('nowo_wiki_published:' . ($request->getClientIp() ?? 'unknown'))->consume();
+            if (!$limit->isAccepted()) {
+                return new Response('Too Many Requests', Response::HTTP_TOO_MANY_REQUESTS, [
+                    'Retry-After'   => (string) max(1, $limit->getRetryAfter()->getTimestamp() - time()),
+                    'Cache-Control' => 'no-store',
+                    'Content-Type'  => 'text/plain; charset=UTF-8',
+                ]);
+            }
+        }
         $owner  = $this->scope($scope);
         $spaces = $this->reader->spaces($owner);
         if ($spaces === []) {
             throw new NotFoundHttpException();
         }
-        $query     = $request->query->get('q');
-        $query     = is_string($query) ? mb_substr(trim($query), 0, 200) : '';
         $spaceSlug = $request->query->get('space');
         $slugs     = [];
         foreach ($spaces as $space) {
@@ -64,7 +83,9 @@ final readonly class WikiPublishedController
             'scope'       => $scope,
             'spaces'      => $spaces,
             'query'       => $query,
-            'results'     => $query === '' ? null : $this->search->search($owner, $query, $this->searchLimit, $spaceSlug),
+            'too_short'   => $tooShort,
+            'min_length'  => $this->searchMinLength,
+            'results'     => $query === '' ? null : ($tooShort ? [] : $this->search->search($owner, $query, $this->searchLimit, $spaceSlug)),
             'search_form' => $form->createView(),
         ]);
     }
@@ -102,6 +123,8 @@ final readonly class WikiPublishedController
     {
         $response = new Response($this->twig->render($template, ['layout' => $this->layout] + $vars));
         $response->setPublic();
+        // Audit ZEM-I2: the texts follow the request locale, which a host may take from Accept-Language.
+        $response->setVary('Accept-Language');
         $response->setMaxAge($this->maxAge);
         if ($this->maxAge === 0) {
             $response->headers->addCacheControlDirective('no-cache');

@@ -231,6 +231,11 @@ class WikiPage
         $this->archivedAt = new DateTimeImmutable();
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
+        // 2.3 (audit ZEM-L3): archiving (and trashing, which archives) takes the published mark back, so unarchiving or
+        // restoring never republishes without a new decision.
+        if ($this->publishedAt instanceof DateTimeImmutable) {
+            $this->changePublished(false);
+        }
     }
 
     /**

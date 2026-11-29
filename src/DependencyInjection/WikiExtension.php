@@ -137,6 +137,8 @@ use Nowo\WikiBundle\Published\WikiPublishedReader;
 use Nowo\WikiBundle\Published\WikiPublishedReaderInterface;
 use Nowo\WikiBundle\Published\WikiPublishedRouteLoader;
 use Nowo\WikiBundle\Published\WikiPublishedScopeResolverInterface;
+use Nowo\WikiBundle\Published\WikiPublishedSlugSpaceSegmentResolver;
+use Nowo\WikiBundle\Published\WikiPublishedSpaceSegmentResolverInterface;
 use Nowo\WikiBundle\Published\WikiPublishedUrls;
 use Nowo\WikiBundle\Query\WikiPageQuery;
 use Nowo\WikiBundle\Query\WikiPageQueryInterface;
@@ -1431,7 +1433,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerPublishedSpaces(ContainerBuilder $container, array $config): void
     {
-        /** @var array{enabled: bool, owner_scope_type: string, scope_resolver: string|null, max_age: int, search_limit: int, layout: string|null} $published */
+        /** @var array{enabled: bool, owner_scope_type: string, scope_resolver: string|null, space_segment_resolver: string|null, max_age: int, search_limit: int, search_min_length: int, search_rate_limiter: string|null, layout: string|null} $published */
         $published = $config['published_spaces'];
         if (!$published['enabled']) {
             return;
@@ -1445,9 +1447,16 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 ->setArgument('$ownerScopeType', WikiSpaceOwnerScope::from($published['owner_scope_type'])));
             $container->setAlias(WikiPublishedScopeResolverInterface::class, WikiPublishedOwnerIdScopeResolver::class);
         }
+        if (is_string($published['space_segment_resolver']) && $published['space_segment_resolver'] !== '') {
+            $container->setAlias(WikiPublishedSpaceSegmentResolverInterface::class, $published['space_segment_resolver']);
+        } else {
+            $container->setDefinition(WikiPublishedSlugSpaceSegmentResolver::class, new Definition(WikiPublishedSlugSpaceSegmentResolver::class));
+            $container->setAlias(WikiPublishedSpaceSegmentResolverInterface::class, WikiPublishedSlugSpaceSegmentResolver::class);
+        }
         $container->setDefinition(WikiPublishedUrls::class, (new Definition(WikiPublishedUrls::class))
             ->setArgument('$scopes', new Reference(WikiPublishedScopeResolverInterface::class))
-            ->setArgument('$urlGenerator', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+            ->setArgument('$urlGenerator', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$spaces', new Reference(WikiPublishedSpaceSegmentResolverInterface::class)));
         if ($container->hasDefinition(MilkdownWikiMarkdownRenderer::class)) {
             $container->setDefinition(WikiPublishedPageResolver::class, (new Definition(WikiPublishedPageResolver::class))
                 ->setArgument('$pages', new Reference(WikiPublishedPages::class))
@@ -1465,13 +1474,16 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$translator', new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(WikiPublishedReader::class, (new Definition(WikiPublishedReader::class))
             ->setArgument('$pages', new Reference(WikiPublishedPages::class))
-            ->setArgument('$body', new Reference(WikiPublishedBodyRenderer::class)));
+            ->setArgument('$body', new Reference(WikiPublishedBodyRenderer::class))
+            ->setArgument('$urls', new Reference(WikiPublishedUrls::class)));
         $container->setAlias(WikiPublishedReaderInterface::class, WikiPublishedReader::class)->setPublic(true);
         $container->setDefinition(WikiPublishedArticleSearch::class, (new Definition(WikiPublishedArticleSearch::class))
             ->setArgument('$pages', new Reference(WikiPublishedPages::class))
             ->setArgument('$search', new Reference(WikiSearchService::class))
             ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
-            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class)));
+            ->setArgument('$body', new Reference(WikiPublishedBodyRenderer::class))
+            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class))
+            ->setArgument('$minLength', $published['search_min_length']));
         $container->setAlias(WikiPublishedArticleSearchInterface::class, WikiPublishedArticleSearch::class)->setPublic(true);
         $container->setDefinition(WikiPublicationOperations::class, (new Definition(WikiPublicationOperations::class))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
@@ -1492,6 +1504,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$layout', is_string($published['layout']) && $published['layout'] !== '' ? $published['layout'] : '@NowoWikiBundle/published/layout.html.twig')
             ->setArgument('$maxAge', $published['max_age'])
             ->setArgument('$searchLimit', $published['search_limit'])
+            ->setArgument('$searchMinLength', $published['search_min_length'])
+            ->setArgument('$searchRateLimiter', is_string($published['search_rate_limiter']) && $published['search_rate_limiter'] !== '' ? new Reference($published['search_rate_limiter']) : null)
             ->setPublic(true)
             ->addTag('controller.service_arguments'));
         $container->setDefinition(WikiPublishedRouteLoader::class, (new Definition(WikiPublishedRouteLoader::class))->addTag('routing.loader'));

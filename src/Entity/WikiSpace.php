@@ -157,6 +157,11 @@ class WikiSpace
         $this->archivedAt = $archived ? new DateTimeImmutable() : null;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
+        // 2.3 (audit ZEM-L3): archiving takes the knowledge-base publication back; unarchiving never republishes.
+        if ($archived) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->publishedAt = null;
+        }
     }
 
     /**

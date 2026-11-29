@@ -143,6 +143,7 @@ final class WikiPublishedPartsTest extends TestCase
         self::assertStringContainsString('href="/tools/wiki/spaces/kb/pages/x"', $html);
         self::assertStringNotContainsString('0b6b1c2e', $html);
         self::assertStringContainsString('/logo.png', $html);
+        self::assertSame('see /tools/wiki/spaces/kb/pages/x', $body->publicText($page->getSpace(), 'see /tools/wiki/spaces/kb/pages/x'), 'without a router nothing is matched');
     }
 
     public function testBodyOfAMarkdownRevisionWithAPlainRendererOrOverTheLimits(): void
@@ -177,13 +178,13 @@ final class WikiPublishedPartsTest extends TestCase
             new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver()),
             new UrlMatcher($routes, $context),
         );
-        $html = $body->render($page, new WikiPageRevision($page, 1, '<p><a href="https://kb.test">root</a> <a href="/index.php/missing">missing</a> <a href="/index.php/host">host</a> <a href="/closure">closure</a> <a href="https://KB.test/index.php/wiki?a=1">private</a></p>', null));
+        $html = $body->render($page, new WikiPageRevision($page, 1, '<p><a href="https://kb.test">root</a> <a href="/index.php/missing">missing</a> <a href="/index.php/host">host</a> <a href="/closure">closure</a> <a href="https://KB.test/index.php/wiki?a=1">private</a> see https://example.org/y.</p>', null));
 
         self::assertStringContainsString('href="https://kb.test"', $html);
         self::assertStringContainsString('href="/index.php/missing"', $html);
         self::assertStringContainsString('href="/index.php/host"', $html);
         self::assertStringContainsString('href="/closure"', $html);
-        self::assertStringContainsString(' private</p>', $html, 'a link to the private wiki index reads as text');
+        self::assertStringContainsString(' private see https://example.org/y.</p>', $html, 'a link to the private wiki index reads as text; other URLs stay');
     }
 
     public function testControllerWithoutMaxAgeAsksToRevalidate(): void

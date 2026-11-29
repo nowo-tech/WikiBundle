@@ -188,6 +188,11 @@ nowo_wiki_published:
     prefix: /kb
 ```
 
+Optional keys: `search_min_length` (3), `search_rate_limiter` (null), `space_segment_resolver` (null), `owner_scope_type`, `scope_resolver`,
+`max_age`, `search_limit`, `layout` (see [CONFIGURATION](CONFIGURATION.md#published-spaces-23)). Use a scope resolver
+with an opaque public slug when owner ids are sequential or spaces belong to users, and a space segment resolver when
+space slugs carry internal ids.
+
 Then publish a space and mark its pages published through `Nowo\WikiBundle\Published\WikiPublicationOperationsInterface`
 (see [USAGE](USAGE.md#published-spaces-public-knowledge-base-23)).
 

@@ -20,17 +20,32 @@ use function substr;
  */
 final readonly class WikiPublishedReader implements WikiPublishedReaderInterface
 {
+    /** Ancestors read at most for a breadcrumb. */
+    private const MAX_DEPTH = 64;
+
     public function __construct(
         private WikiPublishedPages $pages,
         private WikiPublishedBodyRenderer $body,
+        private WikiPublishedUrls $urls,
     ) {
+    }
+
+    /** A public space of the scope by its public segment (the host's mapping), or null. */
+    private function spaceBySegment(WikiPublishedScope $scope, string $segment): ?WikiSpace
+    {
+        $slug  = $this->urls->spaceSlug($scope, $segment);
+        $space = $slug === null ? null : $this->pages->space($scope, $slug);
+
+        return $space instanceof WikiSpace && $this->urls->spaceSegment($space) === $segment ? $space : null;
     }
 
     public function spaces(WikiPublishedScope $scope): array
     {
         $spaces = [];
         foreach ($this->pages->spaces($scope) as $space) {
-            $spaces[] = $this->publishedSpace($space);
+            if ($this->urls->spaceSegment($space) !== null) {
+                $spaces[] = $this->publishedSpace($space);
+            }
         }
 
         return $spaces;
@@ -38,7 +53,7 @@ final readonly class WikiPublishedReader implements WikiPublishedReaderInterface
 
     public function space(WikiPublishedScope $scope, string $spaceSlug): ?WikiPublishedSpaceIndex
     {
-        $space = $this->pages->space($scope, $spaceSlug);
+        $space = $this->spaceBySegment($scope, $spaceSlug);
         if (!$space instanceof WikiSpace) {
             return null;
         }
@@ -57,22 +72,25 @@ final readonly class WikiPublishedReader implements WikiPublishedReaderInterface
 
     public function page(WikiPublishedScope $scope, string $spaceSlug, string $pageSlug): ?WikiPublishedPageView
     {
-        $space    = $this->pages->space($scope, $spaceSlug);
+        $space    = $this->spaceBySegment($scope, $spaceSlug);
         $page     = $space instanceof WikiSpace ? $this->pages->page($space, $pageSlug) : null;
         $revision = $page?->getCurrentRevision();
         if (!$space instanceof WikiSpace || !$page instanceof WikiPage || !$revision instanceof WikiPageRevision) {
             return null;
         }
 
-        // The breadcrumb: public ancestors, root first; a hidden ancestor ends it (nothing above it is shown).
+        // The breadcrumb: public ancestors, root first; a hidden ancestor ends it (nothing above it is shown). Each ancestor
+        // is read again (audit ZEM-L2: never a stale row of a long-running worker's identity map).
         $trail = [];
         $seen  = [$page->getId() => true];
-        for ($node = $page->getParent(); $node instanceof WikiPage && !isset($seen[$node->getId()]); $node = $node->getParent()) {
-            $seen[$node->getId()] = true;
-            if (!WikiPublishedPages::isPublic($node) || $node->getSpace()->getId() !== $space->getId()) {
+        for ($id = $page->getParent()?->getId(); $id !== null && !isset($seen[$id]) && count($trail) < self::MAX_DEPTH;) {
+            $seen[$id] = true;
+            $node      = $this->pages->fresh($space, $id);
+            if (!$node instanceof WikiPage || !WikiPublishedPages::isPublic($node)) {
                 break;
             }
             $trail[] = $node;
+            $id      = $node->getParent()?->getId();
         }
         $breadcrumbs = [];
         for ($i = count($trail) - 1; $i >= 0; --$i) {
@@ -101,7 +119,7 @@ final readonly class WikiPublishedReader implements WikiPublishedReaderInterface
 
     private function publishedSpace(WikiSpace $space): WikiPublishedSpace
     {
-        return new WikiPublishedSpace($space->getSlug(), $space->getName(), $space->getIcon(), $space->getPublishedAt() ?? $space->getUpdatedAt());
+        return new WikiPublishedSpace((string) $this->urls->spaceSegment($space), $space->getName(), $space->getIcon(), $space->getPublishedAt() ?? $space->getUpdatedAt());
     }
 
     /**

@@ -483,8 +483,11 @@ nowo_wiki:
         enabled: true            # literal boolean; off (default) = no service, route or column
         owner_scope_type: team   # default scope resolver: the {scope} URL segment is an owner id of this kind (team | user)
         scope_resolver: null     # service id of a WikiPublishedScopeResolverInterface (segment <-> owner)
+        space_segment_resolver: null # service id of a WikiPublishedSpaceSegmentResolverInterface (space slug <-> public {spaceSlug})
         max_age: 300             # Cache-Control max-age of the public pages (0-86400; 0 = no-cache, revalidate)
         search_limit: 20         # hits of the public search page (1-50)
+        search_min_length: 3     # shortest query searched (1-20); shorter: no hit (page and search port)
+        search_rate_limiter: null # service id of a RateLimiterFactory, per client address, on searches only (429)
         layout: null             # Twig template the public pages extend (blocks title, body); null = the bundle's minimal layout
 ```
 
@@ -510,7 +513,13 @@ nowo_wiki_published:
 | `nowo_wiki_published_space` | `GET /{scope}/{spaceSlug}` | the space's public pages |
 | `nowo_wiki_published_page` | `GET /{scope}/{spaceSlug}/{pageSlug}` | the public page |
 
-`{scope}` accepts `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`; a custom scope resolver gives segments of that form. See
+`{scope}` accepts `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`; a custom scope resolver gives segments of that form. The default
+resolver shows the raw owner id: with sequential ids or user-owned spaces configure a resolver with an opaque public
+slug. Likewise `{spaceSlug}` is the space slug unless `space_segment_resolver` maps it: use one when slugs carry
+internal ids. A segment matches `[a-z0-9]+(?:-[a-z0-9]+)*` and is unique per owner; it resolves only when the mapping
+gives it back, so a mapped internal slug answers 404. The route parameter names stay `{scope}`, `{spaceSlug}`,
+`{pageSlug}`; `WikiPublishedSpace::$slug`, `WikiPublishedArticle::$spaceSlug` / `$routeParameters` / `$url` and the
+`?space=` filter all use the public segment. See
 [USAGE](USAGE.md#published-spaces-public-knowledge-base-23) and [SECURITY](SECURITY.md#published-spaces-23).
 
 ## Comments (1.16)

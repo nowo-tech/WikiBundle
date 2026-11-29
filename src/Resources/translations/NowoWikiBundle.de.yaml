@@ -9,6 +9,8 @@ wiki:
     breadcrumbs: "Brotkrümelnavigation"
     updated: "Aktualisiert am %date%"
     too_large: "Dieser Inhalt ist zu groß, um ihn hier anzuzeigen."
+    too_short: "Gib mindestens %count% Zeichen ein."
+    hidden_link: "Inhalt nicht sichtbar"
   # 1.29: accessible name of the scroll box around a table of the page body.
   table_scroll: 'Tabelle'
   code_block: 'Codeblock'

@@ -9,6 +9,8 @@ wiki:
     breadcrumbs: "Kruimelpad"
     updated: "Bijgewerkt op %date%"
     too_large: "Deze inhoud is te groot om hier te tonen."
+    too_short: "Typ minstens %count% tekens."
+    hidden_link: "Inhoud niet zichtbaar"
   # 1.29: accessible name of the scroll box around a table of the page body.
   table_scroll: 'Tabel'
   code_block: 'Codeblok'

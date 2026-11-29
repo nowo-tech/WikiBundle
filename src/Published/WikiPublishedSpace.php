@@ -12,7 +12,7 @@ use DateTimeImmutable;
 final readonly class WikiPublishedSpace
 {
     /**
-     * @param string $slug space slug (unique per owner)
+     * @param string $slug the public `{spaceSlug}` segment (the host's mapping; by default the space slug)
      * @param string $name display name
      * @param string|null $icon UX icon name such as `tabler:book`; null for the default icon
      * @param DateTimeImmutable $publishedAt when the space was published

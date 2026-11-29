@@ -30,10 +30,11 @@ Nothing else is ever readable anonymously. Another owner's space is never listed
 
 | Piece | Kind | Purpose |
 |-------|------|---------|
-| `published_spaces.enabled` / `owner_scope_type` / `scope_resolver` / `max_age` / `search_limit` / `layout` | config | opt-in switch and public route settings |
+| `published_spaces.enabled` / `owner_scope_type` / `scope_resolver` / `max_age` / `search_limit` / `search_min_length` / `search_rate_limiter` / `space_segment_resolver` / `layout` | config | opt-in switch and public route settings |
 | `Published\WikiPublishedReaderInterface` | port (public alias) | `spaces(scope)`, `space(scope, spaceSlug)`, `page(scope, spaceSlug, pageSlug)` |
 | `Published\WikiPublishedArticleSearchInterface` | port (public alias) | `search(scope, query, limit, ?spaceSlug): list<WikiPublishedArticle>` for a host suggester |
 | `Published\WikiPublicationOperationsInterface` | port (public alias) | `publishSpace`, `unpublishSpace`, `publishPage`, `unpublishPage`, `pagePublication` |
+| `Published\WikiPublishedSpaceSegmentResolverInterface` | host port | space slug ⇄ public `{spaceSlug}` segment (default: the slug) |
 | `Published\WikiPublishedScopeResolverInterface` | host port | `{scope}` URL segment ⇄ owner (default: the owner id of `owner_scope_type`) |
 | `Published\WikiPublishedScope`, `WikiPublishedSpace`, `WikiPublishedSpaceIndex`, `WikiPublishedPageSummary`, `WikiPublishedPageView`, `WikiPublishedArticle`, `WikiPagePublication` | value objects | framework-free, no author / editor / revision data |
 | `Published\WikiPublishVersionConflictException` | exception | page publication optimistic lock (409, no `Retry-After`) |
@@ -66,7 +67,16 @@ Nothing else is ever readable anonymously. Another owner's space is never listed
 - **FR-PUB-009**: audit: an info log line (ids only) and an event after each committed change.
 - **FR-PUB-010**: public responses: `Cache-Control: public, max-age=<max_age>` with a strong `ETag` (304 on match),
   no session, no cookie; 404 answers are not cacheable as public.
-- **FR-PUB-011**: stateless services (FrankenPHP worker mode with kernel reset off).
+- **FR-PUB-011**: stateless services (FrankenPHP worker mode with kernel reset off); breadcrumb ancestors read fresh.
+- **FR-PUB-012** (audit ZEM-M1): private wiki URLs (absolute on any host, bare, autolinked, in text or code) never reach
+  the public body or search; the request `Host` never decides what is private.
+- **FR-PUB-013** (audit ZEM-L1): search reads about `search_limit` rows per pass, needs `search_min_length` characters,
+  optional `search_rate_limiter`.
+- **FR-PUB-015** (host request): `space_segment_resolver` maps the internal space slug to the public `{spaceSlug}`
+  segment everywhere; a mapped internal slug answers 404; `search_rate_limiter` answers 429 + `Retry-After`, no-store,
+  before any read.
+- **FR-PUB-014** (audit ZEM-L3): archive and trash clear the published mark; publishing does not freeze a revision;
+  renames break old public links (documented).
 
 ## Out of scope (2.3.0)
 

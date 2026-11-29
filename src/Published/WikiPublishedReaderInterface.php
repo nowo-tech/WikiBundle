@@ -13,14 +13,15 @@ namespace Nowo\WikiBundle\Published;
 interface WikiPublishedReaderInterface
 {
     /**
-     * The owner's published spaces (name order).
+     * The owner's published spaces (name order); spaces without a public segment are left out.
      *
      * @return list<WikiPublishedSpace>
      */
     public function spaces(WikiPublishedScope $scope): array;
 
     /**
-     * A published space of the owner and its public pages, or null.
+     * A published space of the owner and its public pages, or null. `$spaceSlug` is the public segment
+     * ({@see WikiPublishedSpaceSegmentResolverInterface}; by default the space slug).
      */
     public function space(WikiPublishedScope $scope, string $spaceSlug): ?WikiPublishedSpaceIndex;
 

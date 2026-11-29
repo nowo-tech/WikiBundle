@@ -334,16 +334,43 @@ else stays behind the host's firewall and the space checker.
   space and a hidden page give the same answer.
 - **No personal data.** No comments, history, revisions, author or editor names or ids, member badges, avatars or
   provenance; mentions are not resolved to a person; the search hits carry no author field.
-- **No leaking links.** In the public body a link to a page that is not public (by `[[wiki:…]]` or by a plain link to any
-  route of the private wiki or its API) reads as plain text: no URL, slug, id or title of the target. A body over the
-  renderer's limits is never shown (its raw text could hold page ids).
-- **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL; host file
-  references and host leaf directives are not resolved in the public render. A public attachment route is not part of
-  2.3.
+- **No leaking links.** In the public body a link to a page that is not public reads as plain text: no URL, slug, id or
+  title of the target. This covers `[[wiki:…]]` links, links to any route of the private wiki or its API (absolute
+  `http(s)` links are matched on their path **whatever their host**; the request's `Host` never decides what is
+  private), bare URLs and autolinks (a hidden link whose label is a URL reads *Content not visible*), and private URLs
+  written as text or code. A private URL of a public page becomes its public URL. The search matches and excerpts the
+  same scrubbed text, so a slug that appears only in a private URL is never found or printed. Routes with a host
+  requirement are matched with the link's own host (root-relative links: no host). A body over the renderer's limits
+  is never shown (its raw text could hold page ids).
+- **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL, however the
+  URL is written (any letter case, entities and percent-escapes decoded); host file references and host leaf
+  directives are not resolved in the public render. A public attachment route is not part of 2.3.
 - **Caching.** Public answers carry `Cache-Control: public, max-age=<max_age>` and a strong `ETag` of the exact body
   (304 when it matches); a 404 is never marked public. No session is read or started and no cookie is set (the search
   form is GET without CSRF). After unpublishing, a shared cache may serve the old page for up to `max_age` seconds:
   keep it short or purge the cache.
+- **Search cost.** A query shorter than `search_min_length` (3) is not searched; each search reads about `search_limit`
+  rows per pass (titles, then a few times more for text), never the whole table. Set `search_rate_limiter` (a
+  RateLimiterFactory service id) to limit searches per client address: checked before anything is read, `429` with
+  `Retry-After` and `Cache-Control: no-store`, the same body for a known and an unknown scope.
+- **Live content, no frozen revision.** A public page always shows its **current** revision: every later save (editor,
+  co-editing, restore of an old version, import, REST API) is public at once. Publishing is not a review step.
+- **Archive and trash take the publication back.** Archiving or trashing a page clears its published mark, archiving a
+  space clears the space's; unarchiving or restoring never republishes without a new publish call.
+- **Renames break public links.** A renamed page or space gets a new slug and its old public URL answers 404 (no slug
+  history in 2.3).
+- **Public space segment.** `{spaceSlug}` is the space slug unless `space_segment_resolver` maps it; with a mapping the
+  internal slug appears in no public answer and no longer resolves (404, same as unknown). A private URL is recognised
+  only when a private route matches it: a host whose private routes take slugs outside the bundle's pattern (tenant
+  paths) keeps those routes loaded so the matcher sees them.
+- **Public URL segment.** The default `{scope}` is the owner id itself. With sequential ids, or user-owned spaces, it
+  lets anyone learn internal ids and enumerate owners with a knowledge base: configure `scope_resolver` with an opaque
+  or chosen public slug (Beacon uses the organization's public slug).
+- **Layout.** The public layout must not read the user, the session or tokens (CSRF): the answer is cached as public.
+  Answers carry `Vary: Accept-Language`, as the texts follow the request locale.
+- **Worker mode.** Breadcrumb ancestors are read again on every request (never a stale row of a long-running worker).
+  The search port reads through the wiki's private entity manager with a refresh hint: a host calling it inside its own
+  request never sees its own managed objects or unflushed changes touched.
 - **Publication rights.** Publishing needs the space's `Manage` (overridable per action by `nowo_wiki.space.access_check`);
   each change is audited by an event and a log line with ids only.
 - **Host duties.** Mount the routes outside login-only firewalls, set the content security policy of the public layout,

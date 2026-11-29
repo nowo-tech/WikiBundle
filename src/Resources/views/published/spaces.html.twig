@@ -1,7 +1,7 @@
 {#
   2.3 (published_spaces): the owner's published spaces and the search over their public pages.
   Variables: layout, scope, spaces (list<WikiPublishedSpace>), query, results (null or list<WikiPublishedArticle>),
-  search_form (WikiSearchType, GET, no CSRF).
+  search_form (WikiSearchType, GET, no CSRF), too_short / min_length (a query below search_min_length is not searched).
 #}
 {% extends layout %}
 {% trans_default_domain 'NowoWikiBundle' %}
@@ -17,7 +17,9 @@
     {% if results is not null %}
         <section class="nowo-wiki-published__results" aria-live="polite">
             <h2>{{ 'wiki.published.results'|trans({'%query%': query}) }}</h2>
-            {% if results is empty %}
+            {% if too_short|default(false) %}
+                <p>{{ 'wiki.published.too_short'|trans({'%count%': min_length}) }}</p>
+            {% elseif results is empty %}
                 <p>{{ 'wiki.published.no_results'|trans }}</p>
             {% else %}
                 <ul>

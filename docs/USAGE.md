@@ -620,8 +620,28 @@ links to a page that is not public read as plain text (`[[wiki:…]]`: *Content 
 wiki keeps only its label); links to public pages point at their public URL. Mentions stay as written (`@handle`).
 Attachments of the bundle are left out (images removed, links without URL); host file references are not resolved.
 
+**Live content and links**: a public page always shows its current revision, so every later save is public at once
+(publishing does not freeze a version). Renaming a page or space changes its public URL; the old one answers 404.
+Archiving or trashing a page (archiving a space) clears its published mark: unarchive or restore, then publish again.
+
+**Public segments**: `{scope}` comes from `scope_resolver` (default: the owner id) and `{spaceSlug}` from
+`space_segment_resolver` (default: the space slug). A host whose ids appear in owner ids or space slugs maps both to
+public slugs; the internal values then never appear in a public answer.
+
+```php
+final class KbSpaceSegments implements WikiPublishedSpaceSegmentResolverInterface
+{
+    public function segment(WikiPublishedScope $scope, string $spaceSlug): ?string { /* 'org-<id>-handbook' → 'handbook' */ }
+    public function spaceSlug(WikiPublishedScope $scope, string $segment): ?string { /* 'handbook' → 'org-<id>-handbook' */ }
+}
+```
+
+**Search limits**: queries shorter than `search_min_length` (3) are not searched; `search_rate_limiter` limits the
+public search per client address.
+
 **Templates**: `@NowoWikiBundle/published/spaces.html.twig`, `space.html.twig`, `page.html.twig` extend the template of
-`published_spaces.layout` (blocks `title` and `body`). Override them like any bundle template.
+`published_spaces.layout` (blocks `title` and `body`). Override them like any bundle template. The layout must not read
+the user, the session or tokens: the answers are cached as public (`Vary: Accept-Language`).
 
 ## Creating and erasing spaces by id (1.55)
 
