@@ -11,6 +11,7 @@ use Nowo\WikiBundle\Api\WikiApiAuthFailure;
 use Nowo\WikiBundle\Api\WikiApiCredential;
 use Nowo\WikiBundle\Api\WikiApiPrincipal;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiApiAuthenticatorInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
@@ -72,6 +73,8 @@ final readonly class WikiApiRequestListener implements EventSubscriberInterface
         private string $prefix,
         private LoggerInterface $logger = new NullLogger(),
         private ?WikiUserClassPolicy $classes = null,
+        // 2.2: `request_id` of the error answers; null = none (the 2.1 body)
+        private ?WikiRequestCorrelation $correlation = null,
     ) {
     }
 
@@ -94,10 +97,18 @@ final readonly class WikiApiRequestListener implements EventSubscriberInterface
         return $principal instanceof WikiApiPrincipal ? $principal : throw new LogicException('Not an authenticated API request.');
     }
 
-    /** The JSON answer of a refusal: `{"err", "ECODE"}` and its extra fields, with its headers. */
-    public static function answer(WikiApiRefusal $refusal): JsonResponse
+    /**
+     * The JSON answer of a refusal: `{"err", "ECODE"}` and its extra fields, with its headers. 2.2: and `request_id`
+     * when the caller gives one (see {@see WikiRequestCorrelation}); no id, no field.
+     */
+    public static function answer(WikiApiRefusal $refusal, ?string $requestId = null): JsonResponse
     {
-        return new JsonResponse(['err' => $refusal->getMessage(), 'ECODE' => $refusal->ecode] + $refusal->extra, $refusal->status, $refusal->headers);
+        $body = ['err' => $refusal->getMessage(), 'ECODE' => $refusal->ecode] + $refusal->extra;
+        if ($requestId !== null) {
+            $body[WikiRequestCorrelation::FIELD] = $requestId;
+        }
+
+        return new JsonResponse($body, $refusal->status, $refusal->headers);
     }
 
     public function onRequest(RequestEvent $event): void
@@ -110,7 +121,7 @@ final readonly class WikiApiRequestListener implements EventSubscriberInterface
         try {
             $request->attributes->set(self::PRINCIPAL, $this->enter($request));
         } catch (WikiApiRefusal $refusal) {
-            $event->setResponse(self::answer($refusal));
+            $event->setResponse(self::answer($refusal, $this->correlation?->requestId()));
         }
     }
 
@@ -140,7 +151,7 @@ final readonly class WikiApiRequestListener implements EventSubscriberInterface
         if ($refusal->afterCommit) {
             $event->getRequest()->attributes->set(self::AFTER_COMMIT, true);
         }
-        $event->setResponse(self::answer($refusal));
+        $event->setResponse(self::answer($refusal, $this->correlation?->requestId()));
     }
 
     /**

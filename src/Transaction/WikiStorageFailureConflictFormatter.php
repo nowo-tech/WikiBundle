@@ -8,6 +8,7 @@ use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseContext;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseFormatterInterface;
 use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,6 +27,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class WikiStorageFailureConflictFormatter implements ConflictResponseFormatterInterface
 {
+    public function __construct(private ?WikiRequestCorrelation $correlation = null)
+    {
+    }
+
     public function format(Request $request, ConflictResponseContext $context): ?Response
     {
         if ($request->attributes->getBoolean(WikiApiRequestListener::ROUTE_FLAG)) {
@@ -34,7 +39,13 @@ final readonly class WikiStorageFailureConflictFormatter implements ConflictResp
                 WikiApiIdempotencyListener::keepClaim($request);
             }
 
-            return new JsonResponse(['err' => $context->message, 'ECODE' => $context->code->value], $context->status);
+            $body = ['err' => $context->message, 'ECODE' => $context->code->value];
+            $id   = $this->correlation?->requestId();
+            if ($id !== null) {
+                $body[WikiRequestCorrelation::FIELD] = $id; // 2.2 (spec 004)
+            }
+
+            return new JsonResponse($body, $context->status);
         }
         if (WikiStorageFailureSubscriber::isWikiRequest($request) && WikiStorageFailureSubscriber::wantsJson($request)) {
             // Audit SR-WK-I1: the subscriber's JSON answer sets nosniff too.

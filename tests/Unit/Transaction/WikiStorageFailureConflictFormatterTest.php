@@ -9,6 +9,8 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Nowo\TransactionDoctrine\ConflictCode;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseContext;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
+use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureConflictFormatter;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -31,6 +33,26 @@ final class WikiStorageFailureConflictFormatterTest extends TestCase
 
         $committed = (new WikiStorageFailureConflictFormatter())->format(new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true]), $this->context(409, true));
         self::assertSame('CONFLICT_002', json_decode((string) $committed?->getContent(), true)['ECODE']);
+    }
+
+    /** 2.2 (spec 004). */
+    public function testTheRestApiAnswerCarriesTheRequestIdWhenThereIsOne(): void
+    {
+        $provider  = new MutableCorrelationIdProvider('req-9');
+        $formatter = new WikiStorageFailureConflictFormatter(new WikiRequestCorrelation($provider));
+
+        $response = $formatter->format(new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true]), $this->context(409));
+        self::assertSame(['err' => 'Retry later.', 'ECODE' => 'CONFLICT_001', 'request_id' => 'req-9'], json_decode((string) $response?->getContent(), true));
+
+        $provider->id = null;
+        $response     = $formatter->format(new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true]), $this->context(409));
+        self::assertSame(['err' => 'Retry later.', 'ECODE' => 'CONFLICT_001'], json_decode((string) $response?->getContent(), true));
+
+        // The internal JSON endpoints keep their shape.
+        $internal = new Request(attributes: ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::editPage']);
+        $internal->headers->set('Accept', 'application/json');
+        $provider->id = 'req-9';
+        self::assertSame('{"error":"unavailable","code":"CONFLICT_001"}', $formatter->format($internal, $this->context(409))?->getContent());
     }
 
     public function testTheRequestLevelCodeOfTheResponderWins(): void

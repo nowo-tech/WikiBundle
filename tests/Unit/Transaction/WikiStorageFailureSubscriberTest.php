@@ -18,7 +18,9 @@ use Nowo\TransactionDoctrine\WriteUnit\CommitLedger;
 use Nowo\TransactionDoctrine\WriteUnit\CommitMark;
 use Nowo\TransactionDoctrine\WriteUnit\ConcurrencyConflict;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Doctrine\WikiFlusher;
+use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureSubscriber;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -53,6 +55,26 @@ final class WikiStorageFailureSubscriberTest extends TestCase
         self::assertSame('3', $response->headers->get('Retry-After'));
         self::assertSame('CONFLICT_001', $response->headers->get('X-Conflict-Code'));
         self::assertSame(['err' => 'A concurrent request changed the same data. Retry later.', 'ECODE' => 'CONFLICT_001'], json_decode((string) $response->getContent(), true));
+    }
+
+    /** 2.2 (spec 004): both conflict answers of the REST API carry the request id; none without one. */
+    public function testTheApiConflictAnswersCarryTheRequestIdWhenThereIsOne(): void
+    {
+        $provider   = new MutableCorrelationIdProvider('req-7');
+        $subscriber = new WikiStorageFailureSubscriber(null, new WikiRequestCorrelation($provider));
+
+        $lock = $this->event($this->apiRequest(), new TransientStorageFailure(3, 'Deadlock'));
+        $subscriber->onApiException($lock);
+        self::assertSame('req-7', json_decode((string) $lock->getResponse()?->getContent(), true)['request_id']);
+
+        $unique = $this->event($this->apiRequest(), new UniqueConstraintViolationException(self::driver(), null));
+        $subscriber->onApiException($unique);
+        self::assertSame(['err' => 'A concurrent request changed the same data', 'ECODE' => 'WIKI_CONFLICT', 'request_id' => 'req-7'], json_decode((string) $unique->getResponse()?->getContent(), true));
+
+        $provider->id = null;
+        $quiet        = $this->event($this->apiRequest(), new UniqueConstraintViolationException(self::driver(), null));
+        $subscriber->onApiException($quiet);
+        self::assertArrayNotHasKey('request_id', json_decode((string) $quiet->getResponse()?->getContent(), true));
     }
 
     public function testTheApiAnswersAUniqueConflictWith409(): void

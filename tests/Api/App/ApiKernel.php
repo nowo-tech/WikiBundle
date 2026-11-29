@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Api\App;
 
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\HostFileResolverInterface;
 use Nowo\MilkdownEditorBundle\NowoMilkdownEditorBundle;
@@ -157,6 +158,9 @@ final class ApiKernel extends Kernel
         $services = $container->services();
         $services->set('logger', RecordingLogger::class)->public();
         $services->set('app.api_host', ApiTestHost::class)->autowire()->public();
+        // 2.2 (spec 004): the host's correlation provider; its id is ApiCorrelationProvider::$currentId (null: no id).
+        $services->set('app.correlation', ApiCorrelationProvider::class)->public();
+        $services->alias(CorrelationIdProviderInterface::class, 'app.correlation');
         // 1.36 (REQ-ARCH-001): WIKI_TEST_PORTS=twin asks every API host port through its framework-free twin.
         $hostPorts = 'app.api_host';
         $filesPort = 'app.api_files';

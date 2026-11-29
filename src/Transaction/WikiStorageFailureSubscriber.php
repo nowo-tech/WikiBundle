@@ -13,6 +13,7 @@ use Nowo\TransactionDoctrine\WriteUnit\ConcurrencyConflict;
 use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -60,8 +61,9 @@ final readonly class WikiStorageFailureSubscriber implements EventSubscriberInte
 
     /**
      * @param ConflictResponsePolicy|null $policy The shared lock-conflict policy (status, Retry-After); 409 + 1 s when the host did not register nowo-tech/transaction-doctrine's bundle
+     * @param WikiRequestCorrelation|null $correlation 2.2: gives the REST API's conflict answers their `request_id`
      */
-    public function __construct(private ?ConflictResponsePolicy $policy = null)
+    public function __construct(private ?ConflictResponsePolicy $policy = null, private ?WikiRequestCorrelation $correlation = null)
     {
     }
 
@@ -95,12 +97,12 @@ final readonly class WikiStorageFailureSubscriber implements EventSubscriberInte
                 WikiApiIdempotencyListener::keepClaim($request);
             }
             $message = $code->retrySafe() ? 'A concurrent request changed the same data. Retry later.' : self::PARTIAL_MESSAGE;
-            $event->setResponse(WikiApiRequestListener::answer(new WikiApiRefusal($policy->status, $code->value, $message, [], $policy->headersFor($code, $hint))));
+            $event->setResponse(WikiApiRequestListener::answer(new WikiApiRefusal($policy->status, $code->value, $message, [], $policy->headersFor($code, $hint)), $this->correlation?->requestId()));
 
             return;
         }
         if ($this->isConflict($failure)) {
-            $event->setResponse(WikiApiRequestListener::answer(new WikiApiRefusal(Response::HTTP_CONFLICT, 'WIKI_CONFLICT', 'A concurrent request changed the same data')));
+            $event->setResponse(WikiApiRequestListener::answer(new WikiApiRefusal(Response::HTTP_CONFLICT, 'WIKI_CONFLICT', 'A concurrent request changed the same data'), $this->correlation?->requestId()));
         }
     }
 

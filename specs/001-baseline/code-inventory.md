@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-11-25 (2.0.0: every file of `src/` mapped, including 1.52 to 1.56.0 and the 2.0 removals; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 606)
+**Last audited**: 2026-11-29 (2.2.0: `Correlation/WikiRequestCorrelation.php` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 611)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -701,6 +701,12 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Util/WikiTableScroll.php` | Page layout of the read and edit views: compact header, toolbar, path, children, breadcrumb labels, table scroll, date format and the comments list | FR-UI-013 |
 | `Util/WikiTitleDedupe.php` | Page layout of the read and edit views: compact header, toolbar, path, children, breadcrumb labels, table scroll, date format and the comments list | FR-UI-013 |
 
+## Request id of API errors (2.2)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Correlation/WikiRequestCorrelation.php` | The id of the request an API error answers, from the host's correlation provider (none: no field); stateless, worker safe ([`specs/004-request-id`](../004-request-id/spec.md)) | FR-RID-001 / FR-RID-004 / FR-RID-007 |
+
 ## Favourites, recents and backlinks (1.45)
 
 | Source file | Spec section | Requirement IDs |
@@ -730,7 +736,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | `History/WikiRenderedRevisionDiff.php` | Rendered diff of two Markdown revisions | FR-HIST-002 |
 | `History/WikiViewerBlockRenderer.php` | Per-viewer block renderer of the diff | FR-HIST-002 |
 | `Transaction/WikiConflictAnswer.php` | Lock-conflict answer of the favourite toggle | FR-TX-001 |
-| `Transaction/WikiStorageFailureConflictFormatter.php` | Lock-conflict formatter of the wiki's routes | FR-TX-001 |
+| `Transaction/WikiStorageFailureConflictFormatter.php` | Lock-conflict formatter of the wiki's routes; 2.2: carries `request_id` | FR-TX-001 / FR-RID-002 |
 
 ## SearchKit group (1.44 / 1.46 / 1.47)
 

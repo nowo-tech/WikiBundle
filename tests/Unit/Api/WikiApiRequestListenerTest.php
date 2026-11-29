@@ -10,7 +10,9 @@ use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
 use Nowo\WikiBundle\Api\Value\WikiApiRateLimitState;
 use Nowo\WikiBundle\Api\WikiApiLevel;
 use Nowo\WikiBundle\Api\WikiApiPrincipal;
+use Nowo\WikiBundle\Api\WikiApiRefusal;
 use Nowo\WikiBundle\Api\WikiApiWhere;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiApiAuthenticatorInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
@@ -18,6 +20,7 @@ use Nowo\WikiBundle\Security\WikiTokenGuard;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use Nowo\WikiBundle\Tests\Stub\WikiForeignAdminUser;
 use Nowo\WikiBundle\Tests\Stub\WikiSecurityUserDto;
+use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
 use Nowo\WikiBundle\Tests\Support\RecordingLogger;
 use Nowo\WikiBundle\User\WikiRefUser;
 use Nowo\WikiBundle\User\WikiUserClassPolicy;
@@ -80,6 +83,41 @@ final class WikiApiRequestListenerTest extends TestCase
         self::assertSame('{"err":"Server error","ECODE":"SERVER_001"}', $exception->getResponse()?->getContent());
         self::assertSame(['error: Wiki API: unexpected error.'], $logger->lines());
         self::assertSame(RuntimeException::class, $logger->records[0]['context']['exception_class']);
+    }
+
+    /** 2.2 (spec 004): the answer carries the id the host's provider has at that moment, and nothing else is added. */
+    public function testAnErrorAnswerCarriesTheRequestIdOnlyWhenThereIsOne(): void
+    {
+        $provider = new MutableCorrelationIdProvider('req-1');
+        $listener = new WikiApiRequestListener(
+            $this->createStub(WikiApiAuthenticatorInterface::class),
+            $this->createStub(WikiApiRateLimiterInterface::class),
+            $this->createStub(WikiAccessCheckerInterface::class),
+            new TokenStorage(),
+            new WikiTokenGuard(new RequestStack()),
+            '/api/wiki/v1',
+            new RecordingLogger(),
+            null,
+            new WikiRequestCorrelation($provider),
+        );
+        $kernel = $this->createStub(HttpKernelInterface::class);
+        $answer = static function () use ($listener, $kernel): string {
+            $request = Request::create('/api/wiki/v1/wikis');
+            $request->attributes->set(WikiApiRequestListener::ROUTE_FLAG, true);
+            $event = new ExceptionEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, new RuntimeException('x'));
+            $listener->onException($event);
+
+            return (string) $event->getResponse()?->getContent();
+        };
+
+        self::assertSame('{"err":"Server error","ECODE":"SERVER_001","request_id":"req-1"}', $answer());
+        $provider->id = 'req-2';
+        self::assertSame('{"err":"Server error","ECODE":"SERVER_001","request_id":"req-2"}', $answer());
+        $provider->id = null;
+        self::assertSame('{"err":"Server error","ECODE":"SERVER_001"}', $answer());
+
+        self::assertSame('{"err":"Not found","ECODE":"ACCESS_001","request_id":"r"}', (string) WikiApiRequestListener::answer(WikiApiRefusal::notFound(), 'r')->getContent());
+        self::assertSame('{"err":"Not found","ECODE":"ACCESS_001"}', (string) WikiApiRequestListener::answer(WikiApiRefusal::notFound())->getContent());
     }
 
     public function testTheSecurityUserMayBeAnotherObjectOfTheSamePerson(): void

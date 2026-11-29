@@ -289,6 +289,11 @@ a `CONFLICT_002` answer (part of the write was saved) keeps the key, so a retry 
 
 ## Errors
 
+Every error body is `{"err": "...", "ECODE": "..."}`. When the host registers a correlation provider
+(`Nowo\CorrelationContract\CorrelationIdProviderInterface`) that has an id for the request, the body also carries
+`"request_id"`: quote it in a support request. Without an id the field is absent (never `null`); an `X-Request-Id`
+header you send is not echoed.
+
 | ECODE | HTTP | When |
 |---|---|---|
 | `OAUTH_017` / `OAUTH_019` | 401 | No credential / the token is not valid (also when the role gate refuses the person) |
