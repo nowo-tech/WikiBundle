@@ -2,6 +2,8 @@
 
 ## Table of contents
 
+- [To 2.2.0](#to-220)
+  - [`request_id` in API error bodies](#request_id-in-api-error-bodies)
 - [To 2.1.0](#to-210)
 - [To 2.0.1](#to-201)
   - [Co-editing seed claims are hashed (2.0.1)](#co-editing-seed-claims-are-hashed-201)
@@ -149,6 +151,30 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.2.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+```
+
+The update installs the new dependency `nowo-tech/correlation-contract` (`^0.1`: interfaces and a value object, no
+dependency beyond PHP). Nothing else changes: no configuration, no schema, no template.
+
+### `request_id` in API error bodies
+
+When your application registers a `Nowo\CorrelationContract\CorrelationIdProviderInterface` service (an alias of that
+interface to your provider), the JSON errors of the REST API gain one field, the provider's current id:
+
+```json
+{"err": "Not found", "ECODE": "ACCESS_001", "request_id": "3f9c1d0a7b2e4c58"}
+```
+
+Without a provider, without an id at that moment, or when the provider throws, the body stays as in 2.1 (the field is
+left out, never `null`). The bundle registers no provider and never reads or echoes an inbound header such as
+`X-Request-Id`: set your provider's id before the API's listeners run (at `kernel.request` with a priority above 7, or
+at the start of the request). A client that rejects unknown fields in `{"err", "ECODE"}` bodies must accept
+`request_id`; the schema `Error` of `docs/openapi.yaml` already allows additional properties.
 
 ## To 2.1.0
 

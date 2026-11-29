@@ -327,6 +327,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`request_id` in the REST API's error bodies.** When the host registers a
+  `Nowo\CorrelationContract\CorrelationIdProviderInterface` service (new dependency `nowo-tech/correlation-contract`
+  `^0.1`: interfaces and a value object, nothing else), every JSON error of the API (`{"err", "ECODE"}`: refusals, lock
+  conflicts, `SERVER_001`) gains `"request_id": "<id>"`, the provider's current id at the moment of the answer. Without a
+  provider, without an id, or when the provider throws, the field is left out (never `null`). An inbound header is never
+  read or echoed. A replayed `CONFLICT_002` answer carries the retry's id. Stateless, so safe in worker mode (spec
+  `specs/004-request-id`).
+
 ### Changed
 
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a

@@ -12,10 +12,12 @@ use Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface;
 use Nowo\WikiBundle\Api\Value\WikiApiIdempotencyOutcome;
 use Nowo\WikiBundle\Api\WikiApiPrincipal;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
@@ -61,6 +63,8 @@ final readonly class WikiApiIdempotencyListener implements EventSubscriberInterf
         private WikiApiIdempotencyStoreInterface $store,
         private WikiApiGuard $guard,
         private LoggerInterface $logger = new NullLogger(),
+        // 2.2: a replayed error answer carries the id of the retry, not the stored one
+        private ?WikiRequestCorrelation $correlation = null,
     ) {
     }
 
@@ -169,7 +173,22 @@ final readonly class WikiApiIdempotencyListener implements EventSubscriberInterf
             $this->guard->page($principal, $wiki, $pageId, true);
         }
         $headers = ['Content-Type' => 'application/json', 'Idempotency-Replayed' => 'true'] + $this->conflictHeader($body);
+        $body    = $this->restamp($status, $body);
         $event->setController(static fn (): Response => new Response($body, $status, $headers));
+    }
+
+    /**
+     * 2.2 (spec 004): a stored error answer (a committed conflict) holds the `request_id` of the request that
+     * stored it. The replay answers the retry, so that id is replaced by the retry's own (or dropped when it has none).
+     */
+    private function restamp(int $status, string $body): string
+    {
+        $decoded = $status >= 400 ? json_decode($body, true) : null;
+        if (!is_array($decoded)) {
+            return $body;
+        }
+
+        return (string) (new JsonResponse(($this->correlation ?? new WikiRequestCorrelation())->stamp($decoded)))->getContent();
     }
 
     /**

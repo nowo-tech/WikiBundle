@@ -40,6 +40,7 @@
         "doctrine/orm": "^3.7",
         "league/commonmark": "^2.7",
         "league/html-to-markdown": "^5.1",
+        "nowo-tech/correlation-contract": "^0.1",
         "nowo-tech/form-kit-bundle": "^2.0",
         "nowo-tech/migrations-kit-contracts": "^1.0",
         "nowo-tech/tiptap-editor-bundle": "^1.6",

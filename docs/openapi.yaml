@@ -1416,6 +1416,9 @@ components:
           type: string
         ECODE:
           type: string
+        request_id:
+          type: string
+          description: The id of the request, when the host registers a correlation provider and it has an id (left out otherwise, never null).
       required:
       - err
       - ECODE

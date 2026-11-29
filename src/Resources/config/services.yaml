@@ -11,6 +11,8 @@ services:
             - '../../DependencyInjection/'
             # 1.24: the REST API, loaded by services_api.yaml only with api.enabled.
             - '../../Api/'
+            # 2.2: the request id of the API's error answers, registered by WikiExtension.
+            - '../../Correlation/'
             - '../../WikiBundle.php'
             - '../../Security/AttributeSanitizer/'
             - '../../Repository/'

@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\DependencyInjection;
 use ArrayObject;
 use LogicException;
 use Nowo\BreadcrumbKitBundle\Event\BreadcrumbTrailBuiltEvent;
+use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Nowo\IconSelectorBundle\Emoji\EmojiCatalogInterface;
 use Nowo\MilkdownEditorBundle\Comment\CommentAnchor;
 use Nowo\MilkdownEditorBundle\Markdown\HostSchemes;
@@ -60,6 +61,7 @@ use Nowo\WikiBundle\Command\WikiSearchBackfillTextCommand;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
+use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\DependencyInjection\Compiler\MilkdownBridgePass;
 use Nowo\WikiBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\WikiBundle\DependencyInjection\Compiler\WikiSearchKitPass;
@@ -484,15 +486,20 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(WikiTransactionRunner::class, (new Definition(WikiTransactionRunner::class))
             ->setArgument('$entityManager', $emProviderRef));
         $container->setAlias(WikiTransactionRunner::SERVICE_ID, WikiTransactionRunner::class);
+        // 2.2 (spec 004): `request_id` of the REST API's error answers. The host's CorrelationIdProviderInterface
+        // service (an alias it registers) when there is one; otherwise the contract's null provider (no field).
+        $container->setDefinition(WikiRequestCorrelation::class, (new Definition(WikiRequestCorrelation::class))
+            ->setArguments([new Reference(CorrelationIdProviderInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]));
         $container->setDefinition(WikiStorageFailureSubscriber::class, (new Definition(WikiStorageFailureSubscriber::class))
             // The shared policy (409 by default); absent when the host did not register nowo-tech/transaction-doctrine's bundle (the subscriber then uses 409 + 1 s).
-            ->setArguments(['$policy' => new Reference('nowo_transaction_doctrine.conflict_response_policy', ContainerInterface::NULL_ON_INVALID_REFERENCE)])
+            ->setArguments(['$policy' => new Reference('nowo_transaction_doctrine.conflict_response_policy', ContainerInterface::NULL_ON_INVALID_REFERENCE), '$correlation' => new Reference(WikiRequestCorrelation::class)])
             ->addTag('kernel.event_subscriber'));
         // 1.45: the rule 6 answer (CONFLICT_001 / CONFLICT_002) of the routes added in 1.45.
         $container->setDefinition(WikiConflictAnswer::class, (new Definition(WikiConflictAnswer::class))
             ->setArguments(['$policy' => new Reference('nowo_transaction_doctrine.conflict_response_policy', ContainerInterface::NULL_ON_INVALID_REFERENCE)]));
         if (interface_exists(ConflictResponseFormatterInterface::class)) {
             $container->setDefinition(WikiStorageFailureConflictFormatter::class, (new Definition(WikiStorageFailureConflictFormatter::class))
+                ->setArguments(['$correlation' => new Reference(WikiRequestCorrelation::class)])
                 ->addTag(ConflictResponseFormatterInterface::TAG));
         }
 
