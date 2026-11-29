@@ -26,4 +26,16 @@ enum WikiSpaceLifecycleAction: string
 
     /** Delete the space and everything in it, for good. */
     case Purge = 'purge';
+
+    /** 2.3 (`published_spaces`): publish the space as a knowledge base. */
+    case Publish = 'publish';
+
+    /** 2.3 (`published_spaces`): take the space's publication back. */
+    case Unpublish = 'unpublish';
+
+    /** 2.3 (`published_spaces`): mark a page of the space published. */
+    case PublishPage = 'publish_page';
+
+    /** 2.3 (`published_spaces`): take a page's published mark back. */
+    case UnpublishPage = 'unpublish_page';
 }

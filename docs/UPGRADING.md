@@ -2,6 +2,9 @@
 
 ## Table of contents
 
+- [To 2.3.0](#to-230)
+  - [Published spaces (opt-in)](#published-spaces-opt-in)
+  - [Schema (only with `published_spaces.enabled`)](#schema-only-with-published_spacesenabled)
 - [To 2.2.0](#to-220)
   - [`request_id` in API error bodies](#request_id-in-api-error-bodies)
 - [To 2.1.0](#to-210)
@@ -151,6 +154,73 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.3.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+Nothing changes until you turn the new option on: no configuration, schema, route or template change.
+
+Two additions are visible to every host:
+
+- `WikiSpaceLifecycleAction` gains the cases `Publish`, `Unpublish`, `PublishPage` and `UnpublishPage` (the actions of
+  a `nowo_wiki.space.access_check` listener for the new operations). A listener with an exhaustive `match` over the
+  actions adds them (or a `default` arm).
+- `WikiSpaceSnapshot` gains the last constructor argument `publishedAt` (default `null`) and `isPublished()`.
+
+### Published spaces (opt-in)
+
+```yaml
+# config/packages/nowo_wiki.yaml
+nowo_wiki:
+    published_spaces:
+        enabled: true
+```
+
+```yaml
+# config/routes/nowo_wiki_published.yaml — import it outside the firewall that requires a login
+nowo_wiki_published:
+    resource: .
+    type: nowo_wiki_published
+    prefix: /kb
+```
+
+Then publish a space and mark its pages published through `Nowo\WikiBundle\Published\WikiPublicationOperationsInterface`
+(see [USAGE](USAGE.md#published-spaces-public-knowledge-base-23)).
+
+### Schema (only with `published_spaces.enabled`)
+
+Three nullable / defaulted columns. With the default `table_prefix` (`wiki`); replace the prefix with yours. Generate a
+migration with `doctrine:migrations:diff`, or run the statements of your platform:
+
+MySQL / MariaDB:
+
+```sql
+ALTER TABLE wiki_spaces ADD published_at DATETIME DEFAULT NULL;
+ALTER TABLE wiki_pages ADD published_at DATETIME DEFAULT NULL, ADD publish_version INT DEFAULT 1 NOT NULL;
+```
+
+PostgreSQL:
+
+```sql
+ALTER TABLE wiki_spaces ADD published_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
+ALTER TABLE wiki_pages ADD published_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
+ALTER TABLE wiki_pages ADD publish_version INT DEFAULT 1 NOT NULL;
+```
+
+SQLite:
+
+```sql
+ALTER TABLE wiki_spaces ADD COLUMN published_at DATETIME DEFAULT NULL;
+ALTER TABLE wiki_pages ADD COLUMN published_at DATETIME DEFAULT NULL;
+ALTER TABLE wiki_pages ADD COLUMN publish_version INTEGER DEFAULT 1 NOT NULL;
+```
+
+Nothing is published after the migration: every space and page starts unpublished. Turning the option off again
+unmaps the columns (they stay in the database; a schema diff proposes to drop them).
 
 ## To 2.2.0
 

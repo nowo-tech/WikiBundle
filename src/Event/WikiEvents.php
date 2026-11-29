@@ -133,4 +133,16 @@ final class WikiEvents
 
     /** 1.50: a space and everything in it were deleted for good, after the last commit. {@see WikiSpacePurgedEvent} */
     public const SPACE_PURGED = 'nowo_wiki.space.purged';
+
+    /** 2.3: a space was published as a knowledge base ({@see WikiSpaceLifecycleEvent}, action `publish`). */
+    public const SPACE_PUBLISHED = 'nowo_wiki.space.published';
+
+    /** 2.3: a space's publication was taken back ({@see WikiSpaceLifecycleEvent}, action `unpublish`). */
+    public const SPACE_UNPUBLISHED = 'nowo_wiki.space.unpublished';
+
+    /** 2.3: a page was marked published ({@see \Nowo\WikiBundle\Published\WikiPagePublicationEvent}). */
+    public const PAGE_PUBLISHED = 'nowo_wiki.page.published';
+
+    /** 2.3: a page's published mark was taken back ({@see \Nowo\WikiBundle\Published\WikiPagePublicationEvent}). */
+    public const PAGE_UNPUBLISHED = 'nowo_wiki.page.unpublished';
 }

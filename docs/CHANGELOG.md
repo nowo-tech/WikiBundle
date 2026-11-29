@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (Unreleased)](#added-unreleased)
 - [[2.2.0] - 2026-11-29](#220---2026-11-29)
   - [Added](#added)
   - [Changed](#changed)
@@ -329,6 +330,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-11)
 
 ## [Unreleased]
+
+### Added (Unreleased)
+
+- **Published spaces: a public knowledge base** (`published_spaces.enabled`, off by default; spec
+  `specs/005-published-spaces`). A space can be published and its pages marked published; a page is public only when it
+  is marked published, its space is published (not archived or purging), it is not archived or trashed and it was saved
+  once. New ports `Published\WikiPublishedReaderInterface` (space list, space index, page rendered for the public),
+  `Published\WikiPublishedArticleSearchInterface` (search over public pages only, for a host suggester) and
+  `Published\WikiPublicationOperationsInterface` (publish / unpublish with the space's `Manage` right, row locks,
+  optimistic versions, events `nowo_wiki.space.published` / `.space.unpublished` / `.page.published` /
+  `.page.unpublished`); optional anonymous routes (`type: nowo_wiki_published`). Hidden is 404, never 403; another
+  owner's space is never listed; no comments, history, author or editor data; links to pages that are not public read
+  as plain text; attachments are left out. New columns (only with the option on): `wiki_spaces.published_at`,
+  `wiki_pages.published_at`, `wiki_pages.publish_version` — see UPGRADING.
 
 ## [2.2.0] - 2026-11-29
 

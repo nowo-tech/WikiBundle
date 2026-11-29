@@ -175,6 +175,7 @@ final class Configuration implements ConfigurationInterface
         $this->addTreeToFavouritesSections($root);
         $this->addRecentsToPageFilesSections($root);
         $this->addCommentsSection($root);
+        $this->addPublishedSpacesSection($root);
         $this->addSanitizerToEditorSections($root);
         $this->addSecuritySection($root);
         $this->addSearchToSearchKitProviderSections($root);
@@ -443,6 +444,32 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('purge_event')->info('When the trash purges pages for good, dispatch nowo_wiki.page.files_purged (WikiPageFilesPurgedEvent) with the files every revision of those pages referred to, so the host deletes them from its storage. Needs trash.enabled.')->defaultFalse()->end()
                         ->integerNode('max_files')->info('Files listed at most per page (and per revision for the purge event).')->min(1)->max(1000)->defaultValue(200)->end()
                         ->integerNode('max_purge_files')->info('Distinct files one purge event carries at most; beyond it the event is truncated (truncated: true) and a warning is logged.')->min(1)->max(100000)->defaultValue(5000)->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * 2.3: adds the `published_spaces` settings (public knowledge base).
+     */
+    private function addPublishedSpacesSection(ArrayNodeDefinition $rootNode): void
+    {
+        $rootNode
+            ->children()
+                ->arrayNode('published_spaces')
+                    ->info('2.3: a space can be published as a public knowledge base and its pages marked published; only pages marked published, in a published space, live (not archived or trashed) and saved once are readable by anyone: the space index, the page and a search over public pages, read-only (no comments, history, revisions, author or editor names, attachments). Off: no service, route or column (wiki_spaces.published_at, wiki_pages.published_at / publish_version) in the schema.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->end()
+                        ->enumNode('owner_scope_type')
+                            ->info('Owner kind whose id the {scope} segment of the public routes is (default scope resolver).')
+                            ->values(['team', 'user'])
+                            ->defaultValue('team')
+                        ->end()
+                        ->scalarNode('scope_resolver')->info('Service id of a WikiPublishedScopeResolverInterface mapping the {scope} segment to an owner and back (null: the segment is the owner id of owner_scope_type).')->defaultNull()->end()
+                        ->integerNode('max_age')->info('Cache-Control max-age (seconds) of the public pages, sent as "public" with an ETag; 0 sends no-cache (revalidate every time).')->min(0)->max(86400)->defaultValue(300)->end()
+                        ->integerNode('search_limit')->info('Hits of the public search page at most.')->min(1)->max(50)->defaultValue(20)->end()
+                        ->scalarNode('layout')->info('Twig template the public pages extend (blocks title, body); null: the bundle\'s minimal standalone layout.')->defaultNull()->end()
                     ->end()
                 ->end()
             ->end();

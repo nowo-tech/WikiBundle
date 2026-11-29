@@ -46,6 +46,13 @@ class WikiSpace
     private int $version = 1;
 
     /**
+     * 2.3: when the space was published as a knowledge base (`published_spaces.enabled`); null while it is not. Mapped
+     * only with the option on (the metadata listener drops the column otherwise).
+     */
+    #[ORM\Column(name: 'published_at', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $publishedAt = null;
+
+    /**
      * Creates a space with a generated UUID and both timestamps set to now.
      *
      * @param string $slug URL-safe slug, unique within the owner scope
@@ -188,6 +195,31 @@ class WikiSpace
     {
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         ++$this->version;
+    }
+
+    /**
+     * 2.3: when the space was published as a knowledge base; null while it is not.
+     */
+    public function getPublishedAt(): ?DateTimeImmutable
+    {
+        return $this->publishedAt;
+    }
+
+    /**
+     * 2.3: whether the space is published as a knowledge base.
+     */
+    public function isPublished(): bool
+    {
+        return $this->publishedAt instanceof DateTimeImmutable;
+    }
+
+    /**
+     * 2.3: publishes the space (keeps the first publication time when it already is) or takes it back.
+     */
+    public function changePublished(bool $published): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->publishedAt = $published ? ($this->publishedAt ?? new DateTimeImmutable()) : null;
     }
 
     /**

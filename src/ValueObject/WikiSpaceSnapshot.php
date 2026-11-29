@@ -25,6 +25,7 @@ final readonly class WikiSpaceSnapshot
      * @param string|null $icon UX icon name such as `tabler:book` (1.32); null for the default icon
      * @param DateTimeImmutable|null $archivedAt when the space was archived (1.50); null while it is active
      * @param int $version optimistic lock version of rename, archive and unarchive (1.50)
+     * @param DateTimeImmutable|null $publishedAt 2.3: when the space was published as a knowledge base; null while it is not
      */
     public function __construct(
         public string $id,
@@ -37,7 +38,14 @@ final readonly class WikiSpaceSnapshot
         public ?string $icon = null,
         public ?DateTimeImmutable $archivedAt = null,
         public int $version = 1,
+        public ?DateTimeImmutable $publishedAt = null,
     ) {
+    }
+
+    /** 2.3: whether the space is published as a knowledge base. */
+    public function isPublished(): bool
+    {
+        return $this->publishedAt instanceof DateTimeImmutable;
     }
 
     /** Whether the space is archived (1.50). */

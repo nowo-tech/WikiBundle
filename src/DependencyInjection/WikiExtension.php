@@ -297,6 +297,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $config['recents']['enabled']       = $this->literalBool($config['recents']['enabled'], 'recents.enabled');
         $config['backlinks']['enabled']     = $this->literalBool($config['backlinks']['enabled'], 'backlinks.enabled');
         $config['history']['rendered_diff'] = $this->literalBool($config['history']['rendered_diff'], 'history.rendered_diff');
+        // 2.3: the publication columns and services exist only with published_spaces on (decided at compile time).
+        $config['published_spaces']['enabled'] = $this->literalBool($config['published_spaces']['enabled'], 'published_spaces.enabled');
         if (!$config['favourites']['enabled']) {
             unset($config['routes']['page_favourite'], $config['routes']['favourite_remove']);
         }
@@ -539,6 +541,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$favouritesEnabled', $config['favourites']['enabled'])
             ->setArgument('$recentsEnabled', $config['recents']['enabled'])
             ->setArgument('$backlinksEnabled', $config['backlinks']['enabled'])
+            ->setArgument('$publishedSpacesEnabled', $config['published_spaces']['enabled'])
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata'])
             ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']));
 
