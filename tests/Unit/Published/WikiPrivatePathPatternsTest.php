@@ -94,6 +94,21 @@ final class WikiPrivatePathPatternsTest extends TestCase
         }
     }
 
+    public function testLongEncodedSlashRunsRunInLinearTime(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $regex = WikiPrivatePathPatterns::compute($routes)['regex'];
+        self::assertNotNull($regex);
+        foreach (['/projects/' . str_repeat('%2F', 300_000), '/projects/' . str_repeat('%2f', 300_000) . 'x/wiki/spaces', '/projects/a' . str_repeat('%2F', 300_000) . '/wiki/spaces/x'] as $text) {
+            $start  = microtime(true);
+            $result = preg_match($regex, $text);
+            self::assertSame(0, $result, 'an encoded slash never belongs to a placeholder segment');
+            self::assertLessThan(1.0, microtime(true) - $start, 'audit ZEM-v3-L2: linear time');
+        }
+        self::assertSame(1, preg_match($regex, '/projects/a%41b/wiki/spaces/x'), 'other escapes stay inside the segment');
+    }
+
     public function testWithoutRouterOrFileThereIsNoPattern(): void
     {
         $patterns = new WikiPrivatePathPatterns(null, sys_get_temp_dir() . '/wiki-none-' . getmypid());

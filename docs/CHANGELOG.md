@@ -348,7 +348,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   routes, once per kernel; any host, `www.`, host-only, trailing slash, percent-encoded, case variants, code, raw HTML)
   becomes the public URL of a public page or *Content not visible*; the request `Host` is never trusted; mounts with
   placeholder prefixes (`/{_locale}/wiki`) are covered and published spaces fail closed (cache warm and render refuse)
-  when the private routes cannot be recognised; search reads about
+  when the private routes cannot be recognised or a scrubbing regex fails; search reads about
   `search_limit` rows per pass, needs `search_min_length` characters (3) and can be limited with `search_rate_limiter`;
   `space_segment_resolver` (`WikiPublishedSpaceSegmentResolverInterface`) maps the internal space slug to the public
   `{spaceSlug}` segment everywhere (links, breadcrumbs, search hits, `?space=`), the internal slug then 404s;

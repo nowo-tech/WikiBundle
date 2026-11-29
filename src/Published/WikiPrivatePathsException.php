@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\Published;
 
 use LogicException;
 
+use function preg_last_error_msg;
 use function sprintf;
 
 /**
@@ -18,6 +19,12 @@ final class WikiPrivatePathsException extends LogicException
     public static function noFixedText(string $route, string $path): self
     {
         return new self(sprintf('published_spaces: the private wiki route "%s" (path "%s") has no fixed text before {spaceSlug}, so links to it cannot be recognised in public pages. Mount the wiki routes under a fixed prefix.', $route, $path));
+    }
+
+    /** Audit ZEM-v3-L1: a scrubbing regex failed (a PCRE limit): the public answer is refused, never left unscrubbed. */
+    public static function regexFailed(): self
+    {
+        return new self('published_spaces: a regular expression failed while removing private wiki links (PCRE limit: ' . preg_last_error_msg() . '); the public content is not shown unscrubbed.');
     }
 
     public static function noPrivateRoutes(): self

@@ -84,54 +84,57 @@ final readonly class WikiPublishedLinkScrubber
     public function scrubHtml(WikiSpace $space, string $html): string
     {
         $regex = $this->regex();
-        if (preg_match($regex, self::decode($html)) !== 1) {
+        if (!self::matches($regex, self::decode($html))) {
             return $html;
         }
         $map    = $this->resolve(WikiPublishedUrls::scopeOf($space), [self::decode($html)], $regex);
         $hidden = htmlspecialchars($this->hiddenLabel(), ENT_QUOTES | ENT_HTML5);
 
-        $html = preg_replace_callback(self::ANCHOR, static function (array $match) use ($regex, $map, $hidden): string {
-            $href = preg_match('#\shref="([^"]*)"#', $match[1], $found) === 1 ? self::decode($found[1]) : '';
-            if ($href === '' || preg_match($regex, $href, $reference) !== 1) {
+        $html = self::replace(self::ANCHOR, static function (array $match) use ($regex, $map, $hidden): string {
+            $found     = [];
+            $href      = self::matches('#\shref="([^"]*)"#', $match[1], $found) ? self::decode($found[1]) : '';
+            $reference = [];
+            if ($href === '' || !self::matches($regex, $href, $reference)) {
                 return $match[0];
             }
             $url   = $map[self::key($reference['path'])] ?? null;
             $label = self::decode(strip_tags($match[2]));
-            $leaks = preg_match($regex, $label) === 1 || str_contains(strtolower($label), strtolower(rtrim(self::stripTail($reference['path']), '/')));
+            $leaks = self::matches($regex, $label) || str_contains(strtolower($label), strtolower(rtrim(self::stripTail($reference['path']), '/')));
             if ($url === null) {
                 return $leaks ? $hidden : $match[2];
             }
 
             return '<a href="' . htmlspecialchars($url, ENT_QUOTES | ENT_HTML5) . '">' . ($leaks ? htmlspecialchars($url, ENT_QUOTES | ENT_HTML5) : $match[2]) . '</a>';
-        }, $html) ?? $html;
+        }, $html);
 
         // Any other attribute holding a mount goes; an image that loses its source goes entirely.
-        $html = preg_replace_callback(self::TAG, static function (array $tag) use ($regex): string {
+        $html = self::replace(self::TAG, static function (array $tag) use ($regex): string {
             $dropped = [];
-            $attrs   = preg_replace_callback(self::ATTRIBUTE, static function (array $attr) use ($regex, &$dropped): string {
-                if (preg_match($regex, self::decode($attr[2])) === 1) {
+            $attrs   = self::replace(self::ATTRIBUTE, static function (array $attr) use ($regex, &$dropped): string {
+                if (self::matches($regex, self::decode($attr[2]))) {
                     $dropped[] = strtolower($attr[1]);
 
                     return '';
                 }
 
                 return $attr[0];
-            }, $tag[2]) ?? $tag[2];
+            }, $tag[2]);
             if ($dropped === []) {
                 return $tag[0];
             }
 
             return strtolower($tag[1]) === 'img' ? '' : '<' . $tag[1] . $attrs . '>';
-        }, $html) ?? $html;
+        }, $html);
 
-        return preg_replace_callback(self::TEXT_NODE, static function (array $node) use ($regex, $map, $hidden): string {
+        return self::replace(self::TEXT_NODE, static function (array $node) use ($regex, $map, $hidden): string {
             $text = self::decode($node[2]);
-            if (preg_match($regex, $text) !== 1) {
+            if (!self::matches($regex, $text)) {
                 return $node[0];
             }
             $parts = [];
             $last  = 0;
-            preg_match_all($regex, $text, $matches, PREG_OFFSET_CAPTURE);
+            /** @var array{0: list<array{0: string, 1: int}>, path: list<array{0: string, 1: int}>} $matches */
+            $matches = self::all($regex, $text, PREG_OFFSET_CAPTURE);
             foreach ($matches[0] as $index => [$whole, $offset]) {
                 $kept    = rtrim($whole, self::TRAILING);
                 $parts[] = htmlspecialchars(substr($text, $last, $offset - $last), ENT_QUOTES | ENT_HTML5);
@@ -142,7 +145,7 @@ final readonly class WikiPublishedLinkScrubber
             $parts[] = htmlspecialchars(substr($text, $last), ENT_QUOTES | ENT_HTML5);
 
             return $node[1] . implode('', $parts);
-        }, $html) ?? $html;
+        }, $html);
     }
 
     /**
@@ -158,11 +161,11 @@ final readonly class WikiPublishedLinkScrubber
         $regex = $this->regex();
         $map   = $this->resolve($scope, $texts, $regex);
 
-        return array_map(static fn (string $text): string => preg_replace_callback($regex, static function (array $match) use ($map): string {
+        return array_map(static fn (string $text): string => self::replace($regex, static function (array $match) use ($map): string {
             $kept = rtrim($match[0], self::TRAILING);
 
             return ($map[self::key($match['path'])] ?? '') . substr($match[0], strlen($kept));
-        }, $text) ?? $text, $texts);
+        }, $text), $texts);
     }
 
     /**
@@ -178,7 +181,8 @@ final readonly class WikiPublishedLinkScrubber
         /** @var array<string, array{0: string|null, 1: string|null}|null> $targets */
         $targets = [];
         foreach ($texts as $text) {
-            preg_match_all($regex, $text, $matches);
+            /** @var array{path: list<string>} $matches */
+            $matches = self::all($regex, $text);
             foreach ($matches['path'] as $path) {
                 $key = self::key($path);
                 if (!array_key_exists($key, $targets)) {
@@ -272,9 +276,52 @@ final readonly class WikiPublishedLinkScrubber
             }
         }
         $path = rawurldecode(rawurldecode($path));
-        $path = preg_replace('#/{2,}#', '/', $path) ?? $path;
+        $path = preg_replace('#/{2,}#', '/', $path) ?? throw WikiPrivatePathsException::regexFailed();
 
         return rtrim($path, '/');
+    }
+
+    /**
+     * Audit ZEM-v3-L1: a regex that fails (backtracking or JIT limit) refuses; the input is never returned unscrubbed.
+     *
+     * @param array<array-key, mixed> $found
+     *
+     * @param-out array<array-key, mixed> $found
+     *
+     * @throws WikiPrivatePathsException
+     */
+    private static function matches(string $regex, string $subject, array &$found = []): bool
+    {
+        $result = preg_match($regex, $subject, $found);
+        if ($result === false) {
+            throw WikiPrivatePathsException::regexFailed();
+        }
+
+        return $result === 1;
+    }
+
+    /**
+     * @throws WikiPrivatePathsException
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function all(string $regex, string $subject, int $flags = 0): array
+    {
+        if (preg_match_all($regex, $subject, $matches, $flags) === false) {
+            throw WikiPrivatePathsException::regexFailed();
+        }
+
+        return $matches;
+    }
+
+    /**
+     * @param callable(array<array-key, string>): string $callback
+     *
+     * @throws WikiPrivatePathsException
+     */
+    private static function replace(string $regex, callable $callback, string $subject): string
+    {
+        return preg_replace_callback($regex, $callback, $subject) ?? throw WikiPrivatePathsException::regexFailed();
     }
 
     private static function stripTail(string $path): string

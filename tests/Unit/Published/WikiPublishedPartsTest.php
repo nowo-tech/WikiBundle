@@ -54,6 +54,8 @@ use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 
 use function getmypid;
+use function ini_get;
+use function ini_set;
 use function str_repeat;
 use function sys_get_temp_dir;
 
@@ -200,6 +202,38 @@ final class WikiPublishedPartsTest extends TestCase
         $other->add('other', new Route('/tools/wiki/x', ['_controller' => 'App\\Controller\\Other::index']));
         $matched = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, $dir), new UrlMatcher($other, new RequestContext()));
         self::assertSame(['go '], $matched->scrubTexts($scope, ['go /tools/wiki/x']));
+    }
+
+    public function testAFailingRegexRefusesInsteadOfReturningTheInput(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('private_index', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::space']));
+        $dir = sys_get_temp_dir() . '/wiki-pcre-' . getmypid();
+        (new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $routes), $dir))->warmUp($dir);
+        $scrubber = new WikiPublishedLinkScrubber(
+            new WikiPublishedPages($this->createStub(EntityManagerInterface::class)),
+            new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver()),
+            new WikiPrivatePathPatterns(null, $dir),
+        );
+        $space = new WikiSpace('kb', 'KB', WikiSpaceOwnerScope::Team, 't-1');
+        $text  = str_repeat('https://a.example/tools/wiki/space ', 200);
+        $jit   = ini_get('pcre.jit');
+        $limit = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '1');
+        try {
+            foreach ([static fn (): string => $scrubber->scrubHtml($space, '<p>' . $text . '</p>'), static fn (): array => $scrubber->scrubTexts(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 't-1'), [$text])] as $call) {
+                try {
+                    $call();
+                    self::fail('Expected a refusal (audit ZEM-v3-L1).');
+                } catch (WikiPrivatePathsException $refusal) {
+                    self::assertStringContainsString('regular expression failed', $refusal->getMessage());
+                }
+            }
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
     }
 
     public function testControllerWithoutMaxAgeAsksToRevalidate(): void

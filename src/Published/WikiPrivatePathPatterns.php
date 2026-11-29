@@ -46,8 +46,11 @@ final readonly class WikiPrivatePathPatterns implements CacheWarmerInterface
     /** Controller namespaces of the private wiki (pages and the REST API). */
     public const PRIVATE_CONTROLLERS = ['Nowo\\WikiBundle\\Controller\\', 'Nowo\\WikiBundle\\Api\\'];
 
-    /** What a placeholder of a mount matches: one path segment. */
-    private const SEGMENT = '[^/?#\\s"\'<>]+';
+    /**
+     * What a placeholder of a mount matches: one path segment — no slash, encoded or not (`%2F`; the pattern is
+     * case-insensitive, so `%2f` too), possessive (audit ZEM-v3-L2: linear on long `%2F` runs).
+     */
+    private const SEGMENT = '(?:[^/?#\\s"\'<>%]|%(?!2F)[0-9A-F]{2})++';
 
     public function __construct(
         private ?RouterInterface $router,

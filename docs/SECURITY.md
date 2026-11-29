@@ -345,7 +345,8 @@ else stays behind the host's firewall and the space checker.
   is dropped. `[[wiki:…]]` links resolve only to pages that have a public URL. Each mount is the whole route path up to
   `{spaceSlug}`, placeholders as one segment (`/{_locale}/wiki/spaces` works). **Fail closed:** a private route with no
   fixed text at all, or no private route at all, makes the cache warm and every public render refuse
-  (`WikiPrivatePathsException`) instead of showing unscrubbed content. A body over the renderer's limits is never
+  (`WikiPrivatePathsException`) instead of showing unscrubbed content; so does a scrubbing regex that hits a PCRE limit.
+  The patterns are linear (possessive host and segment parts, encoded slashes never inside a segment). A body over the renderer's limits is never
   shown.
 - **Out of scope: deliberate obfuscation by an author** (markup inside a path, zero-width characters, look-alike slashes,
   double encoding beyond two rounds, backslashes): the scrubbing protects against ordinary links and pasted URLs, not
