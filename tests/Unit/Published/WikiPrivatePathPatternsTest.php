@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Unit\Published;
 
 use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
+use Nowo\WikiBundle\Published\WikiPrivatePathsException;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Routing\Loader\ClosureLoader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\Routing\Router;
 
 use function file_put_contents;
 use function getmypid;
 use function is_dir;
+use function microtime;
 use function mkdir;
 use function preg_match;
+use function str_repeat;
 use function sys_get_temp_dir;
 
 /**
@@ -28,13 +33,13 @@ final class WikiPrivatePathPatternsTest extends TestCase
         $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::pageView']));
         $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
         $routes->add('api', new Route('/api/wiki/v1/pages/{id}', ['_controller' => 'Nowo\WikiBundle\Api\Controller\WikiApiPagesController::get']));
-        $routes->add('root', new Route('/{spaceSlug}/x', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::x']));
+        $routes->add('locale', new Route('/{_locale}/kb-wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
         $routes->add('host', new Route('/tools/other', ['_controller' => 'App\Controller\Other::index']));
         $routes->add('closure', new Route('/tools/closure', ['_controller' => [self::class, 'x']]));
 
         $patterns = WikiPrivatePathPatterns::compute($routes);
 
-        self::assertSame(['page' => true, 'tenant' => true, 'api' => true, 'root' => true], $patterns['routes']);
+        self::assertSame(['page' => true, 'tenant' => true, 'api' => true, 'locale' => true], $patterns['routes']);
         $regex = $patterns['regex'];
         self::assertNotNull($regex);
         foreach ([
@@ -46,6 +51,9 @@ final class WikiPrivatePathPatternsTest extends TestCase
             '../projects/6f0e/wiki/spaces/hr/pages/x',
             '/api/wiki/v1/pages/1',
             '"https://app.example/tools/wiki/spaces/hr/pages/plan"',
+            // Audit ZEM-v2-M1: a mount whose first segment is a placeholder (locale prefix).
+            'https://app.example/en/kb-wiki/spaces/hr/pages/plan',
+            'see /fr/kb-wiki/spaces/hr',
         ] as $text) {
             self::assertSame(1, preg_match($regex, $text), $text);
         }
@@ -53,6 +61,37 @@ final class WikiPrivatePathPatternsTest extends TestCase
             self::assertSame(0, preg_match($regex, $text), $text);
         }
         self::assertSame(['regex' => null, 'routes' => []], WikiPrivatePathPatterns::compute(new RouteCollection()));
+    }
+
+    public function testARouteWithoutFixedTextIsRefused(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('root', new Route('/{_locale}/{spaceSlug}/x', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::x']));
+        $this->expectException(WikiPrivatePathsException::class);
+        $this->expectExceptionMessage('"root"');
+        WikiPrivatePathPatterns::compute($routes);
+    }
+
+    public function testWarmingWithoutPrivateRoutesIsRefused(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('host', new Route('/x', ['_controller' => 'App\Controller\X::index']));
+        $this->expectException(WikiPrivatePathsException::class);
+        (new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $routes), sys_get_temp_dir()))->warmUp(sys_get_temp_dir() . '/wiki-refuse-' . getmypid());
+    }
+
+    public function testLongTokensRunInLinearTime(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $regex = WikiPrivatePathPatterns::compute($routes)['regex'];
+        self::assertNotNull($regex);
+        foreach ([str_repeat('a', 1_000_000), str_repeat('a.', 500_000), str_repeat('a-', 500_000) . '/tools/wiki/spaces/x', str_repeat('a.', 500_000) . '/tools/wiki/spaces/x', 'https://' . str_repeat('a.', 500_000) . ':8080/x'] as $text) {
+            $start  = microtime(true);
+            $result = preg_match($regex, $text);
+            self::assertNotFalse($result, 'no backtracking limit hit');
+            self::assertLessThan(1.0, microtime(true) - $start, 'audit ZEM-v2-L1: linear time');
+        }
     }
 
     public function testWithoutRouterOrFileThereIsNoPattern(): void

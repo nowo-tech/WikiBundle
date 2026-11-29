@@ -342,9 +342,16 @@ else stays behind the host's firewall and the space checker.
   only when the whole reference resolves through a private route (`_route`, trailing slash ignored) to a public page
   or space of the same owner, otherwise by *Content not visible* (nothing, in search text). A link into the private
   wiki keeps its own label only when the label shows neither its path nor a mount; any other attribute holding a mount
-  is dropped. `[[wiki:…]]` links resolve only to pages that have a public URL. A route path that starts with a
-  placeholder has no fixed text to look for and is not covered (mount the private wiki under a fixed prefix). A body
-  over the renderer's limits is never shown.
+  is dropped. `[[wiki:…]]` links resolve only to pages that have a public URL. Each mount is the whole route path up to
+  `{spaceSlug}`, placeholders as one segment (`/{_locale}/wiki/spaces` works). **Fail closed:** a private route with no
+  fixed text at all, or no private route at all, makes the cache warm and every public render refuse
+  (`WikiPrivatePathsException`) instead of showing unscrubbed content. A body over the renderer's limits is never
+  shown.
+- **Out of scope: deliberate obfuscation by an author** (markup inside a path, zero-width characters, look-alike slashes,
+  double encoding beyond two rounds, backslashes): the scrubbing protects against ordinary links and pasted URLs, not
+  an editor who wants to leak a private path; publishing rights decide who can do that.
+- **External URLs under a private path.** A URL on any host whose path matches a private mount is scrubbed too, and a
+  link to a public page under a private mount is rewritten to the public URL (or hidden): by design, deny by default.
 - **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL, however the
   URL is written (any letter case, entities and percent-escapes decoded); host file references and host leaf
   directives are not resolved in the public render. A public attachment route is not part of 2.3.

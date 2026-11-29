@@ -346,13 +346,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wiki_pages.published_at`, `wiki_pages.publish_version` — see UPGRADING. Private wiki URLs never reach the public
   page or search: deny by default on the decoded text, every occurrence of the private wiki's mounts (from the
   routes, once per kernel; any host, `www.`, host-only, trailing slash, percent-encoded, case variants, code, raw HTML)
-  becomes the public URL of a public page or *Content not visible*; the request `Host` is never trusted; search reads about
+  becomes the public URL of a public page or *Content not visible*; the request `Host` is never trusted; mounts with
+  placeholder prefixes (`/{_locale}/wiki`) are covered and published spaces fail closed (cache warm and render refuse)
+  when the private routes cannot be recognised; search reads about
   `search_limit` rows per pass, needs `search_min_length` characters (3) and can be limited with `search_rate_limiter`;
   `space_segment_resolver` (`WikiPublishedSpaceSegmentResolverInterface`) maps the internal space slug to the public
   `{spaceSlug}` segment everywhere (links, breadcrumbs, search hits, `?space=`), the internal slug then 404s;
   breadcrumb ancestors are read fresh (worker mode); archiving or trashing clears the published mark; answers carry
   `Vary: Accept-Language`.
-- The search limiter keys IPv6 clients by /64; `[[wiki:…]]` links to a page without a public URL read *Content not
+- New direct dependency `symfony/filesystem` (already installed with the framework bundle) for the cache warmer's atomic
+  write. The search limiter keys IPv6 clients by /64; `[[wiki:…]]` links to a page without a public URL read *Content not
   visible*; scrubbing lookups are batched per call.
 - `WikiPage::archive()` and archiving a space (`WikiSpace::changeArchived(true)`) clear the published mark (only
   meaningful with `published_spaces.enabled`); the attachment filter of public pages decodes entities and

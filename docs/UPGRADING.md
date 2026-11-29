@@ -162,7 +162,10 @@ composer update nowo-tech/wiki-bundle
 php bin/console cache:clear
 ```
 
-Nothing changes until you turn the new option on: no configuration, schema, route or template change.
+Nothing changes until you turn the new option on: no configuration, schema, route or template change. The bundle now
+requires `symfony/filesystem` directly (the framework bundle already installs it). With the option on, a cache warmer
+records where the private wiki is mounted; the cache warm refuses (`WikiPrivatePathsException`) when the private wiki
+routes are not loaded or a private route has no fixed text in its path.
 
 Two additions are visible to every host:
 

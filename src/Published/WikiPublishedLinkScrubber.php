@@ -83,8 +83,8 @@ final readonly class WikiPublishedLinkScrubber
     /** The sanitized HTML of a public page of the space, scrubbed. */
     public function scrubHtml(WikiSpace $space, string $html): string
     {
-        $regex = $this->patterns->patterns()['regex'];
-        if ($regex === null || preg_match($regex, self::decode($html)) !== 1) {
+        $regex = $this->regex();
+        if (preg_match($regex, self::decode($html)) !== 1) {
             return $html;
         }
         $map    = $this->resolve(WikiPublishedUrls::scopeOf($space), [self::decode($html)], $regex);
@@ -155,11 +155,8 @@ final readonly class WikiPublishedLinkScrubber
      */
     public function scrubTexts(WikiPublishedScope $scope, array $texts): array
     {
-        $regex = $this->patterns->patterns()['regex'];
-        if ($regex === null) {
-            return $texts;
-        }
-        $map = $this->resolve($scope, $texts, $regex);
+        $regex = $this->regex();
+        $map   = $this->resolve($scope, $texts, $regex);
 
         return array_map(static fn (string $text): string => preg_replace_callback($regex, static function (array $match) use ($map): string {
             $kept = rtrim($match[0], self::TRAILING);
@@ -288,6 +285,16 @@ final readonly class WikiPublishedLinkScrubber
     private static function decode(string $html): string
     {
         return html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    /**
+     * Audit ZEM-v2-M1: fail closed — without private mounts nothing could be scrubbed, so nothing is rendered.
+     *
+     * @throws WikiPrivatePathsException
+     */
+    private function regex(): string
+    {
+        return $this->patterns->patterns()['regex'] ?? throw WikiPrivatePathsException::noPrivateRoutes();
     }
 
     private function hiddenLabel(): string

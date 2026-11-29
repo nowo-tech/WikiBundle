@@ -4,23 +4,21 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Published;
 
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Routing\RouterInterface;
 
 use function array_key_exists;
 use function array_keys;
-use function dirname;
-use function file_put_contents;
 use function implode;
 use function is_array;
-use function is_dir;
 use function is_file;
 use function is_string;
-use function mkdir;
 use function ord;
 use function preg_match;
 use function preg_quote;
+use function preg_replace;
 use function preg_split;
 use function rtrim;
 use function sprintf;
@@ -67,11 +65,12 @@ final readonly class WikiPrivatePathPatterns implements CacheWarmerInterface
         if (!$this->router instanceof RouterInterface) {
             return [];
         }
-        $file = $this->file($cacheDir);
-        if (!is_dir(dirname($file))) {
-            mkdir(dirname($file), 0o775, true);
+        $patterns = self::compute($this->router->getRouteCollection());
+        if ($patterns['regex'] === null) {
+            throw WikiPrivatePathsException::noPrivateRoutes(); // audit ZEM-v2-M1: fail closed at cache warm
         }
-        file_put_contents($file, '<?php return ' . var_export(self::compute($this->router->getRouteCollection()), true) . ';' . "\n");
+        // Audit ZEM-v2-I3: written atomically (a concurrent reader never sees half a file).
+        (new Filesystem())->dumpFile($this->file($cacheDir), '<?php return ' . var_export($patterns, true) . ';' . "\n");
 
         return [];
     }
@@ -108,11 +107,8 @@ final readonly class WikiPrivatePathPatterns implements CacheWarmerInterface
             if (!is_string($controller) || !self::isPrivate($controller)) {
                 continue;
             }
-            $names[$name] = true;
-            $mount        = self::mount($route->getPath());
-            if ($mount !== null) {
-                $mounts[$mount] = true;
-            }
+            $names[$name]                                           = true;
+            $mounts[self::mount((string) $name, $route->getPath())] = true;
         }
         if ($mounts === []) {
             return ['regex' => null, 'routes' => $names];
@@ -121,7 +117,9 @@ final readonly class WikiPrivatePathPatterns implements CacheWarmerInterface
         usort($list, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
 
         // An optional scheme / `//` / `www.` and host, then the mount (group `path`, to the end of the reference).
-        $regex = '~(?:(?:https?:)?//|www\.)?(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?)?(?<path>(?:' . implode('|', $list) . ')(?![\w-])(?:[/?#%][^\s"\'<>]*)?)~i';
+        // Audit ZEM-v2-L1: the host part starts only at the edge of a host-like run and is one possessive character class
+        // (no repeated group: linear time, and no JIT stack exhaustion on a long `a.a.a…` run).
+        $regex = '~(?:(?:https?:)?//|www\.)?(?:(?<![a-z0-9.-])[a-z0-9-][a-z0-9.-]*+(?::\d++)?)?(?<path>(?:' . implode('|', $list) . ')(?![\w-])(?:[/?#%][^\s"\'<>]*)?)~i';
 
         return ['regex' => $regex, 'routes' => $names];
     }
@@ -138,16 +136,18 @@ final readonly class WikiPrivatePathPatterns implements CacheWarmerInterface
     }
 
     /**
-     * The mount pattern of a route path, or null when it has no fixed text (a path that starts with a placeholder would
-     * match everything).
+     * The mount pattern of a route path: the whole path up to `{spaceSlug}` (else the whole path), every placeholder one
+     * segment (`/{_locale}/wiki/spaces` → `/SEG/wiki/spaces`).
+     *
+     * @throws WikiPrivatePathsException when the path has no fixed text at all (audit ZEM-v2-M1: it would match every
+     *                                   path; never a silent pass)
      */
-    private static function mount(string $path): ?string
+    private static function mount(string $name, string $path): string
     {
-        $cut   = strpos($path, '{spaceSlug}');
-        $path  = rtrim($cut === false ? $path : substr($path, 0, $cut), '/');
-        $fixed = (preg_split('/\{[^}]*\}/', $path) ?: [''])[0];
-        if (preg_match('/[A-Za-z0-9]/', $fixed) !== 1) {
-            return null;
+        $cut  = strpos($path, '{spaceSlug}');
+        $path = rtrim($cut === false ? $path : substr($path, 0, $cut), '/');
+        if (preg_match('/[A-Za-z0-9]/', (string) preg_replace('/\{[^}]*\}/', '', $path)) !== 1) {
+            throw WikiPrivatePathsException::noFixedText($name, $path);
         }
         $pattern = '';
         foreach (preg_split('/(\{[^}]*\})/', $path, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $part) {

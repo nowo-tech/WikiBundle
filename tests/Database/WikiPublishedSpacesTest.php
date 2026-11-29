@@ -40,6 +40,10 @@ use Nowo\WikiBundle\Tests\Support\WikiTestDatabase;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Routing\Loader\ClosureLoader;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\Routing\Router;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 use function array_map;
@@ -145,7 +149,9 @@ final class WikiPublishedSpacesTest extends TestCase
 
         $renderer = new MilkdownWikiMarkdownRenderer(['max_input_length' => 40], new NullPageResolver(), new NullUserResolver(), new AllowlistIconResolver('/i.svg', []));
         $urls     = new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver());
-        $scrubber = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, sys_get_temp_dir() . '/wiki-none'));
+        $private  = new RouteCollection();
+        $private->add('private_page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::pageView']));
+        $scrubber = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $private), sys_get_temp_dir() . '/wiki-none'));
         $search   = new WikiPublishedArticleSearch($pages, new WikiSearchService($this->em), $urls, $scrubber, $renderer);
         $hits     = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'team-1'), 'widget');
         self::assertSame(['widgets'], array_map(static fn (WikiPublishedArticle $hit): string => $hit->pageSlug, $hits), 'the long page matches only in its body, which is over the limits');

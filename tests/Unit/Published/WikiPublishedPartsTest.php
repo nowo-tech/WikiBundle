@@ -19,6 +19,7 @@ use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
 use Nowo\WikiBundle\Published\WikiPagePublication;
 use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
+use Nowo\WikiBundle\Published\WikiPrivatePathsException;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearchInterface;
 use Nowo\WikiBundle\Published\WikiPublishedBodyRenderer;
 use Nowo\WikiBundle\Published\WikiPublishedController;
@@ -43,11 +44,12 @@ use RuntimeException;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\Loader\ClosureLoader;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
-use Symfony\Component\Routing\RouterInterface;
+use Symfony\Component\Routing\Router;
 use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 
@@ -167,49 +169,27 @@ final class WikiPublishedPartsTest extends TestCase
         self::assertStringContainsString('nowo-md-ref--hidden', $neutral->renderForPublic('[[wiki:0b6b1c2e-1111-4222-8333-944455556666]]'));
     }
 
-    public function testScrubberWithoutPrivateRoutesOrRouterChangesNothing(): void
+    public function testScrubberFailsClosedWithoutPrivateRoutes(): void
     {
         $pages = new WikiPublishedPages($this->createStub(EntityManagerInterface::class));
         $urls  = new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver());
         $space = new WikiSpace('kb', 'KB', WikiSpaceOwnerScope::Team, 't-1');
         $scope = new WikiPublishedScope(WikiSpaceOwnerScope::Team, 't-1');
         $none  = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, '/nonexistent'));
-        self::assertSame('<p>/tools/wiki/x</p>', $none->scrubHtml($space, '<p>/tools/wiki/x</p>'));
-        self::assertSame(['a' => '/tools/wiki/x'], $none->scrubTexts($scope, ['a' => '/tools/wiki/x']));
+        foreach ([static fn (): string => $none->scrubHtml($space, '<p>/tools/wiki/x</p>'), static fn (): array => $none->scrubTexts($scope, ['/tools/wiki/x'])] as $call) {
+            try {
+                $call();
+                self::fail('Expected a refusal (audit ZEM-v2-M1: never unscrubbed).');
+            } catch (WikiPrivatePathsException) {
+                self::addToAssertionCount(1);
+            }
+        }
 
         // Private routes but no router to match with: every reference is hidden (deny by default).
         $routes = new RouteCollection();
         $routes->add('private_index', new Route('/tools/wiki', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::index']));
         $dir = sys_get_temp_dir() . '/wiki-scrub-' . getmypid();
-        (new WikiPrivatePathPatterns(new class($routes) implements RouterInterface {
-            public function __construct(private readonly RouteCollection $routes)
-            {
-            }
-
-            public function getRouteCollection(): RouteCollection
-            {
-                return $this->routes;
-            }
-
-            public function setContext(RequestContext $context): void
-            {
-            }
-
-            public function getContext(): RequestContext
-            {
-                return new RequestContext();
-            }
-
-            public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
-            {
-                return '';
-            }
-
-            public function match(string $pathinfo): array
-            {
-                return [];
-            }
-        }, $dir))->warmUp($dir);
+        (new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $routes), $dir))->warmUp($dir);
         $blind = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, $dir));
         self::assertSame('<p>see Content not visible.</p>', $blind->scrubHtml($space, '<p>see https://x.example/tools/wiki/.</p>'));
         self::assertSame(['see .'], $blind->scrubTexts($scope, ['see /tools/wiki/.']));

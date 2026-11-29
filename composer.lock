@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4a4942fb70d61ee790b82753c04b2b4e",
+    "content-hash": "f0d36aea2b0024bb0e61b88e8e431385",
     "packages": [
         {
             "name": "dflydev/dot-access-data",
@@ -9074,7 +9074,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-11-19T10:31:11+00:00",
+            "published-time": "2026-11-19T10:31:27+00:00"
         },
         {
             "name": "phpstan/phpstan-phpunit",
