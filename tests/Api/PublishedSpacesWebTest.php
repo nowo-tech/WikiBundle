@@ -11,10 +11,12 @@ use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceLifecycleEvent;
 use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Published\WikiPagePublication;
 use Nowo\WikiBundle\Published\WikiPagePublicationEvent;
 use Nowo\WikiBundle\Published\WikiPublicationOperationsInterface;
 use Nowo\WikiBundle\Published\WikiPublishedArticle;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearchInterface;
+use Nowo\WikiBundle\Published\WikiPublishedPageSummary;
 use Nowo\WikiBundle\Published\WikiPublishedReaderInterface;
 use Nowo\WikiBundle\Published\WikiPublishedScope;
 use Nowo\WikiBundle\Published\WikiPublishVersionConflictException;
@@ -24,7 +26,9 @@ use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Space\WikiSpaceStateException;
 use Nowo\WikiBundle\Space\WikiSpaceVersionConflictException;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
+use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use ReflectionClass;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
@@ -234,7 +238,7 @@ final class PublishedSpacesWebTest extends ApiTestCase
     {
         $billing = $this->reader()->page($this->scope(), 'eng', 'billing');
         self::assertNotNull($billing);
-        self::assertSame(['faq'], array_map(static fn (\Nowo\WikiBundle\Published\WikiPublishedPageSummary $crumb): string => $crumb->slug, $billing->breadcrumbs));
+        self::assertSame(['faq'], array_map(static fn (WikiPublishedPageSummary $crumb): string => $crumb->slug, $billing->breadcrumbs));
         self::assertSame('faq', $billing->page->parentSlug);
 
         $orphan = $this->reader()->page($this->scope(), 'eng', 'orphan');
@@ -258,7 +262,7 @@ final class PublishedSpacesWebTest extends ApiTestCase
             self::assertSame(['scope' => 'owner-1', 'spaceSlug' => 'eng', 'pageSlug' => $hit->pageSlug], $hit->routeParameters);
             self::assertSame('http://localhost/kb/owner-1/eng/' . $hit->pageSlug, $hit->url);
         }
-        $properties = array_map(static fn (\ReflectionProperty $p): string => $p->getName(), (new ReflectionClass(WikiPublishedArticle::class))->getProperties());
+        $properties = array_map(static fn (ReflectionProperty $p): string => $p->getName(), (new ReflectionClass(WikiPublishedArticle::class))->getProperties());
         self::assertSame(['pageId', 'spaceSlug', 'pageSlug', 'title', 'excerpt', 'updatedAt', 'routeParameters', 'url'], $properties);
 
         self::assertSame([], $search->search($this->scope(), 'Falcon'), 'the unpublished page body is never searched');
@@ -285,21 +289,21 @@ final class PublishedSpacesWebTest extends ApiTestCase
         self::assertSame(['nowo_wiki.space.published:ops@2'], $this->heard);
         self::assertSame(2, $ops->publishSpace($this->ops->getId(), $ana)->version);
         self::assertCount(1, $this->heard);
-        $this->expectFailure(fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->unpublishSpace($this->ops->getId(), $ana, 1), WikiSpaceVersionConflictException::class);
+        $this->expectFailure(fn (): WikiSpaceSnapshot => $ops->unpublishSpace($this->ops->getId(), $ana, 1), WikiSpaceVersionConflictException::class);
         self::assertFalse($ops->unpublishSpace($this->ops->getId(), $ana, 2)->isPublished());
 
         // Bob sees eng but may not manage it; he cannot see ops at all (not found).
-        $this->expectFailure(fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId(), $bob), WikiSpaceNotFoundException::class);
-        $this->expectFailure(fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->unpublishSpace($this->eng->getId(), $bob), WikiSpaceAccessDeniedException::class);
-        $this->expectFailure(fn (): \Nowo\WikiBundle\Published\WikiPagePublication => $ops->publishPage($this->secret->getId(), $bob), WikiSpaceAccessDeniedException::class);
-        $this->expectFailure(static fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->publishSpace('00000000-0000-4000-8000-000000000000'), WikiSpaceNotFoundException::class);
-        $this->expectFailure(static fn (): \Nowo\WikiBundle\Published\WikiPagePublication => $ops->publishPage('00000000-0000-4000-8000-000000000000'), WikiPageNotFoundException::class);
+        $this->expectFailure(fn (): WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId(), $bob), WikiSpaceNotFoundException::class);
+        $this->expectFailure(fn (): WikiSpaceSnapshot => $ops->unpublishSpace($this->eng->getId(), $bob), WikiSpaceAccessDeniedException::class);
+        $this->expectFailure(fn (): WikiPagePublication => $ops->publishPage($this->secret->getId(), $bob), WikiSpaceAccessDeniedException::class);
+        $this->expectFailure(static fn (): WikiSpaceSnapshot => $ops->publishSpace('00000000-0000-4000-8000-000000000000'), WikiSpaceNotFoundException::class);
+        $this->expectFailure(static fn (): WikiPagePublication => $ops->publishPage('00000000-0000-4000-8000-000000000000'), WikiPageNotFoundException::class);
 
         // Pages: optimistic version, idempotent repeat.
         $state = $ops->pagePublication($this->secret->getId());
         self::assertFalse($state->isPublished());
         self::assertFalse($state->public);
-        $this->expectFailure(fn (): \Nowo\WikiBundle\Published\WikiPagePublication => $ops->publishPage($this->secret->getId(), $ana, $state->version + 5), WikiPublishVersionConflictException::class);
+        $this->expectFailure(fn (): WikiPagePublication => $ops->publishPage($this->secret->getId(), $ana, $state->version + 5), WikiPublishVersionConflictException::class);
         $published = $ops->publishPage($this->secret->getId(), $ana, $state->version);
         self::assertTrue($published->isPublished());
         self::assertTrue($published->public);
@@ -311,15 +315,15 @@ final class PublishedSpacesWebTest extends ApiTestCase
 
         // An archived space can be unpublished, never published (nor its pages).
         $this->wikiEm()->getConnection()->executeStatement("UPDATE wiki_spaces SET archived_at = '2026-01-01 00:00:00' WHERE id = ?", [$this->ops->getId()]);
-        $this->expectFailure(fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId()), WikiSpaceStateException::class);
+        $this->expectFailure(fn (): WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId()), WikiSpaceStateException::class);
         $opsPage = $this->page($this->eng, 'Elsewhere', 'x');
         $this->wikiEm()->getConnection()->executeStatement('UPDATE wiki_pages SET space_id = ? WHERE id = ?', [$this->ops->getId(), $opsPage->getId()]);
         $this->wikiEm()->clear();
-        $this->expectFailure(static fn (): \Nowo\WikiBundle\Published\WikiPagePublication => $ops->publishPage($opsPage->getId()), WikiSpaceStateException::class);
+        $this->expectFailure(static fn (): WikiPagePublication => $ops->publishPage($opsPage->getId()), WikiSpaceStateException::class);
         $this->wikiEm()->getConnection()->executeStatement("UPDATE wiki_spaces SET archived_at = NULL, purge_started_at = '2026-01-01 00:00:00' WHERE id = ?", [$this->ops->getId()]);
         $this->wikiEm()->clear();
-        $this->expectFailure(fn (): \Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId()), WikiSpaceStateException::class);
-        $this->expectFailure(static fn (): \Nowo\WikiBundle\Published\WikiPagePublication => $ops->publishPage($opsPage->getId()), WikiSpaceStateException::class);
+        $this->expectFailure(fn (): WikiSpaceSnapshot => $ops->publishSpace($this->ops->getId()), WikiSpaceStateException::class);
+        $this->expectFailure(static fn (): WikiPagePublication => $ops->publishPage($opsPage->getId()), WikiSpaceStateException::class);
     }
 
     /**

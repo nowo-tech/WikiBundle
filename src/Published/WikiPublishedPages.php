@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Published;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
@@ -161,6 +162,7 @@ final readonly class WikiPublishedPages
             ->setMaxResults(min($limit, self::MAX_ROWS));
 
         /** @var list<array{0: WikiPage, contentHtml: string|null, contentText: string|null, contentMarkdown: string|null}> $rows */
+        // @igor-ignore - A query builder made for this call by pageQuery(), never a shared service.
         $rows = $builder->getQuery()->setHint(Query::HINT_REFRESH, true)->getResult();
 
         return $rows;
@@ -172,7 +174,7 @@ final readonly class WikiPublishedPages
         $space = $page->getSpace();
 
         return $page->isPublished() && !$page->isArchived() && $page->getCurrentRevision() instanceof WikiPageRevision
-            && $space->isPublished() && !$space->isArchived() && !$space->getPurgeStartedAt() instanceof \DateTimeImmutable;
+            && $space->isPublished() && !$space->isArchived() && !$space->getPurgeStartedAt() instanceof DateTimeImmutable;
     }
 
     private function spaceQuery(WikiPublishedScope $scope): QueryBuilder

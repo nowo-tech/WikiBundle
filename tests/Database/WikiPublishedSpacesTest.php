@@ -19,6 +19,7 @@ use Nowo\WikiBundle\Markdown\Milkdown\MilkdownWikiMarkdownRenderer;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Published\WikiPublicationOperations;
+use Nowo\WikiBundle\Published\WikiPublishedArticle;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearch;
 use Nowo\WikiBundle\Published\WikiPublishedOwnerIdScopeResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPages;
@@ -140,7 +141,7 @@ final class WikiPublishedSpacesTest extends TestCase
         $renderer = new MilkdownWikiMarkdownRenderer(['max_input_length' => 40], new NullPageResolver(), new NullUserResolver(), new AllowlistIconResolver('/i.svg', []));
         $search   = new WikiPublishedArticleSearch($pages, new WikiSearchService($this->em), new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver()), $renderer);
         $hits     = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'team-1'), 'widget');
-        self::assertSame(['widgets'], array_map(static fn (\Nowo\WikiBundle\Published\WikiPublishedArticle $hit): string => $hit->pageSlug, $hits), 'the long page matches only in its body, which is over the limits');
+        self::assertSame(['widgets'], array_map(static fn (WikiPublishedArticle $hit): string => $hit->pageSlug, $hits), 'the long page matches only in its body, which is over the limits');
         self::assertNull($hits[0]->url);
     }
 
