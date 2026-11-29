@@ -36,7 +36,12 @@ final readonly class WikiPublishedPageResolver implements PageResolverInterface
         }
         $resolved = [];
         foreach ($this->pages->pagesByIds(WikiPublishedUrls::scopeOf($frame->space), array_values($ids)) as $id => $page) {
-            $url           = $this->urls->pageUrl($page) ?? '';
+            // Audit ZEM-v-L1: a page without a public URL (its space has no public segment, its owner no scope segment, or
+            // the public routes are not loaded) is hidden: *Content not visible*, never its title.
+            $url = $this->urls->pageUrl($page);
+            if ($url === null) {
+                continue;
+            }
             $resolved[$id] = new ResolvedPage($page->getTitle(), $url);
             $frame->recordPageLink($url, $id);
         }

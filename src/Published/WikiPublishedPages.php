@@ -110,6 +110,34 @@ final readonly class WikiPublishedPages
     }
 
     /**
+     * Audit ZEM-v-L2: the public pages of these public spaces with one of these slugs, in one query (the caller pairs
+     * them with their spaces; slugs compared again byte for byte).
+     *
+     * @param list<WikiSpace> $spaces
+     * @param list<string> $slugs
+     *
+     * @return list<WikiPage>
+     */
+    public function pagesBySlugs(array $spaces, array $slugs): array
+    {
+        if ($spaces === [] || $slugs === []) {
+            return [];
+        }
+        /** @var list<WikiPage> $pages */
+        $pages = $this->pageQuery()->andWhere('p.space IN (:spaces)')->andWhere('p.slug IN (:slugs)')
+            ->setParameter('spaces', $spaces)->setParameter('slugs', $slugs)
+            ->getQuery()->setHint(Query::HINT_REFRESH, true)->getResult();
+        $kept = [];
+        foreach ($pages as $page) {
+            if (in_array($page->getSlug(), $slugs, true)) {
+                $kept[] = $page;
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
      * Audit ZEM-L2: a page of the space by id, read again from the database (whatever the identity map holds: in worker
      * mode another worker may have renamed, unpublished or trashed it), public or not; null when it is gone or elsewhere.
      */

@@ -37,7 +37,7 @@ final readonly class WikiPublishedArticleSearch implements WikiPublishedArticleS
         private WikiPublishedPages $pages,
         private WikiSearchService $search,
         private WikiPublishedUrls $urls,
-        private WikiPublishedBodyRenderer $body,
+        private WikiPublishedLinkScrubber $scrubber,
         private ?WikiMarkdownRendererInterface $renderer = null,
         private int $minLength = self::DEFAULT_MIN_LENGTH,
     ) {
@@ -69,14 +69,20 @@ final readonly class WikiPublishedArticleSearch implements WikiPublishedArticleS
             if (count($found) >= $limit) {
                 break;
             }
-            foreach ($this->pages->matching($spaces, $query, $titlesOnly, $rows) as $row) {
+            $candidates = $this->pages->matching($spaces, $query, $titlesOnly, $rows);
+            // Audits ZEM-M1 / ZEM-v-L2: private wiki references in the texts neither match nor reach an excerpt; one
+            // batch for the whole pass (the owner's spaces once, the referenced pages once).
+            $texts = [];
+            foreach ($candidates as $index => $row) {
+                $texts[$index] = $row['contentText'] ?? WikiPlainText::fromHtml($row['contentHtml'] ?? '');
+            }
+            $texts = $this->scrubber->scrubTexts($scope, $texts);
+            foreach ($candidates as $index => $row) {
                 $page = $row[0];
                 if (isset($found[$page->getId()]) || count($found) >= $limit) {
                     continue;
                 }
-                // Audit ZEM-M1: private wiki URLs in the text neither match nor reach the excerpt.
-                $text = $this->body->publicText($page->getSpace(), $row['contentText'] ?? WikiPlainText::fromHtml($row['contentHtml'] ?? ''));
-                $hit  = $this->search->plainTextHit($page, $row['contentHtml'], $text, $row['contentMarkdown'], $query, $limits);
+                $hit = $this->search->plainTextHit($page, $row['contentHtml'], $texts[$index], $row['contentMarkdown'], $query, $limits);
                 if ($hit === null) {
                     continue;
                 }

@@ -18,10 +18,16 @@ final class ApiPublishedSpaceSegments implements WikiPublishedSpaceSegmentResolv
 {
     public const INTERNAL = 'org-6f0e1234';
 
-    public function segment(WikiPublishedScope $scope, string $spaceSlug): string
+    /** A published space that has no public segment (hidden). */
+    public const NO_SEGMENT = 'unlisted';
+
+    public function segment(WikiPublishedScope $scope, string $spaceSlug): ?string
     {
         if ($spaceSlug === self::INTERNAL) {
             return 'wiki';
+        }
+        if ($spaceSlug === self::NO_SEGMENT) {
+            return null;
         }
 
         return str_starts_with($spaceSlug, self::INTERNAL . '-') ? substr($spaceSlug, 13) : $spaceSlug;

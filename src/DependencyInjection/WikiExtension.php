@@ -124,12 +124,14 @@ use Nowo\WikiBundle\Provenance\NullWikiWriteProvenanceProvider;
 use Nowo\WikiBundle\Provenance\WikiProvenanceAuthorErasedListener;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenanceErasure;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenanceProviderInterface;
+use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
 use Nowo\WikiBundle\Published\WikiPublicationOperations;
 use Nowo\WikiBundle\Published\WikiPublicationOperationsInterface;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearch;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearchInterface;
 use Nowo\WikiBundle\Published\WikiPublishedBodyRenderer;
 use Nowo\WikiBundle\Published\WikiPublishedController;
+use Nowo\WikiBundle\Published\WikiPublishedLinkScrubber;
 use Nowo\WikiBundle\Published\WikiPublishedOwnerIdScopeResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPageResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPages;
@@ -1464,13 +1466,21 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 ->setArgument('$renderContext', new Reference(WikiRenderContext::class)));
             $container->getDefinition(MilkdownWikiMarkdownRenderer::class)->setArgument('$publicPages', new Reference(WikiPublishedPageResolver::class));
         }
+        $container->setDefinition(WikiPrivatePathPatterns::class, (new Definition(WikiPrivatePathPatterns::class))
+            ->setArgument('$router', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$cacheDir', '%kernel.cache_dir%')
+            ->addTag('kernel.cache_warmer'));
+        $container->setDefinition(WikiPublishedLinkScrubber::class, (new Definition(WikiPublishedLinkScrubber::class))
+            ->setArgument('$pages', new Reference(WikiPublishedPages::class))
+            ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
+            ->setArgument('$patterns', new Reference(WikiPrivatePathPatterns::class))
+            ->setArgument('$matcher', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$translator', new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(WikiPublishedBodyRenderer::class, (new Definition(WikiPublishedBodyRenderer::class))
             ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class))
             ->setArgument('$sanitizer', new Reference(WikiHtmlSanitizerInterface::class))
             ->setArgument('$renderContext', new Reference(WikiRenderContext::class))
-            ->setArgument('$pages', new Reference(WikiPublishedPages::class))
-            ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
-            ->setArgument('$matcher', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$scrubber', new Reference(WikiPublishedLinkScrubber::class))
             ->setArgument('$translator', new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(WikiPublishedReader::class, (new Definition(WikiPublishedReader::class))
             ->setArgument('$pages', new Reference(WikiPublishedPages::class))
@@ -1481,7 +1491,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$pages', new Reference(WikiPublishedPages::class))
             ->setArgument('$search', new Reference(WikiSearchService::class))
             ->setArgument('$urls', new Reference(WikiPublishedUrls::class))
-            ->setArgument('$body', new Reference(WikiPublishedBodyRenderer::class))
+            ->setArgument('$scrubber', new Reference(WikiPublishedLinkScrubber::class))
             ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class))
             ->setArgument('$minLength', $published['search_min_length']));
         $container->setAlias(WikiPublishedArticleSearchInterface::class, WikiPublishedArticleSearch::class)->setPublic(true);

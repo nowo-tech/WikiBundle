@@ -334,14 +334,17 @@ else stays behind the host's firewall and the space checker.
   space and a hidden page give the same answer.
 - **No personal data.** No comments, history, revisions, author or editor names or ids, member badges, avatars or
   provenance; mentions are not resolved to a person; the search hits carry no author field.
-- **No leaking links.** In the public body a link to a page that is not public reads as plain text: no URL, slug, id or
-  title of the target. This covers `[[wiki:…]]` links, links to any route of the private wiki or its API (absolute
-  `http(s)` links are matched on their path **whatever their host**; the request's `Host` never decides what is
-  private), bare URLs and autolinks (a hidden link whose label is a URL reads *Content not visible*), and private URLs
-  written as text or code. A private URL of a public page becomes its public URL. The search matches and excerpts the
-  same scrubbed text, so a slug that appears only in a private URL is never found or printed. Routes with a host
-  requirement are matched with the link's own host (root-relative links: no host). A body over the renderer's limits
-  is never shown (its raw text could hold page ids).
+- **No leaking links (deny by default).** The private wiki's and its API's mounts are computed from the application's
+  routes (once per kernel, by a cache warmer; never from a request). In the public body and in the search's matching
+  and excerpts, every occurrence of a mount in the **decoded** text, attributes and link targets — absolute on any host,
+  host-only, `www.`, protocol-relative, relative, with a trailing slash, query or fragment, percent-encoded or in
+  another letter case, next to an escaped character, in code, or raw HTML shown as text — is replaced: by the public URL
+  only when the whole reference resolves through a private route (`_route`, trailing slash ignored) to a public page
+  or space of the same owner, otherwise by *Content not visible* (nothing, in search text). A link into the private
+  wiki keeps its own label only when the label shows neither its path nor a mount; any other attribute holding a mount
+  is dropped. `[[wiki:…]]` links resolve only to pages that have a public URL. A route path that starts with a
+  placeholder has no fixed text to look for and is not covered (mount the private wiki under a fixed prefix). A body
+  over the renderer's limits is never shown.
 - **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL, however the
   URL is written (any letter case, entities and percent-escapes decoded); host file references and host leaf
   directives are not resolved in the public render. A public attachment route is not part of 2.3.
@@ -351,12 +354,17 @@ else stays behind the host's firewall and the space checker.
   keep it short or purge the cache.
 - **Search cost.** A query shorter than `search_min_length` (3) is not searched; each search reads about `search_limit`
   rows per pass (titles, then a few times more for text), never the whole table. Set `search_rate_limiter` (a
-  RateLimiterFactory service id) to limit searches per client address: checked before anything is read, `429` with
-  `Retry-After` and `Cache-Control: no-store`, the same body for a known and an unknown scope.
+  RateLimiterFactory service id) to limit searches per client address (an IPv6 address by its /64): checked before
+  anything is read, `429` with `Retry-After` and `Cache-Control: no-store`, the same body for a known and an unknown
+  scope. Behind a reverse proxy set `framework.trusted_proxies` exactly: without it every client shares the proxy's key
+  (one abuser limits everyone); too broad, `X-Forwarded-For` can be forged.
 - **Live content, no frozen revision.** A public page always shows its **current** revision: every later save (editor,
   co-editing, restore of an old version, import, REST API) is public at once. Publishing is not a review step.
 - **Archive and trash take the publication back.** Archiving or trashing a page clears its published mark, archiving a
-  space clears the space's; unarchiving or restoring never republishes without a new publish call.
+  space clears the space's; unarchiving or restoring never republishes without a new publish call. This implicit
+  unpublish dispatches no `nowo_wiki.page.unpublished` / `.space.unpublished` event and writes no publication log line:
+  it happens inside the archive or trash write (an entity change, no service), and that write's own events
+  (`nowo_wiki.page.archived`, `.page.trashed`, `.space.archived`) are the audit trail.
 - **Renames break public links.** A renamed page or space gets a new slug and its old public URL answers 404 (no slug
   history in 2.3).
 - **Public space segment.** `{spaceSlug}` is the space slug unless `space_segment_resolver` maps it; with a mapping the

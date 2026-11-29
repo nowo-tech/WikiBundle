@@ -18,9 +18,11 @@ use Nowo\WikiBundle\Markdown\Milkdown\MilkdownWikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
 use Nowo\WikiBundle\Published\WikiPagePublication;
+use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearchInterface;
 use Nowo\WikiBundle\Published\WikiPublishedBodyRenderer;
 use Nowo\WikiBundle\Published\WikiPublishedController;
+use Nowo\WikiBundle\Published\WikiPublishedLinkScrubber;
 use Nowo\WikiBundle\Published\WikiPublishedOwnerIdScopeResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPageResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPages;
@@ -45,10 +47,13 @@ use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\Routing\RouterInterface;
 use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 
+use function getmypid;
 use function str_repeat;
+use function sys_get_temp_dir;
 
 /**
  * 2.3 (spec 005): the published-spaces parts that need no database — value objects, the default scope resolver, public
@@ -126,6 +131,8 @@ final class WikiPublishedPartsTest extends TestCase
         $space = new WikiSpace('kb', 'KB', WikiSpaceOwnerScope::Team, 't-1');
         self::assertNull($pages->space(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 't-1'), ''));
         self::assertNull($pages->page($space, ''));
+        self::assertSame([], $pages->pagesBySlugs([], ['x']));
+        self::assertSame([], $pages->pagesBySlugs([$space], []));
         self::assertSame([], $pages->pagesByIds(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 't-1'), []));
         self::assertSame([], $pages->matching([$space], ' ', true, 10));
         self::assertSame([], $pages->matching([], 'x', true, 10));
@@ -143,7 +150,6 @@ final class WikiPublishedPartsTest extends TestCase
         self::assertStringContainsString('href="/tools/wiki/spaces/kb/pages/x"', $html);
         self::assertStringNotContainsString('0b6b1c2e', $html);
         self::assertStringContainsString('/logo.png', $html);
-        self::assertSame('see /tools/wiki/spaces/kb/pages/x', $body->publicText($page->getSpace(), 'see /tools/wiki/spaces/kb/pages/x'), 'without a router nothing is matched');
     }
 
     public function testBodyOfAMarkdownRevisionWithAPlainRendererOrOverTheLimits(): void
@@ -161,30 +167,59 @@ final class WikiPublishedPartsTest extends TestCase
         self::assertStringContainsString('nowo-md-ref--hidden', $neutral->renderForPublic('[[wiki:0b6b1c2e-1111-4222-8333-944455556666]]'));
     }
 
-    public function testPrivateLinkMatchingEdgeCases(): void
+    public function testScrubberWithoutPrivateRoutesOrRouterChangesNothing(): void
     {
-        $routes = new RouteCollection();
-        $routes->add('private_page', new Route('/wiki/{spaceSlug}/pages/{pageSlug}', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::pageView']));
-        $routes->add('private_index', new Route('/wiki', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::index']));
-        $routes->add('host', new Route('/host', ['_controller' => 'App\\Controller\\Host::index']));
-        $routes->add('closure', new Route('/closure', ['_controller' => [self::class, 'x']]));
-        $context = new RequestContext('/index.php', 'GET', 'kb.test');
-        $page    = $this->page(new WikiSpace('kb', 'KB', WikiSpaceOwnerScope::Team, 't-1'), 'faq');
-        $body    = new WikiPublishedBodyRenderer(
-            $this->createStub(WikiMarkdownRendererInterface::class),
-            new WikiHtmlSanitizer(),
-            new WikiRenderContext(),
-            new WikiPublishedPages($this->createStub(EntityManagerInterface::class)),
-            new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver()),
-            new UrlMatcher($routes, $context),
-        );
-        $html = $body->render($page, new WikiPageRevision($page, 1, '<p><a href="https://kb.test">root</a> <a href="/index.php/missing">missing</a> <a href="/index.php/host">host</a> <a href="/closure">closure</a> <a href="https://KB.test/index.php/wiki?a=1">private</a> see https://example.org/y.</p>', null));
+        $pages = new WikiPublishedPages($this->createStub(EntityManagerInterface::class));
+        $urls  = new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver());
+        $space = new WikiSpace('kb', 'KB', WikiSpaceOwnerScope::Team, 't-1');
+        $scope = new WikiPublishedScope(WikiSpaceOwnerScope::Team, 't-1');
+        $none  = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, '/nonexistent'));
+        self::assertSame('<p>/tools/wiki/x</p>', $none->scrubHtml($space, '<p>/tools/wiki/x</p>'));
+        self::assertSame(['a' => '/tools/wiki/x'], $none->scrubTexts($scope, ['a' => '/tools/wiki/x']));
 
-        self::assertStringContainsString('href="https://kb.test"', $html);
-        self::assertStringContainsString('href="/index.php/missing"', $html);
-        self::assertStringContainsString('href="/index.php/host"', $html);
-        self::assertStringContainsString('href="/closure"', $html);
-        self::assertStringContainsString(' private see https://example.org/y.</p>', $html, 'a link to the private wiki index reads as text; other URLs stay');
+        // Private routes but no router to match with: every reference is hidden (deny by default).
+        $routes = new RouteCollection();
+        $routes->add('private_index', new Route('/tools/wiki', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::index']));
+        $dir = sys_get_temp_dir() . '/wiki-scrub-' . getmypid();
+        (new WikiPrivatePathPatterns(new class($routes) implements RouterInterface {
+            public function __construct(private readonly RouteCollection $routes)
+            {
+            }
+
+            public function getRouteCollection(): RouteCollection
+            {
+                return $this->routes;
+            }
+
+            public function setContext(RequestContext $context): void
+            {
+            }
+
+            public function getContext(): RequestContext
+            {
+                return new RequestContext();
+            }
+
+            public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
+            {
+                return '';
+            }
+
+            public function match(string $pathinfo): array
+            {
+                return [];
+            }
+        }, $dir))->warmUp($dir);
+        $blind = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, $dir));
+        self::assertSame('<p>see Content not visible.</p>', $blind->scrubHtml($space, '<p>see https://x.example/tools/wiki/.</p>'));
+        self::assertSame(['see .'], $blind->scrubTexts($scope, ['see /tools/wiki/.']));
+        self::assertSame('<p>nothing private</p>', $blind->scrubHtml($space, '<p>nothing private</p>'));
+
+        // A reference matched by a route that is not one of the private ones is hidden too.
+        $other = new RouteCollection();
+        $other->add('other', new Route('/tools/wiki/x', ['_controller' => 'App\\Controller\\Other::index']));
+        $matched = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, $dir), new UrlMatcher($other, new RequestContext()));
+        self::assertSame(['go '], $matched->scrubTexts($scope, ['go /tools/wiki/x']));
     }
 
     public function testControllerWithoutMaxAgeAsksToRevalidate(): void
@@ -208,6 +243,15 @@ final class WikiPublishedPartsTest extends TestCase
         self::assertStringContainsString('public', (string) $response->headers->get('Cache-Control'));
     }
 
+    public function testLimiterKeyGroupsIpv6By64(): void
+    {
+        self::assertSame('unknown', WikiPublishedController::clientKey(null));
+        self::assertSame('unknown', WikiPublishedController::clientKey(''));
+        self::assertSame('203.0.113.7', WikiPublishedController::clientKey('203.0.113.7'));
+        self::assertSame('v6:20010db885a30001', WikiPublishedController::clientKey('2001:db8:85a3:1::8a2e:370:7334'));
+        self::assertSame(WikiPublishedController::clientKey('2001:db8:85a3:1::1'), WikiPublishedController::clientKey('2001:db8:85a3:1:ffff::2'));
+    }
+
     public function testValueObjectsAndMessages(): void
     {
         $publication = new WikiPagePublication('p', 's', null, 3, false);
@@ -229,13 +273,7 @@ final class WikiPublishedPartsTest extends TestCase
 
     private function body(WikiMarkdownRendererInterface $renderer): WikiPublishedBodyRenderer
     {
-        return new WikiPublishedBodyRenderer(
-            $renderer,
-            new WikiHtmlSanitizer(),
-            new WikiRenderContext(),
-            new WikiPublishedPages($this->createStub(EntityManagerInterface::class)),
-            new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver()),
-        );
+        return new WikiPublishedBodyRenderer($renderer, new WikiHtmlSanitizer(), new WikiRenderContext());
     }
 
     private function page(WikiSpace $space, string $slug): WikiPage

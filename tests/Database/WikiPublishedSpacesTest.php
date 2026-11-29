@@ -16,20 +16,19 @@ use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceAccessCheckEvent;
 use Nowo\WikiBundle\Markdown\Milkdown\MilkdownWikiMarkdownRenderer;
-use Nowo\WikiBundle\Markdown\WikiRenderContext;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
 use Nowo\WikiBundle\Published\WikiPublicationOperations;
 use Nowo\WikiBundle\Published\WikiPublishedArticle;
 use Nowo\WikiBundle\Published\WikiPublishedArticleSearch;
-use Nowo\WikiBundle\Published\WikiPublishedBodyRenderer;
+use Nowo\WikiBundle\Published\WikiPublishedLinkScrubber;
 use Nowo\WikiBundle\Published\WikiPublishedOwnerIdScopeResolver;
 use Nowo\WikiBundle\Published\WikiPublishedPages;
 use Nowo\WikiBundle\Published\WikiPublishedScope;
 use Nowo\WikiBundle\Published\WikiPublishedUrls;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiSpaceRepository;
-use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Service\WikiPageNotFoundException;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleAction;
@@ -45,6 +44,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 use function array_map;
 use function str_repeat;
+use function sys_get_temp_dir;
 
 /**
  * 2.3 (spec 005): the publication operations on SQLite and — through WIKI_TEST_DATABASE_URL — MySQL, MariaDB and
@@ -145,8 +145,8 @@ final class WikiPublishedSpacesTest extends TestCase
 
         $renderer = new MilkdownWikiMarkdownRenderer(['max_input_length' => 40], new NullPageResolver(), new NullUserResolver(), new AllowlistIconResolver('/i.svg', []));
         $urls     = new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver());
-        $body     = new WikiPublishedBodyRenderer($renderer, new WikiHtmlSanitizer(), new WikiRenderContext(), $pages, $urls);
-        $search   = new WikiPublishedArticleSearch($pages, new WikiSearchService($this->em), $urls, $body, $renderer);
+        $scrubber = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, sys_get_temp_dir() . '/wiki-none'));
+        $search   = new WikiPublishedArticleSearch($pages, new WikiSearchService($this->em), $urls, $scrubber, $renderer);
         $hits     = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'team-1'), 'widget');
         self::assertSame(['widgets'], array_map(static fn (WikiPublishedArticle $hit): string => $hit->pageSlug, $hits), 'the long page matches only in its body, which is over the limits');
         self::assertNull($hits[0]->url);

@@ -12,14 +12,22 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Twig\Environment;
 
+use function bin2hex;
+use function filter_var;
 use function hash;
 use function in_array;
+use function inet_pton;
 use function is_string;
 use function max;
 use function mb_strlen;
 use function mb_substr;
+use function strlen;
+use function substr;
 use function time;
 use function trim;
+
+use const FILTER_FLAG_IPV6;
+use const FILTER_VALIDATE_IP;
 
 /**
  * 2.3 (`published_spaces`): the anonymous, read-only pages of the `nowo_wiki_published` routes — the owner's
@@ -54,7 +62,7 @@ final readonly class WikiPublishedController
         if ($query !== '' && !$tooShort && $this->searchRateLimiter instanceof RateLimiterFactoryInterface) {
             // Audit ZEM-L1 / host request: the host's limiter, per client address, on searches only (pages and indexes
             // are cacheable), before anything is read: the same answer for a known and an unknown scope.
-            $limit = $this->searchRateLimiter->create('nowo_wiki_published:' . ($request->getClientIp() ?? 'unknown'))->consume();
+            $limit = $this->searchRateLimiter->create('nowo_wiki_published:' . self::clientKey($request->getClientIp()))->consume();
             if (!$limit->isAccepted()) {
                 return new Response('Too Many Requests', Response::HTTP_TOO_MANY_REQUESTS, [
                     'Retry-After'   => (string) max(1, $limit->getRetryAfter()->getTimestamp() - time()),
@@ -108,6 +116,20 @@ final readonly class WikiPublishedController
         }
 
         return $this->respond($request, '@NowoWikiBundle/published/page.html.twig', ['scope' => $scope, 'view' => $view]);
+    }
+
+    /**
+     * Audit ZEM-v-I1: the limiter key of a client address — an IPv6 address by its /64 (one host usually owns the whole
+     * prefix), an IPv4 address as it is. Behind a proxy the address is the proxy's unless `trusted_proxies` is set.
+     */
+    public static function clientKey(?string $ip): string
+    {
+        if ($ip === null || $ip === '') {
+            return 'unknown';
+        }
+        $packed = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? inet_pton($ip) : false;
+
+        return is_string($packed) && strlen($packed) === 16 ? 'v6:' . bin2hex(substr($packed, 0, 8)) : $ip;
     }
 
     /** @throws NotFoundHttpException */

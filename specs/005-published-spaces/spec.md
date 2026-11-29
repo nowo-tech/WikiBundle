@@ -68,8 +68,9 @@ Nothing else is ever readable anonymously. Another owner's space is never listed
 - **FR-PUB-010**: public responses: `Cache-Control: public, max-age=<max_age>` with a strong `ETag` (304 on match),
   no session, no cookie; 404 answers are not cacheable as public.
 - **FR-PUB-011**: stateless services (FrankenPHP worker mode with kernel reset off); breadcrumb ancestors read fresh.
-- **FR-PUB-012** (audit ZEM-M1): private wiki URLs (absolute on any host, bare, autolinked, in text or code) never reach
-  the public body or search; the request `Host` never decides what is private.
+- **FR-PUB-012** (audits ZEM-M1, ZEM-v-M1): deny by default — every occurrence of a private wiki or API mount (from the
+  routes, once per kernel) in the decoded public body, attributes, link targets and search text is replaced by the
+  public URL of a public page or space, else hidden; the request `Host` never decides what is private.
 - **FR-PUB-013** (audit ZEM-L1): search reads about `search_limit` rows per pass, needs `search_min_length` characters,
   optional `search_rate_limiter`.
 - **FR-PUB-015** (host request): `space_segment_resolver` maps the internal space slug to the public `{spaceSlug}`

@@ -28,13 +28,19 @@ final class PublishedSpaceSegmentWebTest extends ApiTestCase
         $handbook = new WikiSpace(self::INTERNAL, 'Handbook', WikiSpaceOwnerScope::Team, 'owner-1');
         $em->persist($handbook);
         $em->flush();
+        $unlisted = new WikiSpace(ApiPublishedSpaceSegments::NO_SEGMENT, 'Unlisted', WikiSpaceOwnerScope::Team, 'owner-1');
+        $em->persist($unlisted);
+        $em->flush();
+        $hidden  = $this->page($unlisted, 'Unlisted Secret Title', 'Hidden gadgets.');
         $faq     = $this->page($handbook, 'FAQ', 'Questions about gadgets.');
         $billing = $this->page($handbook, 'Billing', 'Billing of gadgets.', $faq);
         $guide   = $this->page($handbook, 'Guide', "See [[wiki:{$faq->getId()}]], [plain](/tools/wiki/spaces/" . self::INTERNAL . '/pages/faq) and '
-            . 'https://app.example/tools/wiki/spaces/' . self::INTERNAL . "/pages/faq about gadgets.\n");
+            . 'https://app.example/tools/wiki/spaces/' . self::INTERNAL . "/pages/faq about gadgets. Also [[wiki:{$hidden->getId()}]].\n");
         $ops = self::getContainer()->get(WikiPublicationOperationsInterface::class);
         self::assertInstanceOf(WikiPublicationOperationsInterface::class, $ops);
         $ops->publishSpace($handbook->getId());
+        $ops->publishSpace($unlisted->getId());
+        $ops->publishPage($hidden->getId());
         foreach ([$faq, $billing, $guide] as $page) {
             $ops->publishPage($page->getId());
         }
@@ -53,6 +59,7 @@ final class PublishedSpaceSegmentWebTest extends ApiTestCase
             self::assertSame(200, $this->client->getResponse()->getStatusCode(), $path);
             self::assertStringContainsString($expected, $html, $path);
             self::assertStringNotContainsString('6f0e1234', $html, $path);
+            self::assertStringNotContainsString('Unlisted', $html, $path);
         }
 
         foreach (['/kb/owner-1/' . self::INTERNAL, '/kb/owner-1/' . self::INTERNAL . '/faq', '/kb/owner-1/nope', '/kb/owner-1/wiki'] as $path) {
@@ -71,5 +78,7 @@ final class PublishedSpaceSegmentWebTest extends ApiTestCase
             self::assertStringNotContainsString('6f0e1234', $hit->url . $hit->excerpt);
         }
         self::assertSame([], $search->search($scope, 'gadgets', 10, self::INTERNAL));
+        $this->client->request('GET', '/kb/owner-1/handbook/guide');
+        self::assertStringContainsString('Also <span class="nowo-md-ref nowo-md-ref--hidden">Content not visible</span>.', (string) $this->client->getResponse()->getContent(), 'a page of a space without a public segment is hidden (audit ZEM-v-L1)');
     }
 }

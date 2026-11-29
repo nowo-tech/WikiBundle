@@ -85,7 +85,15 @@ final class PublishedSpacesWebTest extends ApiTestCase
             . "![file](/tools/wiki/spaces/eng/attachments/0b6b1c2e-1111-4222-8333-944455556666) ![upper](/tools/wiki/spaces/eng/%41ttachments/0B6B1C2E-1111-4222-8333-944455556666)\n\n"
             . 'Bare https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap, auto <https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap> '
             . 'public <https://app.example/tools/wiki/spaces/eng/pages/faq> code `/tools/wiki/spaces/eng/pages/secret-roadmap` '
-            . "[https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap](https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap).\n\nAsk @ana about widgets.");
+            . "[https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap](https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap).\n\n"
+            // Audit ZEM-v-M1: trailing slash, entity-adjacent, www., host-only, raw HTML as text, combinations.
+            . 'Slash https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap/ quoted "https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap" '
+            . 'angle `<https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap>` www www.app.example/tools/wiki/spaces/eng/pages/secret-roadmap '
+            . 'host app.example/tools/wiki/spaces/eng/pages/secret-roadmap raw <a href="/tools/wiki/spaces/eng/pages/secret-roadmap">raw</a> '
+            . 'combo WWW.APP.EXAMPLE/%74ools/wiki/spaces/eng/pages/secret%2Droadmap/?x=1#y upper /TOOLS/WIKI/spaces/eng/pages/faq '
+            . "public-slash https://app.example/tools/wiki/spaces/eng/pages/faq/ end.\n\n"
+            . "```\n<https://app.example/tools/wiki/spaces/eng/pages/secret-roadmap>&gt;\n```\n\n"
+            . "[titled](https://example.org/t \"see /tools/wiki/spaces/eng/pages/secret-roadmap\") ![pic](/tools/wiki/spaces/eng/pages/secret-roadmap)\n\nAsk @ana about widgets.");
         $foreignPage = $this->page($foreign, 'Foreign widgets', 'Widgets of another tenant.');
 
         $dispatcher = self::getContainer()->get(EventDispatcherInterface::class);
@@ -229,6 +237,15 @@ final class PublishedSpacesWebTest extends ApiTestCase
         self::assertStringContainsString('public <a href="/kb/owner-1/eng/faq">/kb/owner-1/eng/faq</a>', $html);
         self::assertStringContainsString('Bare Content not visible,', $html);
         self::assertStringNotContainsString('0B6B1C2E', $html);
+        self::assertStringNotContainsString('roadmap', $html);
+        self::assertStringContainsString('<a href="https://example.org/t">titled</a>', $html, 'an attribute holding a private path is dropped');
+        self::assertStringNotContainsString('<img', $html, 'an image whose source is a private path goes');
+        self::assertStringNotContainsString('%74ools', $html);
+        self::assertStringNotContainsString('TOOLS/WIKI', $html, 'a case variant is hidden (deny by default), even of a public page');
+        self::assertStringNotContainsString('/tools/wiki', $html);
+        self::assertStringContainsString('public-slash <a href="/kb/owner-1/eng/faq">/kb/owner-1/eng/faq</a> end.', $html);
+        self::assertStringContainsString('quoted &#34;Content not visible&#34;', $html);
+        self::assertStringContainsString('<code>&lt;Content not visible&gt;&amp;gt;', $html, 'a URL next to an escaped character in a code block');
 
         // A forged Host header changes nothing (the request host never decides what is private).
         $this->client->request('GET', '/kb/owner-1/eng/guide', [], [], ['HTTP_HOST' => 'app.example']);
@@ -341,7 +358,13 @@ final class PublishedSpacesWebTest extends ApiTestCase
         // Audit ZEM-M1: a slug that appears only in private URLs is neither matched nor excerpted.
         self::assertSame([], $search->search($this->scope(), 'roadmap'));
         foreach ($search->search($this->scope(), 'widgets') as $hit) {
-            self::assertStringNotContainsString('secret-roadmap', $hit->excerpt);
+            self::assertStringNotContainsString('roadmap', $hit->excerpt);
+            self::assertStringNotContainsString('/tools/wiki', $hit->excerpt);
+            self::assertStringNotContainsString('TOOLS', $hit->excerpt);
+        }
+        // Each bypass form is scrubbed before matching: none of them is found.
+        foreach (['secret%2Droadmap', 'www.app.example', 'app.example/tools', 'TOOLS/WIKI'] as $term) {
+            self::assertSame([], $search->search($this->scope(), $term), $term);
         }
         // Audit ZEM-L1: a query below search_min_length (3) gives no hit.
         self::assertSame([], $search->search($this->scope(), 'wi'));

@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-11-29 (2.3.0: `Published/`, `Markdown/WikiPublicMarkdownRendererInterface.php` and `views/published/` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 642)
+**Last audited**: 2026-11-29 (2.3.0: `Published/`, `Markdown/WikiPublicMarkdownRendererInterface.php` and `views/published/` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 644)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -741,6 +741,8 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Resources/views/published/space.html.twig` | Public index of a published space ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
 | `Resources/views/published/spaces.html.twig` | Published spaces and the public search ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
 | `Published/WikiPublishedSpaceSegmentResolverInterface.php` | Host port: space slug to public {spaceSlug} segment and back ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-015 |
+| `Published/WikiPrivatePathPatterns.php` | Private wiki / API mounts from the routes (cache warmer) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-012 |
+| `Published/WikiPublishedLinkScrubber.php` | Deny-by-default scrubbing of private references in public HTML and search text ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-012 |
 | `Published/WikiPublishedSlugSpaceSegmentResolver.php` | Default space segment resolver (the slug) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-015 |
 
 ## Favourites, recents and backlinks (1.45)
