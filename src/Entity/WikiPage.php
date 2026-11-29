@@ -45,6 +45,17 @@ class WikiPage
     private ?string $icon = null;
 
     /**
+     * 2.3: when the page was marked published (`published_spaces.enabled`); null while it is not. Public only while its
+     * space is published too. Mapped only with the option on.
+     */
+    #[ORM\Column(name: 'published_at', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $publishedAt = null;
+
+    /** 2.3: optimistic lock version of publish and unpublish (raised by each change). Mapped only with the option on. */
+    #[ORM\Column(name: 'publish_version', type: 'integer', options: ['default' => 1])]
+    private int $publishVersion = 1;
+
+    /**
      * Creates a page with a generated UUID and both timestamps set to now.
      *
      * @param WikiSpace $space space the page belongs to
@@ -220,6 +231,11 @@ class WikiPage
         $this->archivedAt = new DateTimeImmutable();
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
+        // 2.3 (audit ZEM-L3): archiving (and trashing, which archives) takes the published mark back, so unarchiving or
+        // restoring never republishes without a new decision.
+        if ($this->publishedAt instanceof DateTimeImmutable) {
+            $this->changePublished(false);
+        }
     }
 
     /**
@@ -281,5 +297,41 @@ class WikiPage
         $this->icon = $icon;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
+    }
+
+    /**
+     * 2.3: when the page was marked published; null while it is not.
+     */
+    public function getPublishedAt(): ?DateTimeImmutable
+    {
+        return $this->publishedAt;
+    }
+
+    /**
+     * 2.3: whether the page is marked published (its space decides whether it is public).
+     */
+    public function isPublished(): bool
+    {
+        return $this->publishedAt instanceof DateTimeImmutable;
+    }
+
+    /**
+     * 2.3: marks the page published (keeps the first time when it already is) or takes the mark back, and raises the
+     * publish version.
+     */
+    public function changePublished(bool $published): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->publishedAt = $published ? ($this->publishedAt ?? new DateTimeImmutable()) : null;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        ++$this->publishVersion;
+    }
+
+    /**
+     * 2.3: the optimistic lock version of publish and unpublish.
+     */
+    public function getPublishVersion(): int
+    {
+        return $this->publishVersion;
     }
 }

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (Unreleased)](#added-unreleased)
 - [[2.2.0] - 2026-11-29](#220---2026-11-29)
   - [Added](#added)
   - [Changed](#changed)
@@ -329,6 +330,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-11)
 
 ## [Unreleased]
+
+### Added (Unreleased)
+
+- **Published spaces: a public knowledge base** (`published_spaces.enabled`, off by default; spec
+  `specs/005-published-spaces`). A space can be published and its pages marked published; a page is public only when it
+  is marked published, its space is published (not archived or purging), it is not archived or trashed and it was saved
+  once. New ports `Published\WikiPublishedReaderInterface` (space list, space index, page rendered for the public),
+  `Published\WikiPublishedArticleSearchInterface` (search over public pages only, for a host suggester) and
+  `Published\WikiPublicationOperationsInterface` (publish / unpublish with the space's `Manage` right, row locks,
+  optimistic versions, events `nowo_wiki.space.published` / `.space.unpublished` / `.page.published` /
+  `.page.unpublished`); optional anonymous routes (`type: nowo_wiki_published`). Hidden is 404, never 403; another
+  owner's space is never listed; no comments, history, author or editor data; links to pages that are not public read
+  as plain text; attachments are left out. New columns (only with the option on): `wiki_spaces.published_at`,
+  `wiki_pages.published_at`, `wiki_pages.publish_version` — see UPGRADING. Private wiki URLs never reach the public
+  page or search: deny by default on the decoded text, every occurrence of the private wiki's mounts (from the
+  routes, once per kernel; any host, `www.`, host-only, trailing slash, percent-encoded, case variants, code, raw HTML)
+  becomes the public URL of a public page or *Content not visible*; the request `Host` is never trusted; mounts with
+  placeholder prefixes (`/{_locale}/wiki`) are covered and published spaces fail closed (cache warm and render refuse)
+  when the private routes cannot be recognised or a scrubbing regex fails; search reads about
+  `search_limit` rows per pass, needs `search_min_length` characters (3) and can be limited with `search_rate_limiter`;
+  `space_segment_resolver` (`WikiPublishedSpaceSegmentResolverInterface`) maps the internal space slug to the public
+  `{spaceSlug}` segment everywhere (links, breadcrumbs, search hits, `?space=`), the internal slug then 404s;
+  breadcrumb ancestors are read fresh (worker mode); archiving or trashing clears the published mark; answers carry
+  `Vary: Accept-Language`.
+- New direct dependency `symfony/filesystem` (already installed with the framework bundle) for the cache warmer's atomic
+  write. The search limiter keys IPv6 clients by /64; `[[wiki:…]]` links to a page without a public URL read *Content not
+  visible*; scrubbing lookups are batched per call.
+- `WikiPage::archive()` and archiving a space (`WikiSpace::changeArchived(true)`) clear the published mark (only
+  meaningful with `published_spaces.enabled`); the attachment filter of public pages decodes entities and
+  percent-escapes and ignores letter case.
 
 ## [2.2.0] - 2026-11-29
 

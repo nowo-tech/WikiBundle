@@ -40,6 +40,7 @@ final class WikiSnapshots
             $space->getIcon(),
             $space->getArchivedAt(),
             $space->getVersion(),
+            $space->getPublishedAt(),
         );
     }
 

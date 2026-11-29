@@ -55,9 +55,9 @@ final class WikiTestDatabase
     }
 
     /** A fresh schema and an entity manager on it. */
-    public static function create(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY): EntityManager
+    public static function create(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, bool $publishedSpaces = false): EntityManager
     {
-        $em = self::connect($sqlLogger, $userReference);
+        $em = self::connect($sqlLogger, $userReference, null, $publishedSpaces);
         // 1.31.1 (house rule LQ): the binary NO PAD collation of `owner_scope_id` on MySQL / MariaDB, as in a host.
         $em->getEventManager()->addEventListener(ToolEvents::postGenerateSchema, new WikiSpaceCollationListener($em));
         $tool = new SchemaTool($em);
@@ -75,7 +75,7 @@ final class WikiTestDatabase
      * (1.49.1) names another database instead; with a `serverVersion` it gives the platform of a server that is never
      * connected to, for schema generation tests.
      */
-    public static function connect(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, ?string $url = null): EntityManager
+    public static function connect(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, ?string $url = null, bool $publishedSpaces = false): EntityManager
     {
         // 1.36 (database.user_reference: id): the column type of the stored user ids, as the bundle's prepend registers it.
         if (!Type::hasType(WikiUserRefType::NAME)) {
@@ -105,6 +105,7 @@ final class WikiTestDatabase
             'wiki_page_links',
             'wiki_attachments',
             userReference: $userReference,
+            publishedSpacesEnabled: $publishedSpaces,
         ));
 
         return new EntityManager(self::connection($config, $url ?? self::url()), $config, $events);

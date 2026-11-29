@@ -36,6 +36,7 @@ use Nowo\MilkdownEditorBundle\Markdown\Resolver\UserResolverInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownLimitsInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownReferenceParserInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
+use Nowo\WikiBundle\Markdown\WikiPublicMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderFrame;
 use Nowo\WikiBundle\Markdown\WikiTaskListNormalizer;
 use Nowo\WikiBundle\Markdown\WikiViewerMarkdownRendererInterface;
@@ -99,7 +100,7 @@ use function trim;
  * section point at `#nowo-h-<id>` and, in the viewer environment, read `Title › Section text` through
  * {@see WikiMilkdownSectionResolver}.
  */
-final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendererInterface, WikiViewerMarkdownRendererInterface, WikiMarkdownReferenceParserInterface, WikiMarkdownLimitsInterface
+final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendererInterface, WikiViewerMarkdownRendererInterface, WikiPublicMarkdownRendererInterface, WikiMarkdownReferenceParserInterface, WikiMarkdownLimitsInterface
 {
     /** 1.16.2: class of an aligned table cell (`:---:` → `nowo-wiki-align--center`). */
     public const ALIGN_CLASS_PREFIX = 'nowo-wiki-align--';
@@ -107,6 +108,8 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
     private MarkdownConverter $neutral;
 
     private MarkdownConverter $viewer;
+
+    private ?MarkdownConverter $public;
 
     private MarkdownParser $parser;
 
@@ -138,6 +141,10 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
      * @param WikiFilePreviewFrames|null $previewFrames 1.28: keeps the approved frames past the sanitizer (null: no previews)
      * @param SectionResolverInterface|null $sections 1.40: section texts of `[[wiki:<uuid>#<id>]]` labels (viewer only;
      *                                                null: the page title alone)
+     * @param PageResolverInterface|null $publicPages 2.3 (`published_spaces`): resolves page links to public pages for
+     *                                                the public environment (no mention, directive or host file
+     *                                                resolution there); null: no public environment, the neutral one
+     *                                                renders for the public
      */
     public function __construct(
         array $options,
@@ -155,6 +162,7 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         ?FilePreviewResolverInterface $filePreviews = null,
         ?WikiFilePreviewFrames $previewFrames = null,
         ?SectionResolverInterface $sections = null,
+        ?PageResolverInterface $publicPages = null,
     ) {
         $previews               = $fileCards && $filePreviews instanceof FilePreviewResolverInterface && $previewFrames instanceof WikiFilePreviewFrames;
         $this->maxInputLength   = $this->intOption($options, 'max_input_length', MilkdownMarkdownRenderer::DEFAULT_MAX_INPUT_LENGTH);
@@ -166,7 +174,11 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         $neutral       = $this->environment($options, new NullPageResolver(), new NullUserResolver(), $icons, [], $extensions, new WikiNeutralTranslator($translator), $logger);
         $this->neutral = new MarkdownConverter($neutral);
         $this->parser  = new MarkdownParser($neutral);
-        $this->viewer  = new MarkdownConverter($this->environment(
+        // 2.3: the public environment: public page links only, mentions stay `@handle`, no host directive or file.
+        $this->public = $publicPages instanceof PageResolverInterface
+            ? new MarkdownConverter($this->environment($options, $publicPages, new NullUserResolver(), $icons, [], $extensions, $translator, $logger))
+            : null;
+        $this->viewer = new MarkdownConverter($this->environment(
             $options,
             $pages,
             $users,
@@ -193,6 +205,11 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
     public function renderForViewer(string $markdown): string
     {
         return $this->convert($this->viewer, $markdown);
+    }
+
+    public function renderForPublic(string $markdown): string
+    {
+        return $this->convert($this->public ?? $this->neutral, $markdown);
     }
 
     public function references(string $markdown): array

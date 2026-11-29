@@ -1,0 +1,26 @@
+{#
+  2.3 (published_spaces): a published space and its public pages (tree order).
+  Variables: layout, scope, index (WikiPublishedSpaceIndex).
+#}
+{% extends layout %}
+{% trans_default_domain 'NowoWikiBundle' %}
+
+{% block title %}{{ index.space.name }}{% endblock %}
+
+{% block body %}
+    <nav aria-label="{{ 'wiki.published.breadcrumbs'|trans }}">
+        <a href="{{ path('nowo_wiki_published_spaces', {scope: scope}) }}">{{ 'wiki.published.title'|trans }}</a>
+    </nav>
+    <h1>{{ index.space.name }}</h1>
+    {% if index.pages is empty %}
+        <p>{{ 'wiki.published.empty_space'|trans }}</p>
+    {% else %}
+        <ul class="nowo-wiki-published__pages">
+            {% for page in index.pages %}
+                <li{% if page.parentSlug is not null %} data-parent="{{ page.parentSlug }}"{% endif %}>
+                    <a href="{{ path('nowo_wiki_published_page', {scope: scope, spaceSlug: index.space.slug, pageSlug: page.slug}) }}">{{ page.title }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+{% endblock %}

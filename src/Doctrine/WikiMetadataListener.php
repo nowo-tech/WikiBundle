@@ -73,6 +73,8 @@ final readonly class WikiMetadataListener
      * @param bool $favouritesEnabled 1.45: false leaves the favourites table out of the generated schema
      * @param bool $recentsEnabled 1.45: false leaves the visits table out of the generated schema
      * @param bool $backlinksEnabled 1.45: false leaves the reference index table out of the generated schema
+     * @param bool $publishedSpacesEnabled 2.3: false leaves the publication columns (`published_at` of spaces and pages,
+     *                                     `publish_version` of pages) unmapped, so they are not part of the schema
      */
     public function __construct(
         private string $spacesTableName,
@@ -97,6 +99,7 @@ final readonly class WikiMetadataListener
         private bool $favouritesEnabled = false,
         private bool $recentsEnabled = false,
         private bool $backlinksEnabled = false,
+        private bool $publishedSpacesEnabled = false,
     ) {
     }
 
@@ -157,6 +160,7 @@ final readonly class WikiMetadataListener
 
         if ($class === WikiSpace::class) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->spacesTableName]));
+            $this->unmapPublication($metadata, ['publishedAt']);
 
             return;
         }
@@ -169,6 +173,7 @@ final readonly class WikiMetadataListener
 
         if ($class === WikiPage::class) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->pagesTableName]));
+            $this->unmapPublication($metadata, ['publishedAt', 'publishVersion']);
 
             return;
         }
@@ -223,6 +228,23 @@ final readonly class WikiMetadataListener
         if ($class === WikiAttachment::class) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->attachmentsTableName]));
             $this->remapAuthorAssociation($metadata, 'uploadedBy');
+        }
+    }
+
+    /**
+     * 2.3: without `published_spaces` the publication fields are not mapped (no column in the schema, never read or
+     * written); the entity keeps their defaults (not published).
+     *
+     * @param ClassMetadata<object> $metadata
+     * @param list<string> $fields
+     */
+    private function unmapPublication(ClassMetadata $metadata, array $fields): void
+    {
+        if ($this->publishedSpacesEnabled) {
+            return;
+        }
+        foreach ($fields as $field) {
+            unset($metadata->fieldNames[$metadata->fieldMappings[$field]->columnName ?? ''], $metadata->fieldMappings[$field]);
         }
     }
 

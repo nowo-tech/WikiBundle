@@ -12,6 +12,7 @@
 - [Page layout (1.29)](#page-layout-129)
 - [REST API (1.24, spec 218)](#rest-api-124-spec-218)
 - [SearchKit provider (1.44)](#searchkit-provider-144)
+- [Published spaces (2.3)](#published-spaces-23)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Limits and DoS](#limits-and-dos)
@@ -319,6 +320,77 @@ leaks through titles, excerpts, counts, filters or recents):
 | Host entity manager (audit VN-3) | The group re-reads its candidates and their ancestors with `HINT_REFRESH`. When the wiki's entity manager is the host's own (no `database.private_entity_manager`), a search in the same request as an unflushed change the host made to a `WikiPage` overwrites that change in memory (the page and its parent chain get the database state back); flush before searching, or use the private entity manager. Nothing is written either way |
 | Logging | None: no query text, no record data |
 | Worker mode | Stateless services (nothing memoised; every hook resolves the viewer, the spaces and the rows again); tests reuse one container across viewers and right changes with no `kernel.reset`. Read-only: no write, flush, clear, transaction or reset of any entity manager, no route of its own |
+
+## Published spaces (2.3)
+
+Off by default. With `published_spaces.enabled` the `nowo_wiki_published` routes are anonymous by design; everything
+else stays behind the host's firewall and the space checker.
+
+- **Deny by default.** A page is readable only when it is marked published **and** its space is published **and**
+  neither is archived (nor the space purging) **and** the page was saved once. The rule is applied in SQL on every read;
+  owner id and slugs are compared again byte for byte (look-alike collations).
+- **Tenant isolation.** Every read takes one owner (`WikiPublishedScope`); another owner's spaces are never listed and
+  never searched. Hidden is **404, never 403**: an unknown scope, an owner without a published space, another owner's
+  space and a hidden page give the same answer.
+- **No personal data.** No comments, history, revisions, author or editor names or ids, member badges, avatars or
+  provenance; mentions are not resolved to a person; the search hits carry no author field.
+- **No leaking links (deny by default).** The private wiki's and its API's mounts are computed from the application's
+  routes (once per kernel, by a cache warmer; never from a request). In the public body and in the search's matching
+  and excerpts, every occurrence of a mount in the **decoded** text, attributes and link targets — absolute on any host,
+  host-only, `www.`, protocol-relative, relative, with a trailing slash, query or fragment, percent-encoded or in
+  another letter case, next to an escaped character, in code, or raw HTML shown as text — is replaced: by the public URL
+  only when the whole reference resolves through a private route (`_route`, trailing slash ignored) to a public page
+  or space of the same owner, otherwise by *Content not visible* (nothing, in search text). A link into the private
+  wiki keeps its own label only when the label shows neither its path nor a mount; any other attribute holding a mount
+  is dropped. `[[wiki:…]]` links resolve only to pages that have a public URL. Each mount is the whole route path up to
+  `{spaceSlug}`, placeholders as one segment (`/{_locale}/wiki/spaces` works). **Fail closed:** a private route with no
+  fixed text at all, or no private route at all, makes the cache warm and every public render refuse
+  (`WikiPrivatePathsException`) instead of showing unscrubbed content; so does a scrubbing regex that hits a PCRE limit.
+  The patterns are linear (possessive host and segment parts, encoded slashes never inside a segment). A body over the renderer's limits is never
+  shown.
+- **Out of scope: deliberate obfuscation by an author** (markup inside a path, zero-width characters, look-alike slashes,
+  double encoding beyond two rounds, backslashes): the scrubbing protects against ordinary links and pasted URLs, not
+  an editor who wants to leak a private path; publishing rights decide who can do that.
+- **External URLs under a private path.** A URL on any host whose path matches a private mount is scrubbed too, and a
+  link to a public page under a private mount is rewritten to the public URL (or hidden): by design, deny by default.
+- **Attachments denied.** The bundle's attachment images are removed and attachment links lose their URL, however the
+  URL is written (any letter case, entities and percent-escapes decoded); host file references and host leaf
+  directives are not resolved in the public render. A public attachment route is not part of 2.3.
+- **Caching.** Public answers carry `Cache-Control: public, max-age=<max_age>` and a strong `ETag` of the exact body
+  (304 when it matches); a 404 is never marked public. No session is read or started and no cookie is set (the search
+  form is GET without CSRF). After unpublishing, a shared cache may serve the old page for up to `max_age` seconds:
+  keep it short or purge the cache.
+- **Search cost.** A query shorter than `search_min_length` (3) is not searched; each search reads about `search_limit`
+  rows per pass (titles, then a few times more for text), never the whole table. Set `search_rate_limiter` (a
+  RateLimiterFactory service id) to limit searches per client address (an IPv6 address by its /64): checked before
+  anything is read, `429` with `Retry-After` and `Cache-Control: no-store`, the same body for a known and an unknown
+  scope. Behind a reverse proxy set `framework.trusted_proxies` exactly: without it every client shares the proxy's key
+  (one abuser limits everyone); too broad, `X-Forwarded-For` can be forged.
+- **Live content, no frozen revision.** A public page always shows its **current** revision: every later save (editor,
+  co-editing, restore of an old version, import, REST API) is public at once. Publishing is not a review step.
+- **Archive and trash take the publication back.** Archiving or trashing a page clears its published mark, archiving a
+  space clears the space's; unarchiving or restoring never republishes without a new publish call. This implicit
+  unpublish dispatches no `nowo_wiki.page.unpublished` / `.space.unpublished` event and writes no publication log line:
+  it happens inside the archive or trash write (an entity change, no service), and that write's own events
+  (`nowo_wiki.page.archived`, `.page.trashed`, `.space.archived`) are the audit trail.
+- **Renames break public links.** A renamed page or space gets a new slug and its old public URL answers 404 (no slug
+  history in 2.3).
+- **Public space segment.** `{spaceSlug}` is the space slug unless `space_segment_resolver` maps it; with a mapping the
+  internal slug appears in no public answer and no longer resolves (404, same as unknown). A private URL is recognised
+  only when a private route matches it: a host whose private routes take slugs outside the bundle's pattern (tenant
+  paths) keeps those routes loaded so the matcher sees them.
+- **Public URL segment.** The default `{scope}` is the owner id itself. With sequential ids, or user-owned spaces, it
+  lets anyone learn internal ids and enumerate owners with a knowledge base: configure `scope_resolver` with an opaque
+  or chosen public slug (Beacon uses the organization's public slug).
+- **Layout.** The public layout must not read the user, the session or tokens (CSRF): the answer is cached as public.
+  Answers carry `Vary: Accept-Language`, as the texts follow the request locale.
+- **Worker mode.** Breadcrumb ancestors are read again on every request (never a stale row of a long-running worker).
+  The search port reads through the wiki's private entity manager with a refresh hint: a host calling it inside its own
+  request never sees its own managed objects or unflushed changes touched.
+- **Publication rights.** Publishing needs the space's `Manage` (overridable per action by `nowo_wiki.space.access_check`);
+  each change is audited by an event and a log line with ids only.
+- **Host duties.** Mount the routes outside login-only firewalls, set the content security policy of the public layout,
+  rate-limit the public search if the application is exposed to abuse.
 
 ## Secrets and cryptography
 

@@ -18,6 +18,7 @@
                 <option name="default">1</option>
             </options>
         </field>
+        <field name="publishedAt" type="datetime_immutable" column="published_at" nullable="true"/>
         <field name="slug" type="string" length="120"/>
         <field name="name" type="string" length="255"/>
         <field name="ownerScopeType" type="string" column="owner_scope_type" length="16" enum-type="Nowo\WikiBundle\Enum\WikiSpaceOwnerScope"/>

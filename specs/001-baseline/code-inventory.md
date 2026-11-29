@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-11-29 (2.2.0: `Correlation/WikiRequestCorrelation.php` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 611)
+**Last audited**: 2026-11-29 (2.3.0: `Published/`, `Markdown/WikiPublicMarkdownRendererInterface.php` and `views/published/` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 645)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -706,6 +706,45 @@ This file proves that **every production source artifact** under `src/` is refer
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
 | `Correlation/WikiRequestCorrelation.php` | The id of the request an API error answers, from the host's correlation provider (none: no field); stateless, worker safe ([`specs/004-request-id`](../004-request-id/spec.md)) | FR-RID-001 / FR-RID-004 / FR-RID-007 |
+
+## Published spaces (2.3)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Markdown/WikiPublicMarkdownRendererInterface.php` | Renderer capability: render for the public ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPagePublication.php` | Publication state of a page after a call ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPagePublicationEvent.php` | Event of a page publish / unpublish (audit) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublicationOperations.php` | Publication operations (Manage + access-check event, row locks, versions, events) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublicationOperationsInterface.php` | Port: publish / unpublish spaces and pages ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishVersionConflictException.php` | Optimistic lock of a page publication ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedArticle.php` | Search hit over public pages (no author data) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedArticleSearch.php` | Search over public pages (title first, plain-text excerpts) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedArticleSearchInterface.php` | Port: search over public pages for a host suggester ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedBodyRenderer.php` | Public body: public render, sanitizer, no attachments, private links as text ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedController.php` | Anonymous read-only pages (404 when hidden, public cache headers) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedOwnerIdScopeResolver.php` | Default scope resolver (segment = owner id of one kind) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedPageResolver.php` | Page resolver of the public Milkdown environment (public pages only) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedPageSummary.php` | Public page in an index or breadcrumb (parent slug only when public) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedPageView.php` | Public page rendered for anyone, with breadcrumb and ETag ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedPages.php` | The public rule in SQL (internal) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedReader.php` | Read model on the public rule in SQL and the public body ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedReaderInterface.php` | Port: anonymous read model (spaces, space index, page) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedRouteLoader.php` | Loader of the nowo_wiki_published resource ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedRoutes.php` | Names, paths and requirements of the anonymous routes ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedScope.php` | Owner of a public read (kind + exact id) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedScopeResolverInterface.php` | Host port: {scope} segment to owner and back ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedSpace.php` | Published space as an anonymous reader sees it (no ids, owner or author) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedSpaceIndex.php` | Published space and its public pages ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedUrls.php` | Public URLs and route parameters (internal) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Resources/views/published/layout.html.twig` | Minimal standalone layout of the public pages ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Resources/views/published/page.html.twig` | Public page ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Resources/views/published/space.html.twig` | Public index of a published space ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Resources/views/published/spaces.html.twig` | Published spaces and the public search ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-001 – FR-PUB-011 |
+| `Published/WikiPublishedSpaceSegmentResolverInterface.php` | Host port: space slug to public {spaceSlug} segment and back ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-015 |
+| `Published/WikiPrivatePathPatterns.php` | Private wiki / API mounts from the routes (cache warmer) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-012 |
+| `Published/WikiPrivatePathsException.php` | Fail-closed refusal when the private mounts cannot be found ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-012 |
+| `Published/WikiPublishedLinkScrubber.php` | Deny-by-default scrubbing of private references in public HTML and search text ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-012 |
+| `Published/WikiPublishedSlugSpaceSegmentResolver.php` | Default space segment resolver (the slug) ([`specs/005-published-spaces`](../005-published-spaces/spec.md)) | FR-PUB-015 |
 
 ## Favourites, recents and backlinks (1.45)
 

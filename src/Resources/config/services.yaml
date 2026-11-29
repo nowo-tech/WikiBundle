@@ -51,6 +51,8 @@ services:
             - '../../Query/'
             - '../../Security/WikiPageAccess.php'
             - '../../Controller/'
+            # 2.3: published spaces, registered by WikiExtension only with published_spaces.enabled.
+            - '../../Published/'
             # 1.14: registered by WikiExtension only with tree.enabled (controllers get null otherwise).
             - '../../Tree/'
             - '../../Trash/'

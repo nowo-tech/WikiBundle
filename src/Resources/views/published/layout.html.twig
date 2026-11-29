@@ -1,0 +1,17 @@
+{#
+  2.3 (published_spaces): the minimal standalone layout of the public pages. Replace it with published_spaces.layout
+  (a template with the blocks title and body). No session, no script, no author data.
+#}
+<!DOCTYPE html>
+<html lang="{{ app.request.locale|default('en') }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{% endblock %}</title>
+</head>
+<body class="nowo-wiki-published">
+<main class="nowo-wiki-published__main">
+    {% block body %}{% endblock %}
+</main>
+</body>
+</html>

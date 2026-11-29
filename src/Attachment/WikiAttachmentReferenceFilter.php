@@ -9,10 +9,15 @@ use Nowo\WikiBundle\Repository\WikiAttachmentRepositoryInterface;
 
 use function array_unique;
 use function array_values;
+use function html_entity_decode;
 use function in_array;
 use function preg_match;
 use function preg_match_all;
 use function preg_replace_callback;
+use function rawurldecode;
+
+use const ENT_HTML5;
+use const ENT_QUOTES;
 
 /**
  * Keeps attachment URLs in a page body only when they point to an attachment of the page's own space (1.9): an
@@ -64,6 +69,40 @@ final readonly class WikiAttachmentReferenceFilter
             fn (array $m): string => $this->isForeign($m[2], $allowed) ? '<a' . $m[1] . $m[3] . '>' : $m[0],
             $html,
         );
+    }
+
+    /**
+     * 2.3 (`published_spaces`, deny by default): removes every attachment reference — images go, links lose their
+     * {@code href} (their text stays). No query.
+     *
+     * @param string $html sanitized HTML
+     *
+     * @return string filtered HTML
+     */
+    public static function withoutAttachments(string $html): string
+    {
+        $html = (string) preg_replace_callback(
+            '#<img\b[^>]*\ssrc="([^"]*)"[^>]*>#i',
+            static fn (array $m): string => self::isAttachmentUrl($m[1]) ? '' : $m[0],
+            $html,
+        );
+
+        return (string) preg_replace_callback(
+            '#<a\b([^>]*?)\shref="([^"]*)"([^>]*)>#i',
+            static fn (array $m): string => self::isAttachmentUrl($m[2]) ? '<a' . $m[1] . $m[3] . '>' : $m[0],
+            $html,
+        );
+    }
+
+    /**
+     * 2.3 (audit ZEM-I4): an attachment URL however it is written — entities and percent-escapes decoded (twice, for a
+     * double encoding), any letter case.
+     */
+    private static function isAttachmentUrl(string $url): bool
+    {
+        $decoded = rawurldecode(rawurldecode(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        return preg_match(self::ID_PATTERN . 'i', $decoded) === 1;
     }
 
     /**

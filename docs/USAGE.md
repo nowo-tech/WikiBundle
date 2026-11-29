@@ -11,6 +11,7 @@
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Pagination and list limits (REQ-PERF-001)](#pagination-and-list-limits-req-perf-001)
 - [Space lifecycle: rename, archive, purge (1.50)](#space-lifecycle-rename-archive-purge-150)
+- [Published spaces: public knowledge base (2.3)](#published-spaces-public-knowledge-base-23)
 - [Creating and erasing spaces by id (1.55)](#creating-and-erasing-spaces-by-id-155)
 - [Read ports and page access by id (1.51)](#read-ports-and-page-access-by-id-151)
 - [Space icon (1.32)](#space-icon-132)
@@ -568,6 +569,79 @@ when the space row is gone), plus `ATTACHMENT_DELETED` for each purged attachmen
 **REST API.** `PATCH /wikis/{wiki}`, `POST /wikis/{wiki}/archive` and `/unarchive` still go to your
 `api.hooks.wiki_management` hook; call the service from it for the wiki's space (`$wiki->space?->getId()`). The purge
 has no endpoint.
+
+## Published spaces: public knowledge base (2.3)
+
+With `published_spaces.enabled: true` ([CONFIGURATION](CONFIGURATION.md#published-spaces-23)) an owner can publish a
+space as its knowledge base and mark pages published. Only pages that are marked published, in a published space, not
+archived or trashed and saved once are readable by anyone.
+
+**Publish** through `Nowo\WikiBundle\Published\WikiPublicationOperationsInterface` (public service):
+
+```php
+$snapshot = $publication->publishSpace($spaceId, $actor, $expectedVersion);      // WikiSpaceSnapshot (version = lock_version)
+$state    = $publication->publishPage($pageId, $actor, $state->version);         // WikiPagePublication
+$publication->unpublishPage($pageId, $actor);
+$publication->unpublishSpace($spaceId, $actor);
+$publication->pagePublication($pageId);                                          // state for an editor's switch
+```
+
+The right is the space's `Manage` (a person who cannot see the space gets `WikiSpaceNotFoundException`, one who sees
+it without `Manage` `WikiSpaceAccessDeniedException`); a `nowo_wiki.space.access_check` listener can widen or narrow it
+for the actions `publish`, `unpublish`, `publish_page` and `unpublish_page`. Without an actor the call is trusted.
+A stale expected version throws `WikiSpaceVersionConflictException` (space) or `WikiPublishVersionConflictException`
+(page) and writes nothing (answer 409 without `Retry-After`); a lock wait or deadlock is the runner's conflict
+(`CONFLICT_001` / `CONFLICT_002`, 409 with `Retry-After`). A repeated call that changes nothing writes and announces
+nothing. Publishing an archived or purging space, or a page of one, throws `WikiSpaceStateException`.
+
+Events after the commit (the audit trail): `nowo_wiki.space.published` / `nowo_wiki.space.unpublished`
+(`WikiSpaceLifecycleEvent`, actions `publish` / `unpublish`) and `nowo_wiki.page.published` /
+`nowo_wiki.page.unpublished` (`Published\WikiPagePublicationEvent`: page snapshot, publication state, actor, time),
+plus an info log line with ids only.
+
+**Read** through `Published\WikiPublishedReaderInterface` (`spaces()`, `space()`, `page()`), or let the bundle's
+anonymous routes do it. Every read takes a `WikiPublishedScope` (owner kind and id): nothing of another owner is read.
+
+**Suggest articles** (for example in a reply editor) with `Published\WikiPublishedArticleSearchInterface`:
+
+```php
+$hits = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, $tenantId), $ticketSubject, 5);
+foreach ($hits as $hit) {
+    $hit->title; $hit->excerpt; $hit->url; $hit->routeParameters; $hit->updatedAt; // never author data
+}
+```
+
+Title matches come first, then matches in the plain text of the current revision; at most 50 hits. `url` is absolute
+when the public routes are loaded and the owner has a public segment, else null.
+
+**What a public page shows**: title, body, the public ancestors (a breadcrumb that stops at the first hidden one), the
+last update. Never comments, history, revisions, author or editor names, member badges or avatars. In the body,
+links to a page that is not public read as plain text (`[[wiki:…]]`: *Content not visible*; a plain link to the private
+wiki keeps only its label); links to public pages point at their public URL. Mentions stay as written (`@handle`).
+Attachments of the bundle are left out (images removed, links without URL); host file references are not resolved.
+
+**Live content and links**: a public page always shows its current revision, so every later save is public at once
+(publishing does not freeze a version). Renaming a page or space changes its public URL; the old one answers 404.
+Archiving or trashing a page (archiving a space) clears its published mark: unarchive or restore, then publish again.
+
+**Public segments**: `{scope}` comes from `scope_resolver` (default: the owner id) and `{spaceSlug}` from
+`space_segment_resolver` (default: the space slug). A host whose ids appear in owner ids or space slugs maps both to
+public slugs; the internal values then never appear in a public answer.
+
+```php
+final class KbSpaceSegments implements WikiPublishedSpaceSegmentResolverInterface
+{
+    public function segment(WikiPublishedScope $scope, string $spaceSlug): ?string { /* 'org-<id>-handbook' → 'handbook' */ }
+    public function spaceSlug(WikiPublishedScope $scope, string $segment): ?string { /* 'handbook' → 'org-<id>-handbook' */ }
+}
+```
+
+**Search limits**: queries shorter than `search_min_length` (3) are not searched; `search_rate_limiter` limits the
+public search per client address.
+
+**Templates**: `@NowoWikiBundle/published/spaces.html.twig`, `space.html.twig`, `page.html.twig` extend the template of
+`published_spaces.layout` (blocks `title` and `body`). Override them like any bundle template. The layout must not read
+the user, the session or tokens: the answers are cached as public (`Vary: Accept-Language`).
 
 ## Creating and erasing spaces by id (1.55)
 

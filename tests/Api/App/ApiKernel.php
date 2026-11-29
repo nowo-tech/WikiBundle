@@ -136,7 +136,7 @@ final class ApiKernel extends Kernel
             'csrf_protection'      => true,
             'form'                 => ['csrf_protection' => true],
             'session'              => ['storage_factory_id' => 'session.storage.factory.mock_file'],
-            'rate_limiter'         => ['wiki_comments' => ['policy' => 'sliding_window', 'limit' => 1000, 'interval' => '1 minute']],
+            'rate_limiter'         => ['wiki_comments' => ['policy' => 'sliding_window', 'limit' => 1000, 'interval' => '1 minute'], 'wiki_kb_search' => ['policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour']],
         ]);
         $container->extension('security', [
             'providers' => ['app' => ['entity' => ['class' => TestUserEntity::class, 'property' => 'id']]],
@@ -158,6 +158,8 @@ final class ApiKernel extends Kernel
         $services = $container->services();
         $services->set('logger', RecordingLogger::class)->public();
         $services->set('app.api_host', ApiTestHost::class)->autowire()->public();
+        // 2.3: the public space segments of published-spaces tests (published_spaces.space_segment_resolver).
+        $services->set('app.kb_segments', ApiPublishedSpaceSegments::class);
         // 2.2 (spec 004): the host's correlation provider; its id is ApiCorrelationProvider::$currentId (null: no id).
         $services->set('app.correlation', ApiCorrelationProvider::class)->public();
         $services->alias(CorrelationIdProviderInterface::class, 'app.correlation');
@@ -235,5 +237,9 @@ final class ApiKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->import('.', 'nowo_wiki');
+        // 2.3: the anonymous routes of published spaces, when the test turns them on.
+        if (($this->wiki['published_spaces']['enabled'] ?? false) === true) {
+            $routes->import('.', 'nowo_wiki_published')->prefix('/kb');
+        }
     }
 }

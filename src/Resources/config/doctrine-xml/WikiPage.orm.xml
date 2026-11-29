@@ -13,6 +13,12 @@
         <field name="createdAt" type="datetime_immutable" column="created_at"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
         <field name="icon" type="string" length="64" nullable="true"/>
+        <field name="publishedAt" type="datetime_immutable" column="published_at" nullable="true"/>
+        <field name="publishVersion" type="integer" column="publish_version">
+            <options>
+                <option name="default">1</option>
+            </options>
+        </field>
         <field name="slug" type="string" length="120"/>
         <field name="title" type="string" length="255"/>
         <many-to-one field="currentRevision" target-entity="Nowo\WikiBundle\Entity\WikiPageRevision">
