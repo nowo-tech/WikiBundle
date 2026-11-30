@@ -1,6 +1,6 @@
 {
     "name": "nowo-tech/wiki-demo-symfony8",
-    "description": "Demo for Wiki Bundle - Symfony 8.1",
+    "description": "Demo for Wiki Bundle - Symfony 8.2",
     "type": "project",
     "license": "MIT",
     "repositories": [
@@ -32,20 +32,20 @@
         "symfony/ai-bundle": "^0.1",
         "symfony/ai-ollama-platform": "^0.1",
         "symfony/ai-open-ai-platform": "^0.1",
-        "symfony/asset": "8.1.*",
-        "symfony/console": "8.1.*",
-        "symfony/dotenv": "8.1.*",
+        "symfony/asset": "8.2.*",
+        "symfony/console": "8.2.*",
+        "symfony/dotenv": "8.2.*",
         "symfony/flex": "^2.0",
-        "symfony/form": "8.1.*",
-        "symfony/framework-bundle": "8.1.*",
-        "symfony/rate-limiter": "8.1.*",
-        "symfony/runtime": "8.1.*",
-        "symfony/security-bundle": "8.1.*",
-        "symfony/security-csrf": "8.1.*",
-        "symfony/translation": "8.1.*",
-        "symfony/twig-bundle": "8.1.*",
-        "symfony/validator": "8.1.*",
-        "symfony/yaml": "8.1.*",
+        "symfony/form": "8.2.*",
+        "symfony/framework-bundle": "8.2.*",
+        "symfony/rate-limiter": "8.2.*",
+        "symfony/runtime": "8.2.*",
+        "symfony/security-bundle": "8.2.*",
+        "symfony/security-csrf": "8.2.*",
+        "symfony/translation": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
+        "symfony/validator": "8.2.*",
+        "symfony/yaml": "8.2.*",
         "twig/extra-bundle": "^3.12",
         "twig/string-extra": "^3.12"
     },
@@ -53,10 +53,10 @@
         "nowo-tech/hot-reload-bundle": "^1.4",
         "nowo-tech/twig-inspector-bundle": "^1.0",
         "phpunit/phpunit": "^11.0",
-        "symfony/browser-kit": "8.1.*",
-        "symfony/css-selector": "8.1.*",
-        "symfony/debug-bundle": "8.1.*",
-        "symfony/web-profiler-bundle": "8.1.*"
+        "symfony/browser-kit": "8.2.*",
+        "symfony/css-selector": "8.2.*",
+        "symfony/debug-bundle": "8.2.*",
+        "symfony/web-profiler-bundle": "8.2.*"
     },
     "config": {
         "allow-plugins": {
@@ -93,7 +93,7 @@
     "extra": {
         "symfony": {
             "allow-contrib": false,
-            "require": "8.1.*"
+            "require": "8.2.*"
         }
     },
     "minimum-stability": "dev",

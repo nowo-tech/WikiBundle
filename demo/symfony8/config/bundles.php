@@ -1,45 +1,23 @@
 <?php
 
-declare(strict_types=1);
-
-use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
-use Doctrine\Bundle\FixturesBundle\DoctrineFixturesBundle;
-use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
-use Nowo\FormKitBundle\NowoFormKitBundle;
-use Nowo\HotReloadBundle\NowoHotReloadBundle;
-use Nowo\IconSelectorBundle\NowoIconSelectorBundle;
-use Nowo\MilkdownEditorBundle\NowoMilkdownEditorBundle;
-use Nowo\TiptapEditorBundle\NowoTiptapEditorBundle;
-use Nowo\TwigInspectorBundle\NowoTwigInspectorBundle;
-use Nowo\UiKitBundle\NowoUiKitBundle;
-use Nowo\WikiBundle\WikiBundle;
-use Symfony\AI\AiBundle\AiBundle;
-use Symfony\Bundle\DebugBundle\DebugBundle;
-use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
-use Symfony\Bundle\SecurityBundle\SecurityBundle;
-use Symfony\Bundle\TwigBundle\TwigBundle;
-use Symfony\Bundle\WebProfilerBundle\WebProfilerBundle;
-use Symfony\UX\Icons\UXIconsBundle;
-use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
-
 return [
-    FrameworkBundle::class          => ['all' => true],
-    SecurityBundle::class           => ['all' => true],
-    TwigBundle::class               => ['all' => true],
-    DoctrineBundle::class           => ['all' => true],
-    DoctrineMigrationsBundle::class => ['all' => true],
-    DoctrineFixturesBundle::class   => ['dev' => true, 'test' => true],
-    DebugBundle::class              => ['dev' => true, 'test' => true],
-    WebProfilerBundle::class        => ['dev' => true, 'test' => true],
-    NowoHotReloadBundle::class      => ['dev' => true, 'test' => true],
-    NowoTwigInspectorBundle::class  => ['dev' => true],
-    NowoTiptapEditorBundle::class   => ['all' => true],
-    NowoMilkdownEditorBundle::class => ['all' => true],
-    WikiBundle::class               => ['all' => true],
-    NowoUiKitBundle::class          => ['all' => true],
-    AiBundle::class                 => ['all' => true],
-    TwigExtraBundle::class          => ['all' => true],
-    NowoFormKitBundle::class        => ['all' => true],
-    UXIconsBundle::class            => ['all' => true],
-    NowoIconSelectorBundle::class   => ['all' => true],
+    Symfony\Bundle\FrameworkBundle\FrameworkBundle::class => ['all' => true],
+    Symfony\Bundle\SecurityBundle\SecurityBundle::class => ['all' => true],
+    Symfony\Bundle\TwigBundle\TwigBundle::class => ['all' => true],
+    Doctrine\Bundle\DoctrineBundle\DoctrineBundle::class => ['all' => true],
+    Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle::class => ['all' => true],
+    Doctrine\Bundle\FixturesBundle\DoctrineFixturesBundle::class => ['dev' => true, 'test' => true],
+    Symfony\Bundle\DebugBundle\DebugBundle::class => ['dev' => true, 'test' => true],
+    Symfony\Bundle\WebProfilerBundle\WebProfilerBundle::class => ['dev' => true, 'test' => true],
+    Nowo\HotReloadBundle\NowoHotReloadBundle::class => ['dev' => true, 'test' => true],
+    Nowo\TwigInspectorBundle\NowoTwigInspectorBundle::class => ['dev' => true],
+    Nowo\TiptapEditorBundle\NowoTiptapEditorBundle::class => ['all' => true],
+    Nowo\MilkdownEditorBundle\NowoMilkdownEditorBundle::class => ['all' => true],
+    Nowo\WikiBundle\WikiBundle::class => ['all' => true],
+    Nowo\UiKitBundle\NowoUiKitBundle::class => ['all' => true],
+    Symfony\AI\AiBundle\AiBundle::class => ['all' => true],
+    Twig\Extra\TwigExtraBundle\TwigExtraBundle::class => ['all' => true],
+    Nowo\FormKitBundle\NowoFormKitBundle::class => ['all' => true],
+    Symfony\UX\Icons\UXIconsBundle::class => ['all' => true],
+    Nowo\IconSelectorBundle\NowoIconSelectorBundle::class => ['all' => true],
 ];
