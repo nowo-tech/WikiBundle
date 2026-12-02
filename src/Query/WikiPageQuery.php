@@ -54,6 +54,7 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
      * @param int $candidates linking rows read at most per backlink call (`backlinks.candidates`)
      * @param WikiMarkdownRendererInterface|null $renderer with limits, a page over them matches the search on its title only
      * @param int $searchCandidates matching rows read at most per search scan
+     * @param bool $trashEnabled 2.4: `trash.enabled` — pages of a space in the trash are left out of every read
      */
     public function __construct(
         private WikiTransactionRunner $runner,
@@ -64,6 +65,7 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
         private int $candidates = 200,
         private ?WikiMarkdownRendererInterface $renderer = null,
         private int $searchCandidates = 200,
+        private bool $trashEnabled = false,
     ) {
     }
 
@@ -148,13 +150,13 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
         foreach (WikiQueryIds::chunks($spaceIds) as $chunk) {
             $manager = $this->runner->manager();
             /** @var list<array{spaceId: mixed, pages: mixed, updated: mixed}> $rows */
-            $rows = $manager->createQueryBuilder()
+            $rows = $this->liveSpace($manager->createQueryBuilder()
                 ->select('IDENTITY(p.space) AS spaceId', 'COUNT(p.id) AS pages', 'MAX(p.updatedAt) AS updated')
                 ->from(WikiPage::class, 'p')
                 ->where('IDENTITY(p.space) IN (:spaces)')
                 ->andWhere('p.archivedAt IS NULL')
                 ->groupBy('p.space')
-                ->setParameter('spaces', $chunk)
+                ->setParameter('spaces', $chunk))
                 ->getQuery()
                 ->getArrayResult();
             $platform = $manager->getConnection()->getDatabasePlatform();
@@ -209,12 +211,12 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
         $found   = [];
         foreach (WikiQueryIds::chunks($pageIds) as $chunk) {
             /** @var list<array{pageId: mixed, revisionId: mixed, number: mixed, format: mixed, markdown: mixed, html: mixed, text: mixed}> $rows */
-            $rows = $this->runner->manager()->createQueryBuilder()
+            $rows = $this->liveSpace($this->runner->manager()->createQueryBuilder()
                 ->select('p.id AS pageId', 'r.id AS revisionId', 'r.revisionNumber AS number', 'r.format AS format', 'r.contentMarkdown AS markdown', 'r.contentHtml AS html', 'r.contentText AS text')
                 ->from(WikiPage::class, 'p')
                 ->innerJoin('p.currentRevision', 'r')
                 ->where('p.id IN (:ids)')
-                ->setParameter('ids', $chunk)
+                ->setParameter('ids', $chunk))
                 ->getQuery()
                 ->getArrayResult();
             foreach ($rows as $row) {
@@ -387,7 +389,7 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
         }
 
         /** @var list<array<string, mixed>> $rows */
-        $rows = $builder->getQuery()->getArrayResult();
+        $rows = $this->liveSpace($builder)->getQuery()->getArrayResult();
 
         return $rows;
     }
@@ -433,8 +435,19 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
             WikiArchiveFilter::Archived => $builder->andWhere('p.archivedAt IS NOT NULL'),
             WikiArchiveFilter::Any      => $builder,
         };
+        if ($this->trashEnabled) {
+            $builder->andWhere('s.trashedAt IS NULL');
+        }
 
         return $builder;
+    }
+
+    /**
+     * 2.4: the query (pages aliased `p`) without the pages of a space in the trash.
+     */
+    private function liveSpace(QueryBuilder $builder): QueryBuilder
+    {
+        return $this->trashEnabled ? $builder->innerJoin('p.space', 'ts')->andWhere('ts.trashedAt IS NULL') : $builder;
     }
 
     /**
@@ -460,11 +473,11 @@ final readonly class WikiPageQuery implements WikiPageQueryInterface
     private function pageRows(array $ids): array
     {
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->runner->manager()->createQueryBuilder()
+        $rows = $this->liveSpace($this->runner->manager()->createQueryBuilder()
             ->select(...WikiQueryRows::PAGE_FIELDS)
             ->from(WikiPage::class, 'p')
             ->where('p.id IN (:ids)')
-            ->setParameter('ids', $ids)
+            ->setParameter('ids', $ids))
             ->getQuery()
             ->getArrayResult();
 

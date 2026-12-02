@@ -29,6 +29,9 @@ final class ApiPageRepository implements WikiPageRepositoryInterface, WikiPageBa
     /** Audit SH-L1: run before each save (it may throw, as the ORM does on a flush). */
     public static ?Closure $beforeSave = null;
 
+    /** 2.4: run once before the next lookup by id (another request writing meanwhile). */
+    public static ?Closure $beforeFindById = null;
+
     private readonly DoctrineOrmWikiPageRepository $inner;
 
     public function __construct(WikiEntityManagerProvider $entityManager)
@@ -46,6 +49,12 @@ final class ApiPageRepository implements WikiPageRepositoryInterface, WikiPageBa
 
     public function findById(string $id): ?WikiPage
     {
+        if (self::$beforeFindById instanceof Closure) {
+            $hook                 = self::$beforeFindById;
+            self::$beforeFindById = null;
+            $hook($id);
+        }
+
         return $this->inner->findById($id);
     }
 

@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Event;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Trash\WikiTrashKind;
 use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
@@ -14,6 +15,14 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
 /**
  * A trash change (1.14, T065): {@see WikiEvents::PAGE_TRASHED}, {@see WikiEvents::TRASH_RESTORED} or
  * {@see WikiEvents::TRASH_PURGED} (after a purge the pages no longer exist: ids and the root title only).
+ *
+ * 2.4: `$kind` says what the batch holds — `page` (a page and its sub-pages, as up to 2.3) or `space` (a whole space:
+ * `$rootTitle` is the space's name). Same event names for both, so audit, quota and files listeners need no new
+ * subscription; a listener that only handles pages checks `$kind`.
+ *
+ * `$pageIds` of a space batch (audit ZHB-L-3): on trash and restore, the pages that go and come back with the space —
+ * archived ones included, pages already in the page trash with their own batch left out (they stay there, announced by
+ * their own batch); on purge, every page the purge deleted, those of the page batches inside included.
  */
 final readonly class WikiTrashEvent
 {
@@ -23,6 +32,7 @@ final readonly class WikiTrashEvent
      * @param string $rootTitle title of the page the user deleted
      * @param list<string> $pageIds every page of the deletion
      * @param object|null $actor user who acted (null: the retention command)
+     * @param WikiTrashKind $kind 2.4: a page batch or a space
      */
     public function __construct(
         public WikiSpace $space,
@@ -30,6 +40,7 @@ final readonly class WikiTrashEvent
         public string $rootTitle,
         public array $pageIds,
         public ?object $actor = null,
+        public WikiTrashKind $kind = WikiTrashKind::Page,
     ) {
     }
 

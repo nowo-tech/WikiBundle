@@ -136,6 +136,8 @@ final class WikiTrashController extends AbstractController
             $rows[] = [
                 'title'   => $page->getTitle(),
                 'deleted' => $root->getDeletedAt(),
+                // 2.4: the space's retention (the resolver's answer, asked now).
+                'purge_on' => $trash->purgeDate($space, $root->getDeletedAt()),
                 // DO-I2: only the pages the user may read are counted.
                 'pages'   => count(array_filter($trash->batch($space, $root->getBatchId()), fn (WikiTrashEntry $entry): bool => $this->spaceGuard->isPageReadable($user, $space, $entry->getPage()))),
                 'restore' => $this->postForm('wiki_trash_restore_' . $root->getBatchId()),
@@ -143,7 +145,7 @@ final class WikiTrashController extends AbstractController
                 'batch'   => $root->getBatchId(),
             ];
         }
-        $view = $this->pageFactory->trash($space, $rows, $trash->retentionDays());
+        $view = $this->pageFactory->trash($space, $rows, $trash->retentionDaysOf($space));
 
         return $this->renderWikiPage('trash', ['page' => $view['page'], 'items' => $view['items']]);
     }

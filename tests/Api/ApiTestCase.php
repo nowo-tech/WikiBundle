@@ -98,6 +98,7 @@ abstract class ApiTestCase extends WebTestCase
         ApiPageRepository::$missSlugs      = false;
         ApiPageRepository::$lockFails      = false;
         ApiPageRepository::$beforeSave     = null;
+        ApiPageRepository::$beforeFindById = null;
         ApiCollabStore::$failReset         = false;
         ApiCollabHub::$published           = [];
         ApiCollabHub::$down                = false;

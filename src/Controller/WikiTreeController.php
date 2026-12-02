@@ -30,6 +30,7 @@ use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Service\WikiRevisionCollisionException;
 use Nowo\WikiBundle\Service\WikiRevisionConflictException;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiPages;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -337,8 +338,13 @@ final class WikiTreeController extends AbstractController
         if ($refusal !== null) {
             return new JsonResponse(['error' => 'quota', 'message' => $refusal], Response::HTTP_UNPROCESSABLE_ENTITY, self::NO_STORE);
         }
-        // @igor-ignore - The page service is stateless: unarchive() writes the page row under its lock, nothing is kept.
-        $this->pageService->unarchive($page, $user);
+        try {
+            // @igor-ignore - The page service is stateless: unarchive() writes the page row under its lock, nothing is kept.
+            $this->pageService->unarchive($page, $user);
+        } catch (WikiPageInTrashException) {
+            // 2.4 (audit ZHC-I-3): another request put it in the trash meanwhile; it comes back with its deletion only.
+            throw new NotFoundHttpException('Page not found.');
+        }
 
         return new JsonResponse(['page' => $page->getId(), 'message' => $this->trans('wiki.tree_menu.unarchived', ['%title%' => $page->getTitle()])], Response::HTTP_OK, self::NO_STORE);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Space;
 
 use InvalidArgumentException;
+use LogicException;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
@@ -13,6 +14,9 @@ use Nowo\WikiBundle\Service\WikiInvalidIconException;
 use Nowo\WikiBundle\Service\WikiInvalidSlugException;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Service\WikiSpaceOperationsInterface;
+use Nowo\WikiBundle\Trash\WikiTrashBatch;
+use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
+use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Util\WikiSpaceSlugRule;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
@@ -152,4 +156,41 @@ interface WikiSpaceLifecycleInterface
      *                                 committed part of the purge (call again to resume)
      */
     public function eraseSpace(string $spaceId, ?int $maxBatches = null, ?WikiSpaceOwnerScope $expectedOwnerType = null, ?string $expectedOwnerId = null): WikiSpacePurgeResult;
+
+    /**
+     * 2.4 (`trash.enabled`, Beacon spec 274): moves the space to the trash — reversible, like a page. The space is
+     * archived too (unless it already was) and absent from every read path for everyone (lists, tree, search and
+     * `content_text`, backlinks, favourites, recents, page links and mentions, export, AI, published articles, API
+     * reads answer 404) until {@see self::restoreSpace()} brings it back or the retention purges it
+     * ({@see WikiTrashService::purgeExpired()}, through the space purger batch by batch). Its pages, revisions,
+     * attachments, comments and links are not touched; pages already in the page trash keep their own batch. The slug
+     * stays reserved while the space is in the trash.
+     *
+     * With an `$actor`: the person must open the space and hold `Manage` and `Delete` on it, asked of the application's
+     * checker whatever the archived state, overridable by a {@see WikiSpaceAccessCheckEvent} listener (action `Trash`).
+     * Trashing a trashed space writes nothing and answers its batch (a retry after a lost answer). Dispatches
+     * {@see WikiEvents::PAGE_TRASHED} with kind `space` after the commit.
+     *
+     * @throws LogicException without `trash.enabled`
+     * @throws WikiSpaceAccessDeniedException|WikiSpaceNotFoundException|WikiSpaceVersionConflictException
+     * @throws WikiSpaceStateException when the space is being purged
+     * @throws TransientStorageFailure on a lock conflict (nothing written)
+     */
+    public function trashSpace(string $spaceId, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiTrashBatch;
+
+    /**
+     * 2.4: brings a trashed space back by its batch id, with everything it had (revisions, attachments, comments,
+     * links): active again, or still archived when it was archived before it went to the trash. Pages that were in the
+     * page trash before stay there with their own batch. The same rights as {@see self::trashSpace()} (action
+     * `Restore`), re-checked now: another tenant's batch answers as an unknown one. A
+     * {@see WikiEvents::TRASH_RESTORE_CHECK} listener may refuse it (plan limits). Dispatches
+     * {@see WikiEvents::TRASH_RESTORED} with kind `space` after the commit.
+     *
+     * @throws LogicException without `trash.enabled`
+     * @throws WikiSpaceNotFoundException when no space is in the trash under that batch (restored or purged meanwhile)
+     * @throws WikiSpaceAccessDeniedException|WikiTrashRestoreRefusedException
+     * @throws WikiSpaceStateException when a purge of the space started
+     * @throws TransientStorageFailure on a lock conflict (nothing written)
+     */
+    public function restoreSpace(string $batchId, ?WikiUserRef $actor = null): WikiSpaceSnapshot;
 }

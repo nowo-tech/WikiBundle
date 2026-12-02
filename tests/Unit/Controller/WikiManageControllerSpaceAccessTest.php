@@ -34,6 +34,7 @@ use Nowo\WikiBundle\Port\Internal\WikiObjectLinkResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Nowo\WikiBundle\Service\WikiPageService;
@@ -467,6 +468,22 @@ final class WikiManageControllerSpaceAccessTest extends TestCase
         $controller->unarchivePage(Request::create('/u', 'POST', ['_token' => $token]), 'eng', 'runbook');
     }
 
+    public function testAnUnarchiveOfAPageTheTrashTookMeanwhileAnswersNotFound(): void
+    {
+        // 2.4 (audit ZHC-I-3): the page service refuses it under the lock; the page stays archived.
+        $trash = $this->createStub(WikiTrashBatchReaderInterface::class);
+        $trash->method('trashedAmong')->willReturn([$this->archived->getId() => true]);
+        [$controller, $container] = $this->controller(CallbackSpaceAccessChecker::allowing(WikiAction::View, WikiAction::Archive), trash: $trash);
+        $token                    = WikiControllerContainerBuilder::csrfToken($container, 'wiki_unarchive_' . $this->archived->getId());
+
+        try {
+            $controller->unarchivePage(Request::create('/u', 'POST', ['_token' => $token]), 'eng', 'old');
+            self::fail('Expected not found.');
+        } catch (NotFoundHttpException) {
+        }
+        self::assertTrue($this->archived->isArchived());
+    }
+
     public function testAnUnarchiveTheQuotaRefusesKeepsThePageArchived(): void
     {
         $seen   = [];
@@ -594,7 +611,7 @@ final class WikiManageControllerSpaceAccessTest extends TestCase
      *
      * @return array{0: WikiManageController, 1: Container}
      */
-    private function controller(CallbackSpaceAccessChecker $checker, ?callable $onEditorOptions = null, bool $dispatcher = true, ?array $tree = null, ?WikiDocumentExporter $exporter = null, ?array $spaces = null, int $pagination = 500, ?WikiPageFileExtractor $pageFiles = null, ?WikiQuotaGate $quota = null, ?WikiLinkPickerEditorOptions $linkPickerOptions = null): array
+    private function controller(CallbackSpaceAccessChecker $checker, ?callable $onEditorOptions = null, bool $dispatcher = true, ?array $tree = null, ?WikiDocumentExporter $exporter = null, ?array $spaces = null, int $pagination = 500, ?WikiPageFileExtractor $pageFiles = null, ?WikiQuotaGate $quota = null, ?WikiLinkPickerEditorOptions $linkPickerOptions = null, ?WikiTrashBatchReaderInterface $trash = null): array
     {
         $spaceResolver = $this->createStub(WikiSpaceAccessResolverInterface::class);
         $spaceResolver->method('listSpacesForUser')->willReturn($spaces ?? []);
@@ -640,7 +657,7 @@ final class WikiManageControllerSpaceAccessTest extends TestCase
             spaceAccessResolver: $spaceResolver,
             pageRepository: $pages,
             revisionRepository: $revisions,
-            pageService: new WikiPageService($pages, $revisions, new WikiSlugger(), new WikiHtmlSanitizer(), new EventDispatcher()),
+            pageService: new WikiPageService($pages, $revisions, new WikiSlugger(), new WikiHtmlSanitizer(), new EventDispatcher(), trash: $trash),
             pageTreeBuilder: new WikiPageTreeBuilder(),
             revisionDiffService: new WikiRevisionDiffService($revisions),
             searchService: $this->searchService([[$this->page, 'contentHtml' => '<p>run it</p>']]),

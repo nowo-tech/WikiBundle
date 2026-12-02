@@ -78,6 +78,8 @@ wiki:
     intro: "Gelöschte Seiten bleiben %days% Tage hier und werden danach endgültig gelöscht."
     empty: "Der Papierkorb ist leer."
     row: "Gelöscht am %date% · %count% Seite(n)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Endgültige Löschung am %date%"
     delete: "Löschen"
     delete_confirm_title: "Diese Seite in den Papierkorb verschieben?"
     delete_confirm_message: "„%title%“ und ihre Unterseiten kommen in den Papierkorb. Dort können sie wiederhergestellt werden."

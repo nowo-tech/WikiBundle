@@ -78,6 +78,8 @@ wiki:
     intro: "Deleted pages stay here for %days% days, then they are deleted for good."
     empty: "The trash is empty."
     row: "Deleted %date% · %count% page(s)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Deleted for good on %date%"
     delete: "Delete"
     delete_confirm_title: "Move this page to the trash?"
     delete_confirm_message: "“%title%” and its sub-pages go to the trash. You can restore them from there."

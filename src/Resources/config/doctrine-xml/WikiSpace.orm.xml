@@ -19,6 +19,19 @@
             </options>
         </field>
         <field name="publishedAt" type="datetime_immutable" column="published_at" nullable="true"/>
+        <field name="trashedAt" type="datetime_immutable" column="trashed_at" nullable="true"/>
+        <field name="trashedBy" type="string" column="trashed_by" length="128" nullable="true"/>
+        <field name="trashBatchId" type="string" column="trash_batch_id" length="36" nullable="true"/>
+        <field name="trashWasArchived" type="boolean" column="trash_was_archived">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
+        <field name="trashPageCount" type="integer" column="trash_page_count">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
         <field name="slug" type="string" length="120"/>
         <field name="name" type="string" length="255"/>
         <field name="ownerScopeType" type="string" column="owner_scope_type" length="16" enum-type="Nowo\WikiBundle\Enum\WikiSpaceOwnerScope"/>

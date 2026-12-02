@@ -16,14 +16,20 @@ use function in_array;
 
 /**
  * 1.51: {@see WikiSpaceQueryInterface} on the wiki's entity manager (the private one when it is on). Stateless.
+ *
+ * 2.4 (`trash.enabled`): spaces in the trash are left out of {@see self::findSpaces()}, {@see self::countSpaces()} and
+ * {@see self::findSpacesByIds()} (a host lists them through `WikiTrashService::entriesOf()`); {@see self::usage()} still
+ * counts them, as archived spaces (they hold their pages and files until the retention purges them).
  */
 final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
 {
     /**
      * @param WikiTransactionRunner $runner gives the wiki's entity manager
+     * @param bool $trashEnabled 2.4: `trash.enabled` (the trash columns of the spaces table exist only then)
      */
     public function __construct(
         private WikiTransactionRunner $runner,
+        private bool $trashEnabled = false,
     ) {
     }
 
@@ -79,11 +85,11 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
         $found    = [];
         foreach (WikiQueryIds::chunks($spaceIds) as $chunk) {
             /** @var list<array<string, mixed>> $rows */
-            $rows = $this->runner->manager()->createQueryBuilder()
+            $rows = $this->live($this->runner->manager()->createQueryBuilder()
                 ->select(...WikiQueryRows::SPACE_FIELDS)
                 ->from(WikiSpace::class, 's')
                 ->where('s.id IN (:ids)')
-                ->setParameter('ids', $chunk)
+                ->setParameter('ids', $chunk))
                 ->getQuery()
                 ->getArrayResult();
             foreach ($rows as $row) {
@@ -188,7 +194,13 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
             WikiArchiveFilter::Any      => $builder,
         };
 
-        return $builder;
+        return $this->live($builder);
+    }
+
+    /** 2.4: without the spaces in the trash (alias `s`). */
+    private function live(QueryBuilder $builder): QueryBuilder
+    {
+        return $this->trashEnabled ? $builder->andWhere('s.trashedAt IS NULL') : $builder;
     }
 
     /**

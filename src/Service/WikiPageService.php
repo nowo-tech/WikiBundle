@@ -24,10 +24,12 @@ use Nowo\WikiBundle\Provenance\WikiWriteProvenanceProviderInterface;
 use Nowo\WikiBundle\Repository\WikiPageLockInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\User\WikiUserReferenceResolverInterface;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use Psr\Log\LoggerInterface;
@@ -87,6 +89,7 @@ final readonly class WikiPageService implements WikiPageServiceInterface
         private ?WikiUserReferenceResolverInterface $users = null,
         private ?WikiWriteProvenanceProviderInterface $provenance = null,
         private ?WikiTransactionRunner $runner = null,
+        private ?WikiTrashBatchReaderInterface $trash = null,
     ) {
         $this->logger           = $logger ?? new NullLogger();
         $this->markdownRenderer = $markdownRenderer ?? new WikiMarkdownRenderer();
@@ -440,6 +443,11 @@ final readonly class WikiPageService implements WikiPageServiceInterface
             if ($page->isArchived() === $archived) {
                 return false;
             }
+            // 2.4 (audit ZHB-M-1): a page in the trash, or in a space in the trash, comes back with its deletion only
+            // (the trash's restore), read under the page lock.
+            if (!$archived && $this->trash instanceof WikiTrashBatchReaderInterface && $this->trash->trashedAmong([$page->getId()]) !== []) {
+                throw new WikiPageInTrashException('Restore the page from the trash.');
+            }
             $archived ? $page->archive() : $page->unarchive();
             $this->pageRepository->save($page);
 
@@ -449,8 +457,12 @@ final readonly class WikiPageService implements WikiPageServiceInterface
             return $apply();
         }
         $runner = $this->runner;
+        // 2.4 (audit ZHC-L-1): an unarchive with the trash on takes the space row lock first, then the page lock — the
+        // order of the trash's delete — so a deletion and an unarchive of one page never interleave (a live page with a
+        // trash entry).
+        $spaceFirst = !$archived && $this->trash instanceof WikiTrashBatchReaderInterface;
 
-        return $runner->run(static fn (): bool => $runner->lockEntity($page) && $apply());
+        return $runner->run(static fn (): bool => (!$spaceFirst || $runner->lockRow(WikiSpace::class, $page->getSpace()->getId())) && $runner->lockEntity($page) && $apply());
     }
 
     /**

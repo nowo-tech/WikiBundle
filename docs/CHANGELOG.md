@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added](#added-2-4-0-unreleased)
+  - [Changed](#changed-2-4-0-unreleased)
+  - [Pre-tag audit ZHB](#pre-tag-audit-zhb-2-4-0-unreleased)
 - [[2.3.0] - 2026-11-29](#230---2026-11-29)
   - [Added (Unreleased)](#added-unreleased)
 - [[2.2.0] - 2026-11-29](#220---2026-11-29)
@@ -332,9 +335,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<a id="added-2-4-0-unreleased"></a>
+
+### Added
+
+- **Space trash** (`trash.enabled`, Beacon spec 274 block B, WK-TRASH): `WikiSpaceLifecycleInterface::trashSpace()` /
+  `restoreSpace()` make deleting a space reversible like a page. A trashed space is archived too and absent from every
+  read path for everyone (space lists and tree, search and `content_text`, backlinks and the reference index,
+  favourites, recents, page links and mentions, the export, the AI context, published articles, the REST API, the host
+  read ports `WikiSpaceQueryInterface` / `WikiPageQueryInterface`); its rows stay until a purge, and pages already in the
+  page trash keep their own batch. Trash and restore need `View`, `Manage` and `Delete` asked of the application's
+  checker whatever the state (overridable by `nowo_wiki.space.access_check`, new actions `Trash` / `Restore`); the
+  purge goes through `WikiSpacePurger` batch by batch (`WikiTrashService::purge()` with the space's batch id, the
+  retention). New columns (only with the trash on): `wiki_spaces.trashed_at`, `trashed_by`, `trash_batch_id`,
+  `trash_was_archived`, `trash_page_count`, `wiki_page_trash.deleted_by` — see UPGRADING.
+- **Retention per space**: `trash.retention_resolver` (`WikiTrashRetentionInterface::retentionDays(WikiSpaceSnapshot)`,
+  default `trash.retention_days`), asked per space on every run of `purgeExpired()` / `wiki:trash:purge` and on the trash
+  page, which now shows when each deletion is purged; never memoised across requests (FrankenPHP worker mode).
+- **Restore check**: `nowo_wiki.trash.restore_check` (`WikiTrashRestoreCheckEvent::refuse()`) before every page or space
+  restore (web, API, host); a refusal throws `WikiTrashRestoreRefusedException` and writes nothing.
+- **Common trash page**: `WikiTrashService::entriesOf(list<string> $spaceIds, int $offset, int $limit)` lists the page
+  batches and trashed spaces of several spaces in one list (`WikiTrashBatch`: kind, title, pages, trashed by / at, purge
+  date); access stays the host's.
+- **REST API** (Beacon spec 274 block C): `POST /wikis/{wiki}/pages/{page}/trash`, `GET /wikis/{wiki}/trash`,
+  `POST /wikis/{wiki}/trash/{batch}/restore` (`TrashEntry`), audited as `page.trash` / `page.trash_restore`; operations
+  `WikiApiPageWriteOperations::trash()`, `restoreTrashed()`, `trashEntries()`. `Delete` at Edit (own pages) and Full, as
+  archive; never a purge.
+- Personal data: the comment erasure also forgets who trashed pages or spaces (`WikiTrashErasureListener`); the export
+  lists what the person trashed (`trash`) and marks comments `in_trash`.
+
+<a id="changed-2-4-0-unreleased"></a>
+
 ### Changed
 
 - Demo: Symfony 8.2.
+- `WikiTrashEvent` carries `kind` (`WikiTrashKind`, default `page`); the trash event names also announce space batches.
+- `wiki:export` answers "not found" for a space in the trash.
+
+<a id="pre-tag-audit-zhb-2-4-0-unreleased"></a>
+
+### Pre-tag audit ZHB
+
+#### Fixed
+
+- **A page in the trash could be unarchived or read through the REST API (since 1.24; audit ZHB-M-1 / ZHB-L-1; no GHSA,
+  owner decision 2026-12-02).** `POST …/pages/{page}/unarchive` and `WikiPageOperationsInterface::unarchivePage()`
+  brought a trashed page back alone (out of its batch, the trash entry left behind), and `GET …/pages/{page}` (with its
+  revisions, threads, files) and `GET …/pages?archived=true` showed it to tokens that may see archived pages. With
+  `trash.enabled`, `WikiPageService::unarchive()` now refuses a page in the trash (or in a trashed space) under the page
+  lock — every path: web, API (404), host port (`WikiPageInTrashException`) — and the API reaches trashed pages through
+  the trash endpoints only (404 elsewhere).
+
+#### Changed (before the first 2.4.0 tag)
+
+- ZHB-H-1: a purge from the trash (`WikiTrashService::purge()` with a space's batch id, `purgeExpired()`) re-checks
+  under the space lock that the space is still in the trash under the batch it read
+  (`WikiSpaceLifecycle::purgeTrashed()`, internal); a restore that won the race keeps the space (0 pages, no event).
+  With a person the purge needs `Purge`.
+- ZHB-L-2 / ZHC-L-2: an Edit-level API trash refuses (403 `TOKEN_001`) a sub-tree with a page that is not the token
+  user's own or that they cannot read, checked by `WikiTrashService::delete()` (new optional `$mayTake` rule) under the
+  space lock on the pages it moves, before anything is written; a space too large to read whole is refused. Full is
+  unchanged.
+- ZHC-L-1: an unarchive with the trash on locks the space row before the page row (the order of the trash's delete).
+- ZHC-I-3: the web unarchive (page action, tree menu) answers 404 when the page went to the trash meanwhile.
+- ZHB-L-3: the page lists of a space's trash / restore events and the restore check's `pageCount` leave out pages
+  already in the page trash with their own batch.
+- ZHB-I-1: the space trash asks the bundle's archived rule wired by the container, even when the application decorates
+  the checker around it (such a decorator is not asked for the trash rights: narrow them with
+  `nowo_wiki.space.access_check`).
+- ZHB-I-2: while a space is in the trash, rename, icon, archive, unarchive, publish / unpublish (space and page) answer
+  `WikiSpaceStateException::TRASHED`; only a restore or a purge go on (trashing it again answers its batch).
 
 
 ## [2.3.0] - 2026-11-29

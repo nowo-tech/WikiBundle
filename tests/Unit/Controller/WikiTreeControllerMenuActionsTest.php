@@ -233,6 +233,20 @@ final class WikiTreeControllerMenuActionsTest extends TestCase
         $this->controller()->tree($this->post(['page' => $this->ops->getId()]), 'eng', 'unarchive');
     }
 
+    public function testAnUnarchiveThatMeetsTheTrashInThePageServiceAnswersNotFound(): void
+    {
+        // 2.4 (audit ZHC-I-3): the controller's own check did not see it (here: no trash service); the page service does.
+        $this->trash()->delete($this->ops);
+        $this->service = new WikiPageService(new DoctrineOrmWikiPageRepository($this->em), new DoctrineOrmWikiPageRevisionRepository($this->em), new WikiSlugger(), new WikiHtmlSanitizer(), new EventDispatcher(), trash: new DoctrineOrmWikiTrashRepository($this->em));
+
+        try {
+            $this->controller(withTrash: false)->tree($this->post(['page' => $this->ops->getId()]), 'eng', 'unarchive');
+            self::fail('Expected not found.');
+        } catch (NotFoundHttpException) {
+        }
+        self::assertTrue($this->ops->isArchived());
+    }
+
     public function testUnarchiveAsksTheHostsQuota(): void
     {
         $this->service->archive($this->guide);

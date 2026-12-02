@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Service;
 use InvalidArgumentException;
 use LogicException;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\ValueObject\WikiCommentSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiCommentThreadSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiPageSnapshot;
@@ -90,7 +91,10 @@ interface WikiPageOperationsInterface
     /** @throws InvalidArgumentException when the page is unknown */
     public function archivePage(string $pageId, ?WikiUserRef $actor = null): void;
 
-    /** @throws InvalidArgumentException when the page is unknown */
+    /**
+     * @throws InvalidArgumentException when the page is unknown
+     * @throws WikiPageInTrashException 2.4 (`trash.enabled`): the page, or its space, is in the trash (restore it from the trash)
+     */
     public function unarchivePage(string $pageId, ?WikiUserRef $actor = null): void;
 
     /**

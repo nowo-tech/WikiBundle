@@ -11,6 +11,7 @@
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Pagination and list limits (REQ-PERF-001)](#pagination-and-list-limits-req-perf-001)
 - [Space lifecycle: rename, archive, purge (1.50)](#space-lifecycle-rename-archive-purge-150)
+- [Space trash, retention per space, common trash page (2.4)](#space-trash-24)
 - [Published spaces: public knowledge base (2.3)](#published-spaces-public-knowledge-base-23)
 - [Creating and erasing spaces by id (1.55)](#creating-and-erasing-spaces-by-id-155)
 - [Read ports and page access by id (1.51)](#read-ports-and-page-access-by-id-151)
@@ -569,6 +570,69 @@ when the space row is gone), plus `ATTACHMENT_DELETED` for each purged attachmen
 **REST API.** `PATCH /wikis/{wiki}`, `POST /wikis/{wiki}/archive` and `/unarchive` still go to your
 `api.hooks.wiki_management` hook; call the service from it for the wiki's space (`$wiki->space?->getId()`). The purge
 has no endpoint.
+
+<a id="space-trash-24"></a>
+
+## Space trash, retention per space, common trash page (2.4)
+
+With `trash.enabled`, deleting a space can be reversible like deleting a page (Beacon spec 274). Schema: see
+[UPGRADING › To 2.4.0](UPGRADING.md#to-240).
+
+```php
+use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
+use Nowo\WikiBundle\Trash\WikiTrashService;
+
+$batch = $lifecycle->trashSpace($spaceId, $actor, $expectedVersion); // WikiTrashBatch (kind space, batchId, purgeOn, …)
+$space = $lifecycle->restoreSpace($batch->batchId, $actor);           // WikiSpaceSnapshot, active again (or archived)
+$pages = $trash->purge($spaceRow, $batch->batchId, $user);           // for good, through the space purger (Purge right: yours to check)
+$rows  = $trash->entriesOf($spaceIdsTheViewerManages, 0, 50);         // list<WikiTrashBatch>: page batches and spaces
+```
+
+- **Trash.** The space is archived as well (unless it already was) and is **absent from every read path for everyone**,
+  managers included: space lists and the tree, the search and `content_text`, backlinks and the reference index,
+  favourites and recents, page links and mentions (*Content not visible*), the export (`wiki:export` answers "not
+  found"), the AI context, published articles (the publication is taken back, as an archive does), the REST API (lists
+  leave it out, reads answer 404) and the host read ports (`WikiSpaceQueryInterface`, `WikiPageQueryInterface`; their
+  `usage()` still counts it, as archived). `WikiSpaceOperations::findSpace()` still answers it, with
+  `WikiSpaceSnapshot::isTrashed()`. Nothing else is touched: pages, revisions, attachments, comments, links stay, and
+  pages already in the page trash keep their own batch (restoring the space does not restore them; while the space is
+  in the trash they cannot be restored on their own). The slug stays reserved (another space cannot take it meanwhile).
+  Trashing a trashed space answers its batch and writes nothing; anything else asked of it (rename, icon, archive,
+  unarchive, publication) answers `WikiSpaceStateException::TRASHED` — only a restore or a purge go on. Event page lists
+  and the restore check's `pageCount` leave out the pages already in the page trash with their own batch.
+- **Who.** With an actor: `View`, `Manage` and `Delete` on the space, asked of **your** checker whatever the archived
+  or trashed state (the bundle's archived rule refuses everything on a trashed space), overridable by a
+  `nowo_wiki.space.access_check` listener (actions `trash` and `restore`). Whoever may delete may restore. A null actor
+  is a trusted call. `purgeSpace()` with an actor on a trashed space needs `Purge` as well. The rights are asked of
+  the bundle's archived rule wired by the container, even when your application decorates the checker around it; such
+  a decorator is not asked for the trash rights (narrow them with the access-check listener).
+- **Restore** brings the space back by its batch id with everything it had; it stays archived when it was archived
+  before. A `nowo_wiki.trash.restore_check` listener (`WikiTrashRestoreCheckEvent::refuse($reason)`, kind `page` or
+  `space`, the pages that come back) may refuse it: `WikiTrashRestoreRefusedException`, nothing written. The same check
+  runs before every page restore (web, API, host). A purge that started wins: `WikiSpaceStateException::PURGING`.
+  `unarchiveSpace()` of a trashed space answers `WikiSpaceStateException::TRASHED`.
+- **Purge.** `WikiTrashService::purge($space, $space->getTrashBatchId())` and the retention (`wiki:trash:purge`,
+  `purgeExpired()`) delete a trashed space through the space purger, batch by batch, each committed on its own: call
+  them outside any transaction. Under the space lock the purge goes on only while the space is still in the trash
+  under the batch id you passed: a restore that won the race keeps the space (0 pages, no event). With a person,
+  `purge()` needs `Purge`. Never offered through the REST API or MCP. The trash purge calls the bundle's own
+  `WikiSpaceLifecycle`: a host decorator of `WikiSpaceLifecycleInterface` is not consulted for trash purges.
+- **A trashed page** comes back with its batch only: an unarchive of it (web, API, host port) is refused
+  (`WikiPageInTrashException`).
+- **Events.** The page trash's names, with `WikiTrashEvent::$kind` (`WikiTrashKind::Page` | `Space`):
+  `nowo_wiki.page.trashed`, `nowo_wiki.trash.restored`, `nowo_wiki.trash.purged` (for a space, `rootTitle` is its name
+  and `pageIds` all its pages; the purger's own `space.purged`, `attachment.deleted` and `page.files_purged` fire as
+  well). Listeners that only handle pages check `$event->kind`.
+- **Retention per space.** `trash.retention_resolver` names your `WikiTrashRetentionInterface` (per project,
+  organisation, plan); it is asked per space on every run and on the trash page (*Deleted for good on …*), never kept
+  across requests. Page batches of a trashed space wait for the space.
+- **A common trash page.** `entriesOf(list<string> $spaceIds, int $offset = 0, int $limit = 50)` answers the batches of
+  several spaces in one list, newest first (at most 200 per call, offsets up to 10 000): page batches of spaces that are
+  not in the trash and the trashed spaces among the ids, each with kind, title, pages, `trashedBy` (a user id), when and
+  `purgeOn`. Access is yours: pass only the spaces the viewer may manage.
+- **Personal data.** The comment erasure (`nowo_wiki.comment.author_erased`) also forgets the person as the one who
+  trashed pages or spaces (the rows stay); the export (`exportAuthorData()`) lists what they trashed (`trash`) and marks
+  each comment `in_trash`. Comments on trashed pages and spaces are erased like live ones.
 
 ## Published spaces: public knowledge base (2.3)
 
@@ -1693,7 +1757,8 @@ Dispatched after the change is flushed, except `nowo_wiki.quota.check` and the r
 - `nowo_wiki.page.restored` — `WikiPageRestoredEvent` (`restoredFrom`, `revision`, 1.9)
 - `nowo_wiki.page.linked` / `.unlinked` — `WikiPageLinkEvent` (`objectType`, `objectId`, 1.9)
 - `nowo_wiki.attachment.uploaded` / `.deleted` — `WikiAttachmentEvent` (1.9)
-- `nowo_wiki.page.trashed` / `nowo_wiki.trash.restored` / `nowo_wiki.trash.purged` — `WikiTrashEvent` (`space`, `batchId`, `rootTitle`, `pageIds`, `actor`; 1.14, `trash.enabled`; after a purge the pages no longer exist)
+- `nowo_wiki.page.trashed` / `nowo_wiki.trash.restored` / `nowo_wiki.trash.purged` — `WikiTrashEvent` (`space`, `batchId`, `rootTitle`, `pageIds`, `actor`, 2.4: `kind` page | space; 1.14, `trash.enabled`; after a purge the pages no longer exist)
+- `nowo_wiki.trash.restore_check` — `WikiTrashRestoreCheckEvent` (2.4: `kind`, `space`, `batchId`, `title`, `pageCount`, `actor`, `refuse(reason)`): before a page batch or a space comes back from the trash
 - `nowo_wiki.page.files_purged` — `WikiPageFilesPurgedEvent` (`space`, `batchId`, `pageIds`, `files` = list of `PageFile\WikiPageFile`, `actor`; 1.20, `page_files.purge_event`): the files every revision of the purged pages referred to, for the host to delete from its storage (see [CONFIGURATION › Page files](CONFIGURATION.md#page-files-120))
 - `nowo_wiki.page.moved` — `WikiPageMovedEvent` (`page`, `fromParent`, `toParent`, `index`, `actor`, `movedAt`; 1.14, `tree.enabled`): the audit entry of a move
 - `nowo_wiki.editor.options` — `WikiEditorOptionsEvent`: add TiptapEditorType options (e.g. the suggestion hook's candidate URLs) for the space and page being edited (1.9)

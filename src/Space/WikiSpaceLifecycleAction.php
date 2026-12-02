@@ -38,4 +38,10 @@ enum WikiSpaceLifecycleAction: string
 
     /** 2.3 (`published_spaces`): take a page's published mark back. */
     case UnpublishPage = 'unpublish_page';
+
+    /** 2.4 (`trash.enabled`): move the space to the trash. */
+    case Trash = 'trash';
+
+    /** 2.4 (`trash.enabled`): bring the space back from the trash. */
+    case Restore = 'restore';
 }

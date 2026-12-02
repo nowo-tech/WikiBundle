@@ -79,6 +79,7 @@ use Nowo\WikiBundle\Service\WikiRevisionDiffService;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Service\WikiUnknownFormatException;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
 use Nowo\WikiBundle\Ui\WikiNewPageMenu;
@@ -1370,7 +1371,12 @@ final class WikiManageController extends AbstractController
             return $this->redirectToRoute($this->routes['space']['name'], ['spaceSlug' => $space->getSlug()]);
         }
 
-        $this->pageService->unarchive($page, $user);
+        try {
+            $this->pageService->unarchive($page, $user);
+        } catch (WikiPageInTrashException) {
+            // 2.4 (audit ZHC-I-3): another request put it in the trash meanwhile; it comes back with its deletion only.
+            throw new NotFoundHttpException('Page not found.');
+        }
 
         return $this->redirectToRoute($this->routes['page_view']['name'], ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()]);
     }

@@ -78,6 +78,8 @@ wiki:
     intro: "Las páginas eliminadas se quedan aquí %days% días; después se borran definitivamente."
     empty: "La papelera está vacía."
     row: "Eliminada el %date% · %count% página(s)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Se borra definitivamente el %date%"
     delete: "Eliminar"
     delete_confirm_title: "¿Mover esta página a la papelera?"
     delete_confirm_message: "«%title%» y sus subpáginas irán a la papelera. Podrás restaurarlas desde allí."

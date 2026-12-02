@@ -78,6 +78,8 @@ wiki:
     intro: "Les pages supprimées restent ici %days% jours, puis elles sont supprimées définitivement."
     empty: "La corbeille est vide."
     row: "Supprimée le %date% · %count% page(s)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Supprimée définitivement le %date%"
     delete: "Supprimer"
     delete_confirm_title: "Mettre cette page à la corbeille ?"
     delete_confirm_message: "« %title% » et ses sous-pages vont à la corbeille. Vous pourrez les restaurer depuis celle-ci."

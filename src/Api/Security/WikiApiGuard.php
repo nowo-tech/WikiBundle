@@ -21,6 +21,7 @@ use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
 use Nowo\WikiBundle\Routing\WikiTenantPaths;
 use Nowo\WikiBundle\Security\WikiPageVisibility;
@@ -57,6 +58,7 @@ final readonly class WikiApiGuard
         private WikiPageRevisionRepositoryInterface $revisions,
         private ?WikiTenantPaths $tenantPaths = null,
         private ?WikiUserClassPolicy $classes = null,
+        private ?WikiTrashBatchReaderInterface $trash = null,
     ) {
     }
 
@@ -89,6 +91,10 @@ final readonly class WikiApiGuard
         if (!$principal->where->reaches($wiki)) {
             return false;
         }
+        // 2.4: a space in the trash is absent from the API (lists and reads answer as for an unknown wiki).
+        if ($wiki->space?->isTrashed() === true) {
+            return false;
+        }
 
         return !$wiki->space instanceof WikiSpace || !$wiki->canOpen || $this->checker->isGranted(WikiUserRefs::securityUser($principal->userRef()), WikiAction::View, $wiki->space);
     }
@@ -100,7 +106,7 @@ final readonly class WikiApiGuard
      */
     public function openSpace(WikiApiWiki $wiki): ?WikiSpace
     {
-        if (!$wiki->canOpen) {
+        if (!$wiki->canOpen || $wiki->space?->isTrashed() === true) {
             throw WikiApiRefusal::notFound();
         }
 
@@ -119,11 +125,24 @@ final readonly class WikiApiGuard
         $page  = $space instanceof WikiSpace && preg_match('/^' . self::UUID . '$/D', $pageId) === 1 ? $this->pages->findById($pageId) : null;
         if (!$page instanceof WikiPage || $page->getSpace()->getId() !== $space?->getId()
             || !WikiPageVisibility::isReadable($this->checker, WikiUserRefs::securityUser($principal->userRef()), $space, $page)
-            || ($page->isArchived() && (!$archived || !$this->maySeeArchived($principal, $space, $page)))) {
+            || ($page->isArchived() && (!$archived || !$this->maySeeArchived($principal, $space, $page) || $this->trashedPageIds([$page->getId()]) !== []))) {
             throw WikiApiRefusal::notFound();
         }
 
         return $page;
+    }
+
+    /**
+     * 2.4 (audit ZHB-L-1, `trash.enabled`): the pages among the ids that are in the trash (or whose space is). The API
+     * reaches them through the trash endpoints only: every other read answers 404.
+     *
+     * @param list<string> $pageIds
+     *
+     * @return array<string, true>
+     */
+    public function trashedPageIds(array $pageIds): array
+    {
+        return $this->trash instanceof WikiTrashBatchReaderInterface && $pageIds !== [] ? $this->trash->trashedAmong($pageIds) : [];
     }
 
     /**
@@ -268,11 +287,11 @@ final readonly class WikiApiGuard
         $user = WikiUserRefs::securityUser($principal->userRef());
 
         return match ($action) {
-            WikiAction::Create                    => $this->roles->canCreate($user),
-            WikiAction::Edit, WikiAction::Restore => $this->roles->canEdit($user),
-            WikiAction::History                   => $this->roles->canViewHistory($user),
-            WikiAction::Archive                   => $this->roles->canArchive($user),
-            default                               => $this->roles->canList($user),
+            WikiAction::Create                      => $this->roles->canCreate($user),
+            WikiAction::Edit, WikiAction::Restore   => $this->roles->canEdit($user),
+            WikiAction::History                     => $this->roles->canViewHistory($user),
+            WikiAction::Archive, WikiAction::Delete => $this->roles->canArchive($user), // 2.4: the trash, as the UI's role gate
+            default                                 => $this->roles->canList($user),
         };
     }
 

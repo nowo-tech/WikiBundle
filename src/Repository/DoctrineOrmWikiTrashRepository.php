@@ -19,16 +19,21 @@ use Nowo\WikiBundle\Transaction\WikiFlushObserver;
 use SortDirection;
 use Throwable;
 
+use function array_chunk;
 use function array_fill_keys;
+use function array_filter;
 use function array_map;
+use function array_unique;
 use function array_values;
+use function in_array;
 use function is_object;
 use function spl_object_id;
 
 /**
  * Doctrine trash store (1.14, T065): the `<prefix>_page_trash` table, part of the schema only with `trash.enabled`.
+ * 2.4: also the reads of the space trash (the trash columns of the spaces table) — {@see WikiTrashBatchReaderInterface}.
  */
-final readonly class DoctrineOrmWikiTrashRepository implements WikiTrashRepositoryInterface
+final readonly class DoctrineOrmWikiTrashRepository implements WikiTrashRepositoryInterface, WikiTrashBatchReaderInterface
 {
     /**
      * @param WikiCommentRepositoryInterface|null $comments 1.16: the comment store (with comments.enabled), whose rows
@@ -231,6 +236,247 @@ final readonly class DoctrineOrmWikiTrashRepository implements WikiTrashReposito
                 $unitOfWork->setOriginalEntityProperty($oid, $field, null);
             }
         }
+    }
+
+    public function expiredRoots(DateTimeImmutable $before, int $limit, int $offset = 0): array
+    {
+        /* @var list<WikiTrashEntry> */
+        return $this->entityManager()->createQueryBuilder()
+            ->select('t', 'p', 's')
+            ->from(WikiTrashEntry::class, 't')
+            ->join('t.page', 'p')
+            ->join('p.space', 's')
+            ->where('t.root = true')
+            ->andWhere('t.deletedAt < :before')
+            ->setParameter('before', $before, Types::DATETIME_IMMUTABLE)
+            ->orderBy('t.deletedAt', SortDirection::Ascending)
+            ->addOrderBy('t.batchId', SortDirection::Ascending)
+            ->setFirstResult($offset)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
+    public function trashedSpacesBefore(DateTimeImmutable $before, int $limit, int $offset = 0): array
+    {
+        /* @var list<WikiSpace> */
+        return $this->entityManager()->createQueryBuilder()
+            ->select('s')
+            ->from(WikiSpace::class, 's')
+            ->where('s.trashedAt IS NOT NULL')
+            ->andWhere('s.trashedAt < :before')
+            ->setParameter('before', $before, Types::DATETIME_IMMUTABLE)
+            ->orderBy('s.trashedAt', SortDirection::Ascending)
+            ->addOrderBy('s.id', SortDirection::Ascending)
+            ->setFirstResult($offset)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
+    public function rootsOf(array $spaceIds, int $limit): array
+    {
+        if ($spaceIds === []) {
+            return [];
+        }
+
+        /** @var list<WikiTrashEntry> $roots */
+        $roots = $this->entityManager()->createQueryBuilder()
+            ->select('t', 'p', 's')
+            ->from(WikiTrashEntry::class, 't')
+            ->join('t.page', 'p')
+            ->join('p.space', 's')
+            ->where('t.root = true')
+            ->andWhere('s.id IN (:spaces)')
+            ->andWhere('s.trashedAt IS NULL')
+            ->setParameter('spaces', array_values(array_unique($spaceIds)))
+            ->orderBy('t.deletedAt', SortDirection::Descending)
+            ->addOrderBy('t.batchId', SortDirection::Ascending)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+
+        // House rule LQ: only the exact space ids count (a folding collation may also match a look-alike one).
+        return array_values(array_filter($roots, static fn (WikiTrashEntry $root): bool => in_array($root->getPage()->getSpace()->getId(), $spaceIds, true)));
+    }
+
+    public function trashedSpacesOf(array $spaceIds, int $limit): array
+    {
+        if ($spaceIds === []) {
+            return [];
+        }
+
+        /** @var list<WikiSpace> $spaces */
+        $spaces = $this->entityManager()->createQueryBuilder()
+            ->select('s')
+            ->from(WikiSpace::class, 's')
+            ->where('s.id IN (:spaces)')
+            ->andWhere('s.trashedAt IS NOT NULL')
+            ->setParameter('spaces', array_values(array_unique($spaceIds)))
+            ->orderBy('s.trashedAt', SortDirection::Descending)
+            ->addOrderBy('s.id', SortDirection::Ascending)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+
+        return array_values(array_filter($spaces, static fn (WikiSpace $space): bool => in_array($space->getId(), $spaceIds, true)));
+    }
+
+    public function batchSizes(array $batchIds): array
+    {
+        if ($batchIds === []) {
+            return [];
+        }
+
+        /** @var list<array{batch: string, pages: int|string}> $rows */
+        $rows = $this->entityManager()->createQueryBuilder()
+            ->select('t.batchId AS batch', 'COUNT(t.id) AS pages')
+            ->from(WikiTrashEntry::class, 't')
+            ->where('t.batchId IN (:batches)')
+            ->setParameter('batches', array_values(array_unique($batchIds)))
+            ->groupBy('t.batchId')
+            ->getQuery()
+            ->getArrayResult();
+        $sizes = [];
+        foreach ($rows as $row) {
+            $sizes[$row['batch']] = (int) $row['pages'];
+        }
+
+        return $sizes;
+    }
+
+    public function trashedAmong(array $pageIds): array
+    {
+        $trashed = [];
+        foreach (array_chunk(array_values(array_unique($pageIds)), DoctrineOrmWikiSpaceRepository::FIND_BY_IDS_CHUNK) as $chunk) {
+            /** @var list<string> $inTrash */
+            $inTrash = $this->entityManager()->createQueryBuilder()
+                ->select('IDENTITY(t.page)')
+                ->from(WikiTrashEntry::class, 't')
+                ->where('t.page IN (:ids)')
+                ->setParameter('ids', $chunk)
+                ->getQuery()
+                ->getSingleColumnResult();
+            /** @var list<string> $inTrashedSpace */
+            $inTrashedSpace = $this->entityManager()->createQueryBuilder()
+                ->select('p.id')
+                ->from(WikiPage::class, 'p')
+                ->join('p.space', 's')
+                ->where('p.id IN (:ids)')
+                ->andWhere('s.trashedAt IS NOT NULL')
+                ->setParameter('ids', $chunk)
+                ->getQuery()
+                ->getSingleColumnResult();
+            foreach ([...$inTrash, ...$inTrashedSpace] as $id) {
+                if (in_array($id, $chunk, true)) {
+                    $trashed[$id] = true;
+                }
+            }
+        }
+
+        return $trashed;
+    }
+
+    public function trashedBy(string $userId): array
+    {
+        $rows = [];
+        /** @var list<WikiTrashEntry> $roots */
+        $roots = $this->entityManager()->createQueryBuilder()
+            ->select('t', 'p')
+            ->from(WikiTrashEntry::class, 't')
+            ->join('t.page', 'p')
+            ->where('t.deletedBy = :user')
+            ->andWhere('t.root = true')
+            ->setParameter('user', $userId)
+            ->orderBy('t.deletedAt', SortDirection::Ascending)
+            ->getQuery()
+            ->getResult();
+        foreach ($roots as $root) {
+            // House rule LQ: the person's own rows only, byte for byte.
+            if ($root->getDeletedBy() === $userId) {
+                $rows[] = ['kind' => 'page', 'batch_id' => $root->getBatchId(), 'space_id' => $root->getPage()->getSpace()->getId(), 'page_id' => $root->getPage()->getId(), 'trashed_at' => $root->getDeletedAt()];
+            }
+        }
+        foreach ($this->spacesTrashedBy($userId) as $space) {
+            $rows[] = ['kind' => 'space', 'batch_id' => (string) $space->getTrashBatchId(), 'space_id' => $space->getId(), 'page_id' => null, 'trashed_at' => $space->getTrashedAt() ?? $space->getUpdatedAt()];
+        }
+
+        return $rows;
+    }
+
+    public function eraseTrashedBy(string $userId): int
+    {
+        $entityManager = $this->entityManager();
+        /** @var list<WikiTrashEntry> $entries */
+        $entries = $entityManager->createQueryBuilder()
+            ->select('t')
+            ->from(WikiTrashEntry::class, 't')
+            ->where('t.deletedBy = :user')
+            ->setParameter('user', $userId)
+            ->getQuery()
+            ->getResult();
+        $entryIds = array_values(array_map(static fn (WikiTrashEntry $entry): string => $entry->getId(), array_filter($entries, static fn (WikiTrashEntry $entry): bool => $entry->getDeletedBy() === $userId)));
+        $spaceIds = array_values(array_map(static fn (WikiSpace $space): string => $space->getId(), $this->spacesTrashedBy($userId)));
+        $changed  = 0;
+        foreach (array_chunk($entryIds, DoctrineOrmWikiSpaceRepository::FIND_BY_IDS_CHUNK) as $chunk) {
+            $changed += (int) $entityManager->createQueryBuilder()->update(WikiTrashEntry::class, 't')->set('t.deletedBy', ':none')
+                ->where('t.id IN (:ids)')->setParameter('none', null)->setParameter('ids', $chunk)->getQuery()->execute();
+        }
+        foreach (array_chunk($spaceIds, DoctrineOrmWikiSpaceRepository::FIND_BY_IDS_CHUNK) as $chunk) {
+            $changed += (int) $entityManager->createQueryBuilder()->update(WikiSpace::class, 's')->set('s.trashedBy', ':none')
+                ->where('s.id IN (:ids)')->setParameter('none', null)->setParameter('ids', $chunk)->getQuery()->execute();
+        }
+        // The DQL updates bypass the identity map: rows the manager holds are read again (no stale actor kept).
+        foreach ([...$entries, ...$this->heldSpaces($spaceIds)] as $held) {
+            if ($entityManager->contains($held)) {
+                $entityManager->refresh($held);
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Spaces whose trash actor is exactly the person.
+     *
+     * @return list<WikiSpace>
+     */
+    private function spacesTrashedBy(string $userId): array
+    {
+        /** @var list<WikiSpace> $spaces */
+        $spaces = $this->entityManager()->createQueryBuilder()
+            ->select('s')
+            ->from(WikiSpace::class, 's')
+            ->where('s.trashedBy = :user')
+            ->setParameter('user', $userId)
+            ->orderBy('s.trashedAt', SortDirection::Ascending)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+
+        return array_values(array_filter($spaces, static fn (WikiSpace $space): bool => $space->getTrashedBy() === $userId));
+    }
+
+    /**
+     * @param list<string> $ids
+     *
+     * @return list<WikiSpace>
+     */
+    private function heldSpaces(array $ids): array
+    {
+        $held = [];
+        foreach ($ids as $id) {
+            $space = $this->entityManager()->getUnitOfWork()->tryGetById($id, WikiSpace::class);
+            if ($space instanceof WikiSpace) {
+                $held[] = $space;
+            }
+        }
+
+        return $held;
     }
 
     private function entityManager(): EntityManagerInterface

@@ -37,6 +37,17 @@ use function tempnam;
  */
 final class ApiPageWriteTest extends ApiTestCase
 {
+    public function testTheTrashRoutesAnswer404WithoutTheTrash(): void
+    {
+        // 2.4: `trash.enabled` is off in this kernel.
+        $page = $this->page($this->eng, 'Guide', 'x');
+
+        $this->assertRefusal($this->call('POST', '/wikis/eng/pages/' . $page->getId() . '/trash'), 404, 'ACCESS_001');
+        $this->assertRefusal($this->call('GET', '/wikis/eng/trash'), 404, 'ACCESS_001');
+        $this->assertRefusal($this->call('POST', '/wikis/eng/trash/00000000-0000-4000-8000-000000000000/restore'), 404, 'ACCESS_001');
+        self::assertSame(200, $this->call('GET', '/wikis/eng/pages/' . $page->getId())->getStatusCode());
+    }
+
     public function testCreateAnswers201WithThePageAndAudits(): void
     {
         $response = $this->call('POST', '/wikis/eng/pages', self::ANA, ['title' => 'Runbook', 'content_markdown' => '# Steps', 'colour' => 'red']);

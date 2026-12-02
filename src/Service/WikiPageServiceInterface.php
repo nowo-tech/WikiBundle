@@ -9,6 +9,7 @@ use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\User\WikiUserReferenceResolverInterface;
 
 /**
@@ -76,6 +77,8 @@ interface WikiPageServiceInterface
 
     /**
      * Unarchives a page (no-op when active); dispatches PAGE_UNARCHIVED.
+     *
+     * @throws WikiPageInTrashException 2.4 (`trash.enabled`): the page, or its space, is in the trash (nothing written)
      */
     public function unarchive(WikiPage $page, ?object $actor = null): void;
 }

@@ -17,9 +17,12 @@ final class WikiApiCapability
         return match ($action) {
             WikiAction::View, WikiAction::History, WikiAction::ViewComments                                            => true,
             WikiAction::Create, WikiAction::Edit, WikiAction::Comment, WikiAction::ResolveComment, WikiAction::Archive => $level !== WikiApiLevel::Read,
-            WikiAction::Restore, WikiAction::ModerateComments, WikiAction::Manage                                      => $level === WikiApiLevel::Full,
+            // 2.4 (Beacon spec 274): move to the trash and restore, as archive (one's own pages at Edit, anyone's at Full).
+            WikiAction::Delete                                                    => $level !== WikiApiLevel::Read,
+            WikiAction::Restore, WikiAction::ModerateComments, WikiAction::Manage => $level === WikiApiLevel::Full,
             // Never through the API, at any level.
-            WikiAction::Import, WikiAction::Export, WikiAction::AskAi, WikiAction::Delete, WikiAction::Purge => false,
+            // Purge (permanent deletion) is for people in the host's UI only (owner, spec 274).
+            WikiAction::Import, WikiAction::Export, WikiAction::AskAi, WikiAction::Purge => false,
         };
     }
 

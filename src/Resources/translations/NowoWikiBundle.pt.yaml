@@ -78,6 +78,8 @@ wiki:
     intro: "As páginas eliminadas ficam aqui %days% dias e depois são eliminadas definitivamente."
     empty: "O lixo está vazio."
     row: "Eliminada em %date% · %count% página(s)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Eliminada definitivamente em %date%"
     delete: "Eliminar"
     delete_confirm_title: "Mover esta página para o lixo?"
     delete_confirm_message: "«%title%» e as suas subpáginas vão para o lixo. Pode restaurá-las a partir dali."

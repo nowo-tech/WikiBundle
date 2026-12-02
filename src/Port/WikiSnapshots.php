@@ -41,6 +41,7 @@ final class WikiSnapshots
             $space->getArchivedAt(),
             $space->getVersion(),
             $space->getPublishedAt(),
+            $space->getTrashedAt(),
         );
     }
 

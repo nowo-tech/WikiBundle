@@ -78,6 +78,8 @@ wiki:
     intro: "Le pagine eliminate restano qui %days% giorni, poi vengono eliminate definitivamente."
     empty: "Il cestino è vuoto."
     row: "Eliminata il %date% · %count% pagina/e"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Eliminata definitivamente il %date%"
     delete: "Elimina"
     delete_confirm_title: "Spostare questa pagina nel cestino?"
     delete_confirm_message: "«%title%» e le sue sottopagine finiscono nel cestino. Potrai ripristinarle da lì."
