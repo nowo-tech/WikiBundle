@@ -198,6 +198,7 @@ use Nowo\WikiBundle\Service\WikiEventDeferral;
 use Nowo\WikiBundle\Service\WikiPageDuplicator;
 use Nowo\WikiBundle\Service\WikiPageIconService;
 use Nowo\WikiBundle\Service\WikiPageMover;
+use Nowo\WikiBundle\Service\WikiPageService;
 use Nowo\WikiBundle\Service\WikiPageServiceInterface;
 use Nowo\WikiBundle\Service\WikiRequestBoundaryResetter;
 use Nowo\WikiBundle\Service\WikiSearchService;
@@ -1426,6 +1427,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$iconPrefixes', '%nowo_wiki.space_icon.accepted_prefixes%')
             ->setArgument('$trashEnabled', $trash['enabled'])
             ->setArgument('$retention', $trash['enabled'] ? new Reference(WikiTrashRetentionInterface::class) : null)
+            // Audit ZHB-I-1: the archived rule itself, whatever the application decorates around the checker.
+            ->setArgument('$archivedRule', new Reference(WikiArchivedSpaceAccessChecker::class))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setAlias(WikiSpaceLifecycleInterface::class, WikiSpaceLifecycle::class)->setPublic(true);
 
@@ -1579,6 +1582,10 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(WikiConfiguredTrashRetention::class, (new Definition(WikiConfiguredTrashRetention::class))
             ->setArgument('$days', $trash['retention_days']));
         $container->setAlias(WikiTrashRetentionInterface::class, $trash['retention_resolver'] ?? WikiConfiguredTrashRetention::class);
+        // Audit ZHB-M-1: an unarchive never brings a page out of the trash (every path: web, API, host port).
+        if ($container->hasDefinition(WikiPageService::class)) {
+            $container->getDefinition(WikiPageService::class)->setArgument('$trash', new Reference(DoctrineOrmWikiTrashRepository::class));
+        }
         $container->setDefinition(WikiTrashErasureListener::class, (new Definition(WikiTrashErasureListener::class))
             ->setArgument('$trash', new Reference(DoctrineOrmWikiTrashRepository::class))
             ->addTag('kernel.event_listener', ['event' => WikiEvents::COMMENT_AUTHOR_ERASED, 'method' => 'onAuthorErased']));
@@ -1597,7 +1604,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
             ->setArgument('$retention', new Reference(WikiTrashRetentionInterface::class))
-            ->setArgument('$lifecycle', new Reference(WikiSpaceLifecycleInterface::class))
+            ->setArgument('$lifecycle', new Reference(WikiSpaceLifecycle::class))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
     }
 

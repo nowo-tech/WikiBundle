@@ -17,8 +17,12 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
  * {@see WikiEvents::TRASH_PURGED} (after a purge the pages no longer exist: ids and the root title only).
  *
  * 2.4: `$kind` says what the batch holds — `page` (a page and its sub-pages, as up to 2.3) or `space` (a whole space:
- * `$rootTitle` is the space's name, `$pageIds` every page of it). Same event names for both, so audit, quota and files
- * listeners need no new subscription; a listener that only handles pages checks `$kind`.
+ * `$rootTitle` is the space's name). Same event names for both, so audit, quota and files listeners need no new
+ * subscription; a listener that only handles pages checks `$kind`.
+ *
+ * `$pageIds` of a space batch (audit ZHB-L-3): on trash and restore, the pages that go and come back with the space —
+ * archived ones included, pages already in the page trash with their own batch left out (they stay there, announced by
+ * their own batch); on purge, every page the purge deleted, those of the page batches inside included.
  */
 final readonly class WikiTrashEvent
 {

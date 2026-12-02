@@ -24,10 +24,12 @@ use Nowo\WikiBundle\Provenance\WikiWriteProvenanceProviderInterface;
 use Nowo\WikiBundle\Repository\WikiPageLockInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\User\WikiUserReferenceResolverInterface;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use Psr\Log\LoggerInterface;
@@ -87,6 +89,7 @@ final readonly class WikiPageService implements WikiPageServiceInterface
         private ?WikiUserReferenceResolverInterface $users = null,
         private ?WikiWriteProvenanceProviderInterface $provenance = null,
         private ?WikiTransactionRunner $runner = null,
+        private ?WikiTrashBatchReaderInterface $trash = null,
     ) {
         $this->logger           = $logger ?? new NullLogger();
         $this->markdownRenderer = $markdownRenderer ?? new WikiMarkdownRenderer();
@@ -439,6 +442,11 @@ final readonly class WikiPageService implements WikiPageServiceInterface
         $apply = function () use ($page, $archived): bool {
             if ($page->isArchived() === $archived) {
                 return false;
+            }
+            // 2.4 (audit ZHB-M-1): a page in the trash, or in a space in the trash, comes back with its deletion only
+            // (the trash's restore), read under the page lock.
+            if (!$archived && $this->trash instanceof WikiTrashBatchReaderInterface && $this->trash->trashedAmong([$page->getId()]) !== []) {
+                throw new WikiPageInTrashException('Restore the page from the trash.');
             }
             $archived ? $page->archive() : $page->unarchive();
             $this->pageRepository->save($page);

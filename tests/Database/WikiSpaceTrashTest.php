@@ -37,6 +37,8 @@ use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Published\WikiPagePublication;
+use Nowo\WikiBundle\Published\WikiPublicationOperations;
 use Nowo\WikiBundle\Published\WikiPublishedPages;
 use Nowo\WikiBundle\Published\WikiPublishedScope;
 use Nowo\WikiBundle\Query\WikiPageCriteria;
@@ -127,6 +129,9 @@ final class WikiSpaceTrashTest extends TestCase
 
     /** @var array<string, int> space slug => retention days */
     private array $retention = [];
+
+    /** Runs whenever the retention resolver is asked (another request between a read and a write). */
+    private ?Closure $onRetention = null;
 
     protected function setUp(): void
     {
@@ -356,11 +361,113 @@ final class WikiSpaceTrashTest extends TestCase
 
         $lifecycle->restoreSpace($batch->batchId, $this->ana);
 
+        // Audit ZHB-L-3: the space's event page lists leave the page of its own batch out.
+        self::assertSame([WikiEvents::PAGE_TRASHED . ':page:1', WikiEvents::PAGE_TRASHED . ':space:1', WikiEvents::TRASH_RESTORED . ':space:1'], $this->events);
+        self::assertSame(1, $batch->pageCount);
         $space = $this->fresh($this->eng);
         self::assertTrue($this->fresh($lone)->isArchived(), 'Still in the page trash.');
         self::assertFalse($this->fresh($live)->isArchived());
         self::assertSame([$pageBatch], array_map(static fn (WikiTrashEntry $root): string => $root->getBatchId(), $trash->roots($space)));
         self::assertSame('lone', $trash->restore($space, $pageBatch)?->getSlug());
+    }
+
+    public function testAPurgeThatReadTheSpaceBeforeARestoreKeepsTheSpace(): void
+    {
+        // Audit ZHB-H-1: the retention read the expired space, then a restore committed, then the purge ran.
+        $this->retention = ['eng' => 30];
+        $this->page($this->eng, 'a', 'A');
+        $lifecycle = $this->lifecycle();
+        $batch     = $lifecycle->trashSpace($this->eng->getId());
+        $this->age(40);
+        $restored          = false;
+        $this->onRetention = static function () use ($lifecycle, $batch, &$restored): void {
+            if (!$restored) {
+                $restored = true;
+                $lifecycle->restoreSpace($batch->batchId);
+            }
+        };
+        $trash = $this->trash($lifecycle);
+
+        self::assertSame(['batches' => 1, 'pages' => 0], $trash->purgeExpired(new DateTimeImmutable()));
+
+        $space = $this->fresh($this->eng);
+        self::assertFalse($space->isTrashed());
+        self::assertSame(1, $this->rows(WikiPage::class));
+        self::assertNotContains(WikiEvents::TRASH_PURGED . ':space:1', $this->events);
+    }
+
+    public function testAPurgeWithAStaleBatchIdDoesNothing(): void
+    {
+        // Audit ZHB-H-1: restored, then trashed again under another batch; the old batch id purges nothing.
+        $this->page($this->eng, 'a', 'A');
+        $lifecycle = $this->lifecycle();
+        $stale     = $lifecycle->trashSpace($this->eng->getId());
+        $stuck     = $this->fresh($this->eng); // what the purging request read
+        $lifecycle->restoreSpace($stale->batchId);
+        $current = $lifecycle->trashSpace($this->eng->getId());
+        $this->em->getConnection()->executeStatement('UPDATE wiki_spaces SET trash_batch_id = ? WHERE id = ?', [$current->batchId, $this->eng->getId()]);
+
+        $result = $lifecycle->purgeTrashed($this->eng->getId(), $stale->batchId);
+        self::assertFalse($result->found);
+        self::assertFalse($result->finished);
+        self::assertSame(0, $this->trash($lifecycle)->purge($stuck, $stale->batchId));
+        $space = $this->fresh($this->eng);
+        self::assertTrue($space->isTrashed());
+        self::assertSame($current->batchId, $space->getTrashBatchId());
+        self::assertSame(1, $this->rows(WikiPage::class));
+
+        // A person needs Purge; a space gone answers not found to a person, "nothing" to a trusted call.
+        try {
+            $lifecycle->purgeTrashed($this->eng->getId(), $current->batchId, WikiUserRefs::fromUser(new TestUser('u-dan', 'dan')));
+            self::fail('Expected access denied.');
+        } catch (WikiSpaceAccessDeniedException) {
+        }
+        self::assertSame(1, $this->trash($lifecycle)->purge($space, $current->batchId, new TestUser('u-ana', 'ana')));
+        self::assertFalse($lifecycle->purgeTrashed($this->eng->getId(), $current->batchId)->found);
+        $this->expectException(WikiSpaceNotFoundException::class);
+        $lifecycle->purgeTrashed($this->eng->getId(), $current->batchId, $this->ana);
+    }
+
+    public function testATrashedSpaceIsOnlyRestoredOrPurged(): void
+    {
+        // Audit ZHB-I-2.
+        $lifecycle = $this->lifecycle();
+        $lifecycle->trashSpace($this->eng->getId());
+        $id = $this->eng->getId();
+        foreach ([
+            static fn (): WikiSpaceSnapshot => $lifecycle->renameSpace($id, 'New name'),
+            static fn (): WikiSpaceSnapshot => $lifecycle->setSpaceIcon($id, 'tabler:book'),
+            static fn (): WikiSpaceSnapshot => $lifecycle->archiveSpace($id),
+            static fn (): WikiSpaceSnapshot => $lifecycle->unarchiveSpace($id),
+        ] as $call) {
+            try {
+                $call();
+                self::fail('Expected the trashed state.');
+            } catch (WikiSpaceStateException $state) {
+                self::assertSame(WikiSpaceStateException::TRASHED, $state->reason);
+            }
+        }
+    }
+
+    public function testTheTrashRightsAskTheArchivedRuleInsideOtherDecorators(): void
+    {
+        // Audit ZHB-I-1: the application decorates the checker around the bundle's archived rule.
+        $rule  = $this->checker();
+        $outer = new class($rule) implements WikiSpaceAccessCheckerInterface {
+            public function __construct(private readonly WikiSpaceAccessCheckerInterface $inner)
+            {
+            }
+
+            public function isGranted(UserInterface $user, WikiAction $action, WikiSpace $space, ?WikiPage $page = null): bool
+            {
+                return $this->inner->isGranted($user, $action, $space, $page);
+            }
+        };
+        self::assertInstanceOf(WikiArchivedSpaceAccessChecker::class, $rule);
+        $lifecycle = new WikiSpaceLifecycle($this->runner, new DoctrineOrmWikiSpaceRepository($this->em), new WikiSpacePurger($this->runner, ['trash' => true]), new WikiSlugger(), $outer, $this->dispatcher, trashEnabled: true, archivedRule: $rule);
+        $batch     = $lifecycle->trashSpace($this->eng->getId(), $this->ana);
+
+        self::assertFalse($lifecycle->restoreSpace($batch->batchId, $this->ana)->isTrashed());
     }
 
     public function testThePurgeOfASpaceBatchGoesThroughTheSpacePurger(): void
@@ -661,6 +768,21 @@ final class WikiSpaceTrashTest extends TestCase
 
         self::assertSame([], $published->spaces($scope));
         self::assertNull($published->space($scope, 'kb'));
+        // Audit ZHB-I-2: no publication change while the space is in the trash.
+        $publication = new WikiPublicationOperations($runner, new DoctrineOrmWikiSpaceRepository($em), new DoctrineOrmWikiPageRepository($em), $this->checker(), $this->dispatcher);
+        foreach ([
+            static fn (): WikiSpaceSnapshot => $publication->publishSpace($space->getId()),
+            static fn (): WikiSpaceSnapshot => $publication->unpublishSpace($space->getId()),
+            static fn (): WikiPagePublication => $publication->publishPage($page->getId()),
+            static fn (): WikiPagePublication => $publication->unpublishPage($page->getId()),
+        ] as $call) {
+            try {
+                $call();
+                self::fail('Expected the trashed state.');
+            } catch (WikiSpaceStateException $state) {
+                self::assertSame(WikiSpaceStateException::TRASHED, $state->reason);
+            }
+        }
         $restored = $this->lifecycle(runner: $runner)->restoreSpace($batch->batchId);
         self::assertFalse($restored->isPublished(), 'The trash takes the publication back, as the archive does.');
     }
@@ -716,7 +838,14 @@ final class WikiSpaceTrashTest extends TestCase
         }
 
         // Read on every call, so a test may change the days between runs.
-        return new class(fn (string $slug): int => $this->retention[$slug] ?? 30) implements WikiTrashRetentionInterface {
+        return new class(function (string $slug): int {
+            if ($this->onRetention instanceof Closure) {
+                ($this->onRetention)();
+            }
+
+            return $this->retention[$slug] ?? 30;
+        }) implements WikiTrashRetentionInterface {
+
             /** @param Closure(string): int $days */
             public function __construct(private readonly Closure $days)
             {

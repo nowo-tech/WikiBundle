@@ -23,6 +23,8 @@ services:
         public: true
         arguments:
             $tenantPaths: '@?Nowo\WikiBundle\Routing\WikiTenantPaths'
+            # 2.4 (audit ZHB-L-1): trashed pages answer 404 outside the trash endpoints.
+            $trash: '@?Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository'
 
     Nowo\WikiBundle\Api\Operation\WikiApiWikiOperations:
         public: true

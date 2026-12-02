@@ -207,14 +207,16 @@ In the table, `…` stands for `/wikis/{wiki}/pages/{page}`.
 
 **Trash (2.4, Beacon spec 274 block C).** With `trash.enabled` (else the three routes answer 404):
 `POST …/pages/{page}/trash` moves a live page and its sub-pages to the trash as one batch (the UI's *Delete*: role gate
-`canArchive()` and `Delete` on the page; an archived wiki answers `WIKI_002`); `GET /wikis/{wiki}/trash` lists the
+`canArchive()` and `Delete` on the page; an archived wiki answers `WIKI_002`; at Edit every page of the sub-tree must be
+the token user's own and readable to them, else 403 `TOKEN_001`); `GET /wikis/{wiki}/trash` lists the
 wiki's page batches whose page the person may read, newest first (at most 200); `POST /wikis/{wiki}/trash/{batch}/restore`
 brings one back, with the same rights checked again on the batch's page, the plan limits (`nowo_wiki.quota.check`,
 action `trash_restore`, with the pages it brings back) and `nowo_wiki.trash.restore_check` (a refusal is 403 `PLAN_002`
 with the listener's reason). Each answers a `TrashEntry` (`batch_id`, `kind`, `wiki`, `page`, `title`, `pages`,
 `trashed_at`, `purge_on` — Unix milliseconds; never who deleted it). Audited as `page.trash` and `page.trash_restore`
 (`targetIds.batch`). **No purge**: permanent deletion is for people, in the host's UI, with `Purge`. A wiki whose space
-is in the trash is absent from every API answer (lists leave it out, reads answer 404).
+is in the trash is absent from every API answer (lists leave it out, reads answer 404). A page in the trash is reached
+through the trash endpoints only: its reads, `?archived=true` lists and `…/unarchive` answer 404.
 
 **Search** covers the wikis in reach and matches titles and plain text, never the Markdown source. Each hit is checked
 against the page, its ancestors and its space. Each request reads at most `api.search_candidates` matching rows, and

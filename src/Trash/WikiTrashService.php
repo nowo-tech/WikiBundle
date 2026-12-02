@@ -18,6 +18,7 @@ use Nowo\WikiBundle\Event\WikiTrashRestoreCheckEvent;
 use Nowo\WikiBundle\PageFile\WikiPageFile;
 use Nowo\WikiBundle\PageFile\WikiPageFileExtractor;
 use Nowo\WikiBundle\Port\WikiSnapshots;
+use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiAttachmentRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
@@ -101,7 +102,7 @@ final readonly class WikiTrashService
         private int $maxPurgeFiles = self::DEFAULT_MAX_PURGE_FILES,
         private ?WikiTransactionRunner $runner = null,
         private ?WikiTrashRetentionInterface $retention = null,
-        private ?WikiSpaceLifecycleInterface $lifecycle = null,
+        private ?WikiSpaceLifecycle $lifecycle = null,
     ) {
     }
 
@@ -293,7 +294,7 @@ final readonly class WikiTrashService
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
         $space = $this->runner?->attach($space) ?? $space;
         if ($space->isTrashed() && $space->getTrashBatchId() === $batchId) {
-            return $this->purgeSpace($space, $actor);
+            return $this->purgeSpace($space, $batchId, $actor);
         }
         $done = $this->unit(function () use ($space, $batchId): ?array {
             $removed = [];
@@ -448,7 +449,7 @@ final readonly class WikiTrashService
                     continue;
                 }
                 ++$batches;
-                $pages += $dryRun ? $space->getTrashPageCount() : $this->purgeSpace($space, null);
+                $pages += $dryRun ? $space->getTrashPageCount() : $this->purgeSpace($space, (string) $space->getTrashBatchId(), null);
             }
             $offset += $dryRun ? count($spaces) : $skipped;
         } while (count($spaces) === self::EXPIRED_PAGE);
@@ -482,20 +483,24 @@ final readonly class WikiTrashService
     /**
      * 2.4: purges a trashed space whole through the space purger (every batch, outside any transaction), then
      * {@see WikiEvents::TRASH_PURGED} with kind `space` (the purger's own events — attachments, page files, space purged —
-     * fire as for any space purge).
+     * fire as for any space purge). Audit ZHB-H-1: the lifecycle checks under the space lock that the space is still in
+     * the trash under `$batchId` (a restore that won the race keeps it: 0, no event); the person, when there is one, needs
+     * `Purge`.
      *
      * @return int pages deleted
      */
-    private function purgeSpace(WikiSpace $space, ?object $actor): int
+    private function purgeSpace(WikiSpace $space, string $batchId, ?object $actor): int
     {
-        if (!$this->lifecycle instanceof WikiSpaceLifecycleInterface) {
+        if (!$this->lifecycle instanceof WikiSpaceLifecycle) {
             throw new LogicException('Purging a space from the trash needs the space lifecycle.');
         }
-        $batchId = (string) $space->getTrashBatchId();
-        $title   = $space->getName();
-        $ids     = array_map(static fn (WikiPage $page): string => $page->getId(), [...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_PAGES)]);
+        $title = $space->getName();
+        $ids   = array_map(static fn (WikiPage $page): string => $page->getId(), [...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_PAGES)]);
         // Without a batch budget the purge runs until the space is gone, or throws (a later run resumes it).
-        $result = $this->lifecycle->purgeSpace($space->getId(), null, true);
+        $result = $this->lifecycle->purgeTrashed($space->getId(), $batchId, WikiUserRefs::fromUserOrNull($actor));
+        if (!$result->found) {
+            return 0;
+        }
         $this->logger->info('Wiki space purged from the trash.', ['bundle' => 'nowo_wiki', 'action' => 'trash_purge', 'space_id' => $space->getId(), 'pages' => $result->pages]);
         $this->dispatcher->dispatch(new WikiTrashEvent($space, $batchId, $title, $ids, $actor, WikiTrashKind::Space), WikiEvents::TRASH_PURGED);
 

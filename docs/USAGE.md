@@ -597,11 +597,15 @@ $rows  = $trash->entriesOf($spaceIdsTheViewerManages, 0, 50);         // list<Wi
   `WikiSpaceSnapshot::isTrashed()`. Nothing else is touched: pages, revisions, attachments, comments, links stay, and
   pages already in the page trash keep their own batch (restoring the space does not restore them; while the space is
   in the trash they cannot be restored on their own). The slug stays reserved (another space cannot take it meanwhile).
-  Trashing a trashed space answers its batch and writes nothing.
+  Trashing a trashed space answers its batch and writes nothing; anything else asked of it (rename, icon, archive,
+  unarchive, publication) answers `WikiSpaceStateException::TRASHED` — only a restore or a purge go on. Event page lists
+  and the restore check's `pageCount` leave out the pages already in the page trash with their own batch.
 - **Who.** With an actor: `View`, `Manage` and `Delete` on the space, asked of **your** checker whatever the archived
   or trashed state (the bundle's archived rule refuses everything on a trashed space), overridable by a
   `nowo_wiki.space.access_check` listener (actions `trash` and `restore`). Whoever may delete may restore. A null actor
-  is a trusted call. `purgeSpace()` with an actor on a trashed space needs `Purge` as well.
+  is a trusted call. `purgeSpace()` with an actor on a trashed space needs `Purge` as well. The rights are asked of
+  the bundle's archived rule wired by the container, even when your application decorates the checker around it; such
+  a decorator is not asked for the trash rights (narrow them with the access-check listener).
 - **Restore** brings the space back by its batch id with everything it had; it stays archived when it was archived
   before. A `nowo_wiki.trash.restore_check` listener (`WikiTrashRestoreCheckEvent::refuse($reason)`, kind `page` or
   `space`, the pages that come back) may refuse it: `WikiTrashRestoreRefusedException`, nothing written. The same check
@@ -609,7 +613,11 @@ $rows  = $trash->entriesOf($spaceIdsTheViewerManages, 0, 50);         // list<Wi
   `unarchiveSpace()` of a trashed space answers `WikiSpaceStateException::TRASHED`.
 - **Purge.** `WikiTrashService::purge($space, $space->getTrashBatchId())` and the retention (`wiki:trash:purge`,
   `purgeExpired()`) delete a trashed space through the space purger, batch by batch, each committed on its own: call
-  them outside any transaction. Never offered through the REST API or MCP.
+  them outside any transaction. Under the space lock the purge goes on only while the space is still in the trash
+  under the batch id you passed: a restore that won the race keeps the space (0 pages, no event). With a person,
+  `purge()` needs `Purge`. Never offered through the REST API or MCP.
+- **A trashed page** comes back with its batch only: an unarchive of it (web, API, host port) is refused
+  (`WikiPageInTrashException`).
 - **Events.** The page trash's names, with `WikiTrashEvent::$kind` (`WikiTrashKind::Page` | `Space`):
   `nowo_wiki.page.trashed`, `nowo_wiki.trash.restored`, `nowo_wiki.trash.purged` (for a space, `rootTitle` is its name
   and `pageIds` all its pages; the purger's own `space.purged`, `attachment.deleted` and `page.files_purged` fire as

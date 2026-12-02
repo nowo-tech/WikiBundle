@@ -16,6 +16,7 @@ use Nowo\TransactionDoctrine\WriteUnit\ConcurrencyConflict;
 use Nowo\WikiBundle\Attachment\WikiAttachmentStorageInterface;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Entity\WikiTrashEntry;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiAttachmentEvent;
@@ -40,6 +41,7 @@ use Nowo\WikiBundle\Trash\WikiTrashBatch;
 use Nowo\WikiBundle\Trash\WikiTrashKind;
 use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
 use Nowo\WikiBundle\Trash\WikiTrashRetentionInterface;
+use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use Nowo\WikiBundle\Util\WikiSpaceSlugRule;
 use Nowo\WikiBundle\ValueObject\Uuid;
@@ -86,6 +88,9 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
      * @param list<string> $iconPrefixes 1.56: icon prefixes of the space settings (`space_icon`, emoji included when on)
      * @param bool $trashEnabled 2.4: `trash.enabled` (the space trash and its columns exist only then)
      * @param WikiTrashRetentionInterface|null $retention 2.4: the retention resolver (the purge date of a space batch)
+     * @param WikiArchivedSpaceAccessChecker|null $archivedRule 2.4 (audit ZHB-I-1): the bundle's archived-space rule
+     *                                                          itself, whatever decorates the checker around it, for the
+     *                                                          state-free rights of the space trash
      */
     public function __construct(
         private WikiTransactionRunner $runner,
@@ -102,6 +107,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         private array $iconPrefixes = WikiSpaceIcon::DEFAULT_PREFIXES,
         private bool $trashEnabled = false,
         private ?WikiTrashRetentionInterface $retention = null,
+        private ?WikiArchivedSpaceAccessChecker $archivedRule = null,
     ) {
     }
 
@@ -172,6 +178,34 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
     }
 
     /**
+     * 2.4 (audit ZHB-H-1): purges a space from the trash — only while it is still in the trash under `$batchId`, which
+     * the first unit checks under the space lock (or when a purge of it already started: it resumes). Otherwise nothing
+     * is written and the result says `found: false`, `finished: false` (restored, trashed again under another batch, or
+     * gone; with an actor a space that is gone or hidden answers {@see WikiSpaceNotFoundException}). With an actor:
+     * `View`, `Manage` and `Purge` (asked whatever the state, as {@see self::purgeSpace()} of a trashed space). Call it
+     * outside any transaction.
+     *
+     * @internal the trash service's entry ({@see WikiTrashService::purge()}, `purgeExpired()`); not part of the
+     *           SemVer contract
+     *
+     * @throws WikiSpaceAccessDeniedException|WikiSpaceNotFoundException|WikiSpacePurgeInTransactionException
+     * @throws TransientStorageFailure on a lock conflict
+     */
+    public function purgeTrashed(string $spaceId, string $batchId, ?WikiUserRef $actor = null): WikiSpacePurgeResult
+    {
+        try {
+            return $this->purge($spaceId, $actor, true, null, null, null, $batchId);
+        } catch (WikiSpaceNotFoundException $gone) {
+            // A trusted call (the retention) meets a space another call purged: nothing to do. A person is told.
+            if ($actor instanceof WikiUserRef) {
+                throw $gone;
+            }
+
+            return new WikiSpacePurgeResult($spaceId, false, 0, 0, found: false);
+        }
+    }
+
+    /**
      * 2.4: the trashed space of a batch, read fresh; null when no space is in the trash under that batch (restored or
      * purged meanwhile, a page batch, or no such batch).
      */
@@ -229,6 +263,18 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         return max(1, min(3650, $days));
     }
 
+    /**
+     * Audit ZHB-I-2: while a space is in the trash, nothing but a restore or a purge.
+     *
+     * @throws WikiSpaceStateException
+     */
+    private function refuseTrashed(WikiSpace $space, WikiSpaceLifecycleAction $action): void
+    {
+        if ($space->isTrashed()) {
+            throw new WikiSpaceStateException(WikiSpaceStateException::TRASHED, $action);
+        }
+    }
+
     /** @throws LogicException without `trash.enabled` */
     private function requireTrash(): void
     {
@@ -238,7 +284,8 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
     }
 
     /**
-     * Ids of every page of the space (archived and trashed pages included).
+     * Ids of the pages of the space that go and come back with it: archived ones included, those already in the page
+     * trash with their own batch left out (audit ZHB-L-3).
      *
      * @return list<string>
      */
@@ -249,6 +296,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
             ->select('p.id')
             ->from(WikiPage::class, 'p')
             ->where('p.space = :space')
+            ->andWhere('NOT EXISTS (SELECT t.id FROM ' . WikiTrashEntry::class . ' t WHERE t.page = p)')
             ->setParameter('space', $space->getId())
             ->orderBy('p.id', 'ASC')
             ->getQuery()
@@ -282,6 +330,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
             // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
             [$before, $after] = $this->runner->run(function () use ($spaceId, $name, $slug, $expectedVersion): array {
                 $space = $this->lockedSpace($spaceId);
+                $this->refuseTrashed($space, WikiSpaceLifecycleAction::Rename);
                 if ($space->getPurgeStartedAt() instanceof DateTimeImmutable) {
                     throw new WikiSpaceStateException(WikiSpaceStateException::PURGING);
                 }
@@ -337,6 +386,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
         [$before, $after] = $this->runner->run(function () use ($spaceId, $icon, $expectedVersion): array {
             $space = $this->lockedSpace($spaceId);
+            $this->refuseTrashed($space, WikiSpaceLifecycleAction::Icon);
             if ($space->getPurgeStartedAt() instanceof DateTimeImmutable) {
                 throw new WikiSpaceStateException(WikiSpaceStateException::PURGING);
             }
@@ -398,7 +448,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
      * @throws WikiSpaceOwnerMismatchException when the space has another owner (nothing written)
      * @throws WikiSpaceNotFoundException when the space does not exist (an already finished purge included)
      */
-    private function purge(string $spaceId, ?WikiUserRef $actor, bool $force, ?int $maxBatches, ?WikiSpaceOwnerScope $ownerType, ?string $ownerId): WikiSpacePurgeResult
+    private function purge(string $spaceId, ?WikiUserRef $actor, bool $force, ?int $maxBatches, ?WikiSpaceOwnerScope $ownerType, ?string $ownerId, ?string $trashBatchId = null): WikiSpacePurgeResult
     {
         // Audit XO-1: inside a transaction each batch would be a savepoint, yet its files go and its events fire at once.
         if ($this->runner->manager()->getConnection()->isTransactionActive()) {
@@ -407,13 +457,19 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         $this->authorize($spaceId, $actor, WikiSpaceLifecycleAction::Purge);
 
         // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
-        [$space, $started] = $this->runner->run(function () use ($spaceId, $force, $ownerType, $ownerId): array {
+        [$space, $started] = $this->runner->run(function () use ($spaceId, $force, $ownerType, $ownerId, $trashBatchId): array {
             $space = $this->lockedSpace($spaceId);
             if ($ownerType instanceof WikiSpaceOwnerScope && ($space->getOwnerScopeType() !== $ownerType || $space->getOwnerScopeId() !== $ownerId)) {
                 throw new WikiSpaceOwnerMismatchException();
             }
             if ($space->getPurgeStartedAt() instanceof DateTimeImmutable) {
                 return [WikiSnapshots::space($space), false];
+            }
+            // 2.4 (audit ZHB-H-1): a purge from the trash goes on only while the space is still in the trash under the
+            // batch the caller saw, decided under the lock: a restore (or a restore and a new trash) that won the race
+            // keeps the space.
+            if ($trashBatchId !== null && (!$space->isTrashed() || $space->getTrashBatchId() !== $trashBatchId)) {
+                return [null, false];
             }
             if (!$space->isArchived() && !$force) {
                 throw new WikiSpaceStateException(WikiSpaceStateException::NOT_ARCHIVED);
@@ -423,6 +479,9 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
 
             return [WikiSnapshots::space($space), true];
         });
+        if (!$space instanceof WikiSpaceSnapshot) {
+            return new WikiSpacePurgeResult($spaceId, false, 0, 0, found: false);
+        }
         if ($started) {
             $this->logger->info('Wiki space purge started.', ['bundle' => 'nowo_wiki', 'action' => 'space_purge', 'space_id' => $spaceId]);
         }
@@ -472,10 +531,9 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
             if (!$archived && $space->getPurgeStartedAt() instanceof DateTimeImmutable) {
                 throw new WikiSpaceStateException(WikiSpaceStateException::PURGING);
             }
-            if (!$archived && $space->isTrashed()) {
-                // 2.4: a trashed space comes back through restoreSpace() only (its trash state would stay behind).
-                throw new WikiSpaceStateException(WikiSpaceStateException::TRASHED);
-            }
+            // 2.4: a trashed space comes back through restoreSpace() only (its trash state would stay behind); audit
+            // ZHB-I-2: nothing but a restore or a purge while it is in the trash.
+            $this->refuseTrashed($space, $archived ? WikiSpaceLifecycleAction::Archive : WikiSpaceLifecycleAction::Unarchive);
             $before = WikiSnapshots::space($space);
             if ($space->isArchived() === $archived) {
                 return [$before, null]; // already so: a repeated call (a retry after a lost answer) writes nothing
@@ -529,8 +587,14 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
      */
     private function granted(UserInterface $user, WikiAction $action, WikiSpace $space, bool $stateFree): bool
     {
-        return $stateFree && $this->checker instanceof WikiArchivedSpaceAccessChecker
-            ? $this->checker->isGrantedWhateverTheState($user, $action, $space)
+        // Audit ZHB-I-1: the archived rule wired by the container (it may sit inside other decorators of the application's
+        // checker), else the checker when it is that rule; another checker is asked as it is. A decorator of the
+        // application around the rule is then not asked for the trash rights: narrow them with a
+        // `nowo_wiki.space.access_check` listener instead.
+        $rule = $this->archivedRule ?? ($this->checker instanceof WikiArchivedSpaceAccessChecker ? $this->checker : null);
+
+        return $stateFree && $rule instanceof WikiArchivedSpaceAccessChecker
+            ? $rule->isGrantedWhateverTheState($user, $action, $space)
             : $this->checker->isGranted($user, $action, $space);
     }
 

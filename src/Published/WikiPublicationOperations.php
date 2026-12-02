@@ -87,6 +87,10 @@ final readonly class WikiPublicationOperations implements WikiPublicationOperati
             if (!$this->runner->lockEntity($space)) {
                 throw new WikiSpaceNotFoundException();
             }
+            // 2.4 (audit ZHB-I-2): nothing but a restore or a purge while the space is in the trash.
+            if ($space->isTrashed()) {
+                throw new WikiSpaceStateException(WikiSpaceStateException::TRASHED, $action);
+            }
             if ($published && $space->getPurgeStartedAt() instanceof DateTimeImmutable) {
                 throw new WikiSpaceStateException(WikiSpaceStateException::PURGING, $action);
             }
@@ -126,6 +130,9 @@ final readonly class WikiPublicationOperations implements WikiPublicationOperati
             $space = $page->getSpace();
             if (!$this->runner->lockEntity($space) || !$this->runner->lockEntity($page)) {
                 throw new WikiPageNotFoundException('Page not found.');
+            }
+            if ($space->isTrashed()) {
+                throw new WikiSpaceStateException(WikiSpaceStateException::TRASHED, $action);
             }
             if ($published && ($space->isArchived() || $space->getPurgeStartedAt() instanceof DateTimeImmutable)) {
                 throw new WikiSpaceStateException($space->isArchived() ? WikiSpaceStateException::ARCHIVED : WikiSpaceStateException::PURGING, $action);

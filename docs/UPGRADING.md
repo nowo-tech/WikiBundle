@@ -223,6 +223,15 @@ No space is in the trash after the migration; page batches deleted before 2.4 ha
 - REST API (with `api.enabled` and `trash.enabled`): three new routes (`POST …/pages/{page}/trash`, `GET …/trash`,
   `POST …/trash/{batch}/restore`) and `WikiAction::Delete` is now allowed at the Edit (own pages) and Full levels —
   your checker is asked `Delete` for them, as the web UI asks it. `Purge` stays refused at every level.
+- **A deleted wiki's slug stays taken until it is purged**: while a space is in the trash no other space of the owner
+  can use its slug (create or rename answer "slug taken"); purge it (or wait for the retention) to free it.
+- Snapshots carry the trash state: `WikiSpaceSnapshot::isTrashed()` (`trashedAt`); `findSpace()` still answers a
+  trashed space, so check it where you list or link spaces from your own data.
+- With `trash.enabled`, an unarchive of a page in the trash (web, API, `WikiPageOperationsInterface::unarchivePage()`)
+  is refused (`WikiPageInTrashException`, API 404), and the REST API answers 404 for trashed pages outside the trash
+  endpoints (audit ZHB, see CHANGELOG).
+- While a space is in the trash only a restore or a purge go on; rename, icon, archive, unarchive and publication
+  changes answer `WikiSpaceStateException::TRASHED`.
 - The trash page shows when each deletion is purged ("Deleted for good on …", key `wiki.trash.purge_on`; the
   retention of the space).
 

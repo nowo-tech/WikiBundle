@@ -79,7 +79,12 @@ final readonly class WikiApiPageReadOperations
         $rows      = $this->metadata->pageMetadata($space, new WikiPageMetadataQuery($archived === true, $parentId, $parent === 'root', $updatedSince));
         $decisions = [];
         $visible   = [];
+        // 2.4 (audit ZHB-L-1): trashed pages only through the trash endpoints.
+        $trashed = $this->guard->trashedPageIds(array_values(array_map(static fn (WikiPageMetadata $row): string => $row->page->getId(), array_filter($rows, static fn (WikiPageMetadata $row): bool => $row->page->isArchived()))));
         foreach ($rows as $row) {
+            if (isset($trashed[$row->page->getId()])) {
+                continue;
+            }
             if (WikiPageVisibility::isReadable($this->checker, WikiUserRefs::securityUser($principal->userRef()), $space, $row->page, $decisions)
                 && (!$row->page->isArchived() || $this->guard->maySeeArchived($principal, $space, $row->page))) {
                 $visible[] = $row;

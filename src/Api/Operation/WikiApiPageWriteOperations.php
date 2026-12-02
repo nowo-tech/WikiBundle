@@ -47,6 +47,7 @@ use Nowo\WikiBundle\Service\WikiRevisionConflictException;
 use Nowo\WikiBundle\Service\WikiRevisionMismatchException;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureSubscriber;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashBatch;
 use Nowo\WikiBundle\Trash\WikiTrashKind;
 use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
@@ -56,6 +57,9 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
+use function array_filter;
+use function array_push;
+use function array_shift;
 use function count;
 use function preg_match;
 use function trim;
@@ -78,6 +82,9 @@ final readonly class WikiApiPageWriteOperations
 {
     /** 1.35: largest `position` of a create (past the last child is the last place anyway). */
     public const MAX_POSITION = 100000;
+
+    /** 2.4: pages read at most for the sub-tree check of a trash at Edit (the space's pages, archived included). */
+    private const MAX_SUBTREE_PAGES = 100000;
 
     public function __construct(
         private WikiApiGuard $guard,
@@ -299,7 +306,12 @@ final readonly class WikiApiPageWriteOperations
         if (!$archive) {
             $this->audit->requireQuota(WikiQuotaCheckEvent::PAGE_UNARCHIVE, WikiUserRefs::securityUser($principal->userRef()), $page->getSpace(), $page);
         }
-        $this->deferral->run(fn () => $archive ? $this->service->archive($page, WikiUserRefs::securityUser($principal->userRef())) : $this->service->unarchive($page, WikiUserRefs::securityUser($principal->userRef())));
+        try {
+            $this->deferral->run(fn () => $archive ? $this->service->archive($page, WikiUserRefs::securityUser($principal->userRef())) : $this->service->unarchive($page, WikiUserRefs::securityUser($principal->userRef())));
+        } catch (WikiPageInTrashException) {
+            // 2.4 (audit ZHB-M-1): another request put it in the trash meanwhile; it comes back through the trash only.
+            throw WikiApiRefusal::notFound();
+        }
         $this->audit->written($principal, $archive ? 'page.archive' : 'page.unarchive', $wiki->slug, $page->getSpace()->getId(), $page->getId(), [], ['archived']);
 
         return [$this->reads->body($principal, $wiki, $page), $wiki, $page];
@@ -317,6 +329,9 @@ final readonly class WikiApiPageWriteOperations
         $trash         = $this->requireTrash();
         [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Delete);
         $this->guard->requireOwnPage($principal, $page);
+        if (!WikiApiCapability::actsOnAnyone($principal->level)) {
+            $this->requireOwnSubTree($principal, $trash, $page);
+        }
         $this->audit->requireAudit();
         $space = $page->getSpace();
         try {
@@ -402,6 +417,39 @@ final readonly class WikiApiPageWriteOperations
         }
 
         return [$wiki, $entries];
+    }
+
+    /**
+     * Audit ZHB-L-2: at Edit, a deletion takes only what the token's user may act on — every page of the sub-tree that
+     * goes with it (archived ones included, pages already in the trash left out) must be theirs and readable to them,
+     * else 403 `TOKEN_001` and nothing is written. Full acts on anyone's, within the checker.
+     *
+     * @throws WikiApiRefusal
+     */
+    private function requireOwnSubTree(WikiApiPrincipal $principal, WikiTrashService $trash, WikiPage $root): void
+    {
+        $space    = $root->getSpace();
+        $trashed  = $trash->trashedIds($space);
+        $children = [];
+        foreach ([...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_SUBTREE_PAGES)] as $candidate) {
+            if (($parentId = $candidate->getParent()?->getId()) !== null && !isset($trashed[$candidate->getId()])) {
+                $children[$parentId][] = $candidate;
+            }
+        }
+        $user      = WikiUserRefs::securityUser($principal->userRef());
+        $decisions = [];
+        $queue     = $children[$root->getId()] ?? [];
+        $seen      = [$root->getId() => true];
+        while ($queue !== []) {
+            $page                 = array_shift($queue);
+            $seen[$page->getId()] = true;
+            if (!WikiPageVisibility::isReadable($this->checker, $user, $space, $page, $decisions)) {
+                throw WikiApiRefusal::levelRefused();
+            }
+            $this->guard->requireOwnPage($principal, $page);
+            // Never a page twice (the tree has no cycles; guarded anyway).
+            array_push($queue, ...array_filter($children[$page->getId()] ?? [], static fn (WikiPage $child): bool => !isset($seen[$child->getId()])));
+        }
     }
 
     /** @throws WikiApiRefusal without `trash.enabled` (404) */

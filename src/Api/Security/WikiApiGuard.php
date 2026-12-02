@@ -21,6 +21,7 @@ use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
 use Nowo\WikiBundle\Routing\WikiTenantPaths;
 use Nowo\WikiBundle\Security\WikiPageVisibility;
@@ -57,6 +58,7 @@ final readonly class WikiApiGuard
         private WikiPageRevisionRepositoryInterface $revisions,
         private ?WikiTenantPaths $tenantPaths = null,
         private ?WikiUserClassPolicy $classes = null,
+        private ?WikiTrashBatchReaderInterface $trash = null,
     ) {
     }
 
@@ -123,11 +125,24 @@ final readonly class WikiApiGuard
         $page  = $space instanceof WikiSpace && preg_match('/^' . self::UUID . '$/D', $pageId) === 1 ? $this->pages->findById($pageId) : null;
         if (!$page instanceof WikiPage || $page->getSpace()->getId() !== $space?->getId()
             || !WikiPageVisibility::isReadable($this->checker, WikiUserRefs::securityUser($principal->userRef()), $space, $page)
-            || ($page->isArchived() && (!$archived || !$this->maySeeArchived($principal, $space, $page)))) {
+            || ($page->isArchived() && (!$archived || !$this->maySeeArchived($principal, $space, $page) || $this->trashedPageIds([$page->getId()]) !== []))) {
             throw WikiApiRefusal::notFound();
         }
 
         return $page;
+    }
+
+    /**
+     * 2.4 (audit ZHB-L-1, `trash.enabled`): the pages among the ids that are in the trash (or whose space is). The API
+     * reaches them through the trash endpoints only: every other read answers 404.
+     *
+     * @param list<string> $pageIds
+     *
+     * @return array<string, true>
+     */
+    public function trashedPageIds(array $pageIds): array
+    {
+        return $this->trash instanceof WikiTrashBatchReaderInterface && $pageIds !== [] ? $this->trash->trashedAmong($pageIds) : [];
     }
 
     /**

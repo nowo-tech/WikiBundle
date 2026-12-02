@@ -29,7 +29,8 @@ final class WikiTrashRestoreCheckEvent
      * @param WikiSpaceSnapshot $space the space of the batch (the trashed space itself for a space batch)
      * @param string $batchId the batch
      * @param string $title the root page's title, or the space's name
-     * @param int $pageCount pages that come back
+     * @param int $pageCount pages that come back (a space: its pages, those already in the page trash with their own
+     *                       batch left out — they stay in the trash; audit ZHB-L-3)
      * @param object|null $actor the person restoring (null: a trusted call)
      */
     public function __construct(
