@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Api\Operation;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Nowo\TransactionContract\TransientStorageFailure;
@@ -52,14 +53,12 @@ use Nowo\WikiBundle\Trash\WikiTrashBatch;
 use Nowo\WikiBundle\Trash\WikiTrashKind;
 use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Trash\WikiTrashSubTreeRefusedException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
-use function array_filter;
-use function array_push;
-use function array_shift;
 use function count;
 use function preg_match;
 use function trim;
@@ -82,9 +81,6 @@ final readonly class WikiApiPageWriteOperations
 {
     /** 1.35: largest `position` of a create (past the last child is the last place anyway). */
     public const MAX_POSITION = 100000;
-
-    /** 2.4: pages read at most for the sub-tree check of a trash at Edit (the space's pages, archived included). */
-    private const MAX_SUBTREE_PAGES = 100000;
 
     public function __construct(
         private WikiApiGuard $guard,
@@ -329,16 +325,18 @@ final readonly class WikiApiPageWriteOperations
         $trash         = $this->requireTrash();
         [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Delete);
         $this->guard->requireOwnPage($principal, $page);
-        if (!WikiApiCapability::actsOnAnyone($principal->level)) {
-            $this->requireOwnSubTree($principal, $trash, $page);
-        }
         $this->audit->requireAudit();
         $space = $page->getSpace();
+        // Audit ZHB-L-2 / ZHC-L-2: at Edit every page of the deletion must be the token user's own and readable to them,
+        // checked by the trash service under the space lock on the very pages it moves. Full acts on anyone's.
+        $mayTake = WikiApiCapability::actsOnAnyone($principal->level) ? null : $this->ownReadablePage($principal, $space);
         try {
-            $batchId = $this->deferral->run(static fn (): string => $trash->delete($page, WikiUserRefs::securityUser($principal->userRef())));
+            $batchId = $this->deferral->run(static fn (): string => $trash->delete($page, WikiUserRefs::securityUser($principal->userRef()), $mayTake));
         } catch (WikiPageArchivedException) {
             // Another request put it in the trash between the read and the space lock.
             throw WikiApiRefusal::notFound();
+        } catch (WikiTrashSubTreeRefusedException) {
+            throw WikiApiRefusal::levelRefused();
         }
         $this->audit->written($principal, 'page.trash', $wiki->slug, $space->getId(), $page->getId(), ['batch' => $batchId], ['trashed']);
 
@@ -420,36 +418,27 @@ final readonly class WikiApiPageWriteOperations
     }
 
     /**
-     * Audit ZHB-L-2: at Edit, a deletion takes only what the token's user may act on — every page of the sub-tree that
-     * goes with it (archived ones included, pages already in the trash left out) must be theirs and readable to them,
-     * else 403 `TOKEN_001` and nothing is written. Full acts on anyone's, within the checker.
+     * The Edit-level rule of a deletion (audit ZHB-L-2): a page the token user created and may read with every ancestor.
      *
-     * @throws WikiApiRefusal
+     * @return Closure(WikiPage): bool
      */
-    private function requireOwnSubTree(WikiApiPrincipal $principal, WikiTrashService $trash, WikiPage $root): void
+    private function ownReadablePage(WikiApiPrincipal $principal, WikiSpace $space): Closure
     {
-        $space    = $root->getSpace();
-        $trashed  = $trash->trashedIds($space);
-        $children = [];
-        foreach ([...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_SUBTREE_PAGES)] as $candidate) {
-            if (($parentId = $candidate->getParent()?->getId()) !== null && !isset($trashed[$candidate->getId()])) {
-                $children[$parentId][] = $candidate;
-            }
-        }
         $user      = WikiUserRefs::securityUser($principal->userRef());
         $decisions = [];
-        $queue     = $children[$root->getId()] ?? [];
-        $seen      = [$root->getId() => true];
-        while ($queue !== []) {
-            $page                 = array_shift($queue);
-            $seen[$page->getId()] = true;
+
+        return function (WikiPage $page) use ($principal, $space, $user, &$decisions): bool {
             if (!WikiPageVisibility::isReadable($this->checker, $user, $space, $page, $decisions)) {
-                throw WikiApiRefusal::levelRefused();
+                return false;
             }
-            $this->guard->requireOwnPage($principal, $page);
-            // Never a page twice (the tree has no cycles; guarded anyway).
-            array_push($queue, ...array_filter($children[$page->getId()] ?? [], static fn (WikiPage $child): bool => !isset($seen[$child->getId()])));
-        }
+            try {
+                $this->guard->requireOwnPage($principal, $page);
+            } catch (WikiApiRefusal) {
+                return false;
+            }
+
+            return true;
+        };
     }
 
     /** @throws WikiApiRefusal without `trash.enabled` (404) */

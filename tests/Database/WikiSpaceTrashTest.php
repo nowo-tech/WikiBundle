@@ -50,12 +50,15 @@ use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\QuickAccess\WikiViewerScope;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiCommentRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
+use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRevisionRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiSpaceRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiPageAccess;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
+use Nowo\WikiBundle\Service\WikiPageOperations;
+use Nowo\WikiBundle\Service\WikiPageService;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
@@ -71,6 +74,7 @@ use Nowo\WikiBundle\Tests\Support\LoadReadinessFactory;
 use Nowo\WikiBundle\Tests\Support\WikiTestDatabase;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\Trash\WikiConfiguredTrashRetention;
+use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashBatch;
 use Nowo\WikiBundle\Trash\WikiTrashErasureListener;
 use Nowo\WikiBundle\Trash\WikiTrashKind;
@@ -81,15 +85,21 @@ use Nowo\WikiBundle\Util\WikiSlugger;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Stringable;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\UserInterface;
 
+use function array_filter;
+use function array_key_first;
 use function array_keys;
 use function array_map;
 use function count;
 use function in_array;
+use function is_string;
+use function str_contains;
 
 /**
  * 2.4 (Beacon spec 274 block B, WK-TRASH): the space trash on SQLite and — through WIKI_TEST_DATABASE_URL — MySQL,
@@ -405,7 +415,6 @@ final class WikiSpaceTrashTest extends TestCase
         $stuck     = $this->fresh($this->eng); // what the purging request read
         $lifecycle->restoreSpace($stale->batchId);
         $current = $lifecycle->trashSpace($this->eng->getId());
-        $this->em->getConnection()->executeStatement('UPDATE wiki_spaces SET trash_batch_id = ? WHERE id = ?', [$current->batchId, $this->eng->getId()]);
 
         $result = $lifecycle->purgeTrashed($this->eng->getId(), $stale->batchId);
         self::assertFalse($result->found);
@@ -426,6 +435,53 @@ final class WikiSpaceTrashTest extends TestCase
         self::assertFalse($lifecycle->purgeTrashed($this->eng->getId(), $current->batchId)->found);
         $this->expectException(WikiSpaceNotFoundException::class);
         $lifecycle->purgeTrashed($this->eng->getId(), $current->batchId, $this->ana);
+    }
+
+    public function testAnUnarchiveLocksTheSpaceFirstAndRefusesAPageOfATrashedSpace(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $sql = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                if (is_string($context['sql'] ?? null)) {
+                    $this->sql[] = $context['sql'];
+                }
+            }
+        };
+        $em     = WikiTestDatabase::create($logger);
+        $runner = new WikiTransactionRunner($em, backoffBaseMilliseconds: 0);
+        $space  = new WikiSpace('ops', 'Operations', WikiSpaceOwnerScope::Team, 'team-1');
+        $page   = new WikiPage($space, 'old', 'Old');
+        $page->archive();
+        $em->persist($space);
+        $em->persist($page);
+        $em->flush();
+        $pages   = new DoctrineOrmWikiPageRepository($em);
+        $service = new WikiPageService($pages, new DoctrineOrmWikiPageRevisionRepository($em), new WikiSlugger(), new WikiHtmlSanitizer(), new EventDispatcher(), runner: $runner, trash: new DoctrineOrmWikiTrashRepository($em));
+
+        // Audit ZHC-L-1: the space row first, then the page row (the order of the trash's delete).
+        $logger->sql = [];
+        $service->unarchive($page);
+        self::assertFalse($page->isArchived());
+        $spaceLock = array_key_first(array_filter($logger->sql, static fn (string $sql): bool => str_contains($sql, 'FROM wiki_spaces')));
+        $pageLock  = array_key_first(array_filter($logger->sql, static fn (string $sql): bool => str_contains($sql, 'FROM wiki_pages')));
+        self::assertNotNull($spaceLock);
+        self::assertNotNull($pageLock);
+        self::assertLessThan($pageLock, $spaceLock);
+
+        // ZHB-M-1 through the host port: a page of a trashed space comes back with the space only.
+        $service->archive($page);
+        $this->lifecycle(runner: $runner)->trashSpace($space->getId());
+        $operations = new WikiPageOperations($service, $pages, new DoctrineOrmWikiSpaceRepository($em), new DoctrineOrmWikiPageRevisionRepository($em));
+        try {
+            $operations->unarchivePage($page->getId());
+            self::fail('Expected the trash refusal.');
+        } catch (WikiPageInTrashException) {
+        }
+        $em->refresh($page);
+        self::assertTrue($page->isArchived());
     }
 
     public function testATrashedSpaceIsOnlyRestoredOrPurged(): void

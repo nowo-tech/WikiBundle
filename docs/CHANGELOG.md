@@ -378,8 +378,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
-- **A page in the trash could be unarchived or read through the REST API (since 1.24; audit ZHB-M-1 / ZHB-L-1, no GHSA
-  pending the owner's decision).** `POST …/pages/{page}/unarchive` and `WikiPageOperationsInterface::unarchivePage()`
+- **A page in the trash could be unarchived or read through the REST API (since 1.24; audit ZHB-M-1 / ZHB-L-1; no GHSA,
+  owner decision 2026-12-02).** `POST …/pages/{page}/unarchive` and `WikiPageOperationsInterface::unarchivePage()`
   brought a trashed page back alone (out of its batch, the trash entry left behind), and `GET …/pages/{page}` (with its
   revisions, threads, files) and `GET …/pages?archived=true` showed it to tokens that may see archived pages. With
   `trash.enabled`, `WikiPageService::unarchive()` now refuses a page in the trash (or in a trashed space) under the page
@@ -392,8 +392,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under the space lock that the space is still in the trash under the batch it read
   (`WikiSpaceLifecycle::purgeTrashed()`, internal); a restore that won the race keeps the space (0 pages, no event).
   With a person the purge needs `Purge`.
-- ZHB-L-2: an Edit-level API trash refuses (403 `TOKEN_001`) a sub-tree with a page that is not the token user's own or
-  that they cannot read; Full is unchanged.
+- ZHB-L-2 / ZHC-L-2: an Edit-level API trash refuses (403 `TOKEN_001`) a sub-tree with a page that is not the token
+  user's own or that they cannot read, checked by `WikiTrashService::delete()` (new optional `$mayTake` rule) under the
+  space lock on the pages it moves, before anything is written; a space too large to read whole is refused. Full is
+  unchanged.
+- ZHC-L-1: an unarchive with the trash on locks the space row before the page row (the order of the trash's delete).
+- ZHC-I-3: the web unarchive (page action, tree menu) answers 404 when the page went to the trash meanwhile.
 - ZHB-L-3: the page lists of a space's trash / restore events and the restore check's `pageCount` leave out pages
   already in the page trash with their own batch.
 - ZHB-I-1: the space trash asks the bundle's archived rule wired by the container, even when the application decorates

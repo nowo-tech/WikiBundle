@@ -457,8 +457,12 @@ final readonly class WikiPageService implements WikiPageServiceInterface
             return $apply();
         }
         $runner = $this->runner;
+        // 2.4 (audit ZHC-L-1): an unarchive with the trash on takes the space row lock first, then the page lock — the
+        // order of the trash's delete — so a deletion and an unarchive of one page never interleave (a live page with a
+        // trash entry).
+        $spaceFirst = !$archived && $this->trash instanceof WikiTrashBatchReaderInterface;
 
-        return $runner->run(static fn (): bool => $runner->lockEntity($page) && $apply());
+        return $runner->run(static fn (): bool => (!$spaceFirst || $runner->lockRow(WikiSpace::class, $page->getSpace()->getId())) && $runner->lockEntity($page) && $apply());
     }
 
     /**

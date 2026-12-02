@@ -29,6 +29,7 @@ use Nowo\WikiBundle\Repository\DoctrineOrmWikiCommentRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRevisionRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository;
+use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
@@ -38,6 +39,7 @@ use Nowo\WikiBundle\Tests\Support\SqliteWikiEntityManager;
 use Nowo\WikiBundle\Trash\WikiTrashKind;
 use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Trash\WikiTrashSubTreeRefusedException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -46,6 +48,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use Throwable;
 
 use function array_column;
+use function array_fill;
 use function array_map;
 use function sort;
 
@@ -414,6 +417,45 @@ final class WikiTrashServiceTest extends TestCase
         self::assertSame(['batches' => 1, 'pages' => 1], $service->purgeExpired(new DateTimeImmutable()));
         self::assertSame([], $service->entriesOf([$this->space->getId()]));
         self::assertSame(7, $service->retentionDaysOf($this->space));
+    }
+
+    /** 2.4 (audit ZHC-L-2): the caller's rule is asked for every page of the deletion before anything is written. */
+    public function testACallersRuleRefusesTheWholeDeletion(): void
+    {
+        $ops     = $this->page('ops');
+        $run     = $this->page('run', $ops);
+        $leaf    = $this->page('leaf', $run);
+        $service = $this->service();
+        $asked   = [];
+
+        try {
+            $service->delete($ops, $this->user, static function (WikiPage $page) use (&$asked, $leaf): bool {
+                $asked[] = $page->getSlug();
+
+                return $page !== $leaf;
+            });
+            self::fail('Expected the refusal.');
+        } catch (WikiTrashSubTreeRefusedException) {
+        }
+        self::assertSame(['ops', 'run', 'leaf'], $asked);
+        self::assertFalse($ops->isArchived());
+        self::assertFalse($run->isArchived());
+        self::assertSame([], $service->trashedIds($this->space));
+        self::assertNotSame('', $service->delete($ops, $this->user, static fn (WikiPage $page): bool => true));
+        self::assertTrue($leaf->isArchived());
+    }
+
+    /** Audit ZHC-L-2: a space too large to read whole is refused when a rule is given (no page escapes the check). */
+    public function testARuleOnASpaceTooLargeToCheckIsRefused(): void
+    {
+        $page  = $this->page('ops');
+        $pages = $this->createStub(WikiPageRepositoryInterface::class);
+        $pages->method('findActiveBySpace')->willReturn([$page]);
+        $pages->method('findArchivedBySpace')->willReturn(array_fill(0, 100000, $page));
+        $service = new WikiTrashService($pages, new DoctrineOrmWikiTrashRepository($this->em), new DoctrineOrmWikiPageRepository($this->em), new EventDispatcher());
+
+        $this->expectException(WikiTrashSubTreeRefusedException::class);
+        $service->delete($page, null, static fn (): bool => true);
     }
 
     /** 2.4: a restore-check listener may refuse a page restore (plan limits); nothing is written. */

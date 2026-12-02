@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Trash;
 
+use Closure;
 use DateTimeImmutable;
 use LogicException;
 use Nowo\WikiBundle\Attachment\WikiAttachmentStorageInterface;
@@ -26,8 +27,10 @@ use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
+use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
+use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\Uuid;
@@ -147,47 +150,68 @@ final readonly class WikiTrashService
     /**
      * Moves the page and its sub-pages to the trash.
      *
+     * 2.4 (audit ZHC-L-2): `$mayTake`, when given, is asked for every page of the deletion (the page and its sub-tree,
+     * archived ones included, pages already in the trash left out) under the space lock, before anything is written:
+     * one refusal refuses the whole deletion ({@see WikiTrashSubTreeRefusedException}, nothing written), and so does a
+     * space too large to read whole ({@see self::MAX_PAGES} archived pages), so no page escapes the check. The REST API
+     * passes its Edit-level rule (one's own pages, readable).
+     *
+     * @param (Closure(WikiPage): bool)|null $mayTake whether the caller may move this page to the trash
+     *
      * @throws WikiPageArchivedException when the page is already in the trash (1.41: another request deleted it between
      *                                   the caller's read and the space lock; up to 1.40 a second deletion was recorded)
+     * @throws WikiTrashSubTreeRefusedException when `$mayTake` refused a page of the deletion (nothing written)
      *
      * @return string the batch id
      */
-    public function delete(WikiPage $page, ?object $actor = null): string
+    public function delete(WikiPage $page, ?object $actor = null, ?Closure $mayTake = null): string
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
         $page      = $this->runner?->attach($page) ?? $page;
         $space     = $page->getSpace();
         $batch     = Uuid::generate()->toString();
         $deletedBy = WikiUserId::of($actor);
-        $entries   = $this->unit(function () use ($space, $page, $batch, $deletedBy): array {
+        $entries   = $this->unit(function () use ($space, $page, $batch, $deletedBy, $mayTake): array {
             $this->writer->beginSpaceTransaction($space);
             try {
                 $trashed = $this->trash->trashedPageIds($space);
                 if (isset($trashed[$page->getId()])) {
                     throw new WikiPageArchivedException('The page is already in the trash.');
                 }
+                $archived = $this->pages->findArchivedBySpace($space, self::MAX_PAGES);
+                if ($mayTake instanceof Closure && count($archived) >= self::MAX_PAGES) {
+                    throw new WikiTrashSubTreeRefusedException('The space is too large to check every page of the deletion.');
+                }
                 $children = [];
-                foreach ([...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_PAGES)] as $candidate) {
+                foreach ([...$this->pages->findActiveBySpace($space), ...$archived] as $candidate) {
                     if (($parentId = $candidate->getParent()?->getId()) !== null && !isset($trashed[$candidate->getId()])) {
                         $children[$parentId][] = $candidate;
                     }
                 }
-                $now     = new DateTimeImmutable();
-                $entries = [];
-                $queue   = [$page];
-                $seen    = [];
+                // The pages of the deletion first (nothing changed yet), then the check, then the writes.
+                $nodes = [];
+                $queue = [$page];
                 while ($queue !== []) {
                     $node = array_shift($queue);
-                    if (isset($seen[$node->getId()])) {
+                    if (isset($nodes[$node->getId()])) {
                         continue;
                     }
-                    $seen[$node->getId()] = true;
-                    $entries[]            = new WikiTrashEntry($node, $batch, $node === $page, $node->isArchived(), $now, $deletedBy);
-                    if (!$node->isArchived()) {
-                        $node->archive();
-                    }
+                    $nodes[$node->getId()] = $node;
                     foreach ($children[$node->getId()] ?? [] as $child) {
                         $queue[] = $child;
+                    }
+                }
+                foreach ($nodes as $node) {
+                    if ($mayTake instanceof Closure && !$mayTake($node)) {
+                        throw new WikiTrashSubTreeRefusedException('A page of the deletion may not be moved to the trash by this caller.');
+                    }
+                }
+                $now     = new DateTimeImmutable();
+                $entries = [];
+                foreach ($nodes as $node) {
+                    $entries[] = new WikiTrashEntry($node, $batch, $node === $page, $node->isArchived(), $now, $deletedBy);
+                    if (!$node->isArchived()) {
+                        $node->archive();
                     }
                 }
                 $this->trash->saveBatch($entries);
@@ -285,7 +309,12 @@ final readonly class WikiTrashService
      *
      * 2.4: with the batch id of the space itself (the space is in the trash), the whole space goes through the space
      * purger, batch by batch (call it outside any transaction), and {@see WikiEvents::TRASH_PURGED} says `space`. The
-     * caller checks the person's right to purge (`Purge`), as for a page batch; never offered through the API.
+     * caller checks the person's right to purge (`Purge`) for a page batch; for a space batch the lifecycle checks it as
+     * well (audit ZHC-I-2: `View`, `Manage` and `Purge` with an actor, through {@see WikiSpaceLifecycle::purgeTrashed()},
+     * never a host decorator of {@see WikiSpaceLifecycleInterface}). Never offered through the API.
+     *
+     * @throws WikiSpaceAccessDeniedException for a space batch, when the actor may not purge it
+     * @throws WikiSpaceNotFoundException for a space batch, when the actor may not see the space or it is gone
      *
      * @return int number of pages deleted (0: the batch is not, or no longer, in the space's trash)
      */

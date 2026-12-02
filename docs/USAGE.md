@@ -615,7 +615,8 @@ $rows  = $trash->entriesOf($spaceIdsTheViewerManages, 0, 50);         // list<Wi
   `purgeExpired()`) delete a trashed space through the space purger, batch by batch, each committed on its own: call
   them outside any transaction. Under the space lock the purge goes on only while the space is still in the trash
   under the batch id you passed: a restore that won the race keeps the space (0 pages, no event). With a person,
-  `purge()` needs `Purge`. Never offered through the REST API or MCP.
+  `purge()` needs `Purge`. Never offered through the REST API or MCP. The trash purge calls the bundle's own
+  `WikiSpaceLifecycle`: a host decorator of `WikiSpaceLifecycleInterface` is not consulted for trash purges.
 - **A trashed page** comes back with its batch only: an unarchive of it (web, API, host port) is refused
   (`WikiPageInTrashException`).
 - **Events.** The page trash's names, with `WikiTrashEvent::$kind` (`WikiTrashKind::Page` | `Space`):
