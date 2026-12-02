@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Api\Operation;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\WikiBundle\Api\Security\WikiApiGuard;
 use Nowo\WikiBundle\Api\Serializer\WikiApiPeople;
 use Nowo\WikiBundle\Api\Serializer\WikiApiSerializer;
+use Nowo\WikiBundle\Api\Value\WikiApiTrashEntry;
 use Nowo\WikiBundle\Api\Value\WikiApiWiki;
 use Nowo\WikiBundle\Api\WikiApiCapability;
 use Nowo\WikiBundle\Api\WikiApiInput;
@@ -45,11 +47,17 @@ use Nowo\WikiBundle\Service\WikiRevisionConflictException;
 use Nowo\WikiBundle\Service\WikiRevisionMismatchException;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureSubscriber;
+use Nowo\WikiBundle\Trash\WikiTrashBatch;
+use Nowo\WikiBundle\Trash\WikiTrashKind;
+use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
+use Nowo\WikiBundle\Trash\WikiTrashService;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
+use function count;
+use function preg_match;
 use function trim;
 
 use const PHP_INT_MAX;
@@ -87,6 +95,7 @@ final readonly class WikiApiPageWriteOperations
         private ?RequestStack $requestStack = null,
         private ?WikiPageIconService $icons = null,
         private ?LoggerInterface $logger = null,
+        private ?WikiTrashService $trash = null,
     ) {
     }
 
@@ -294,6 +303,124 @@ final readonly class WikiApiPageWriteOperations
         $this->audit->written($principal, $archive ? 'page.archive' : 'page.unarchive', $wiki->slug, $page->getSpace()->getId(), $page->getId(), [], ['archived']);
 
         return [$this->reads->body($principal, $wiki, $page), $wiki, $page];
+    }
+
+    /**
+     * 2.4 (Beacon spec 274 block C): `POST …/pages/{page}/trash` moves a live page and its sub-pages to the trash, as the
+     * UI's Delete (`trash.enabled`; else 404): `Delete` on the page (role gate `canArchive()`), one's own pages at Edit,
+     * anyone's at Full (contract F7); an archived wiki is refused. Audited as `page.trash`. Answers the batch.
+     *
+     * @throws WikiApiRefusal
+     */
+    public function trash(WikiApiPrincipal $principal, string $slug, string $pageId): WikiApiTrashEntry
+    {
+        $trash         = $this->requireTrash();
+        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Delete);
+        $this->guard->requireOwnPage($principal, $page);
+        $this->audit->requireAudit();
+        $space = $page->getSpace();
+        try {
+            $batchId = $this->deferral->run(static fn (): string => $trash->delete($page, WikiUserRefs::securityUser($principal->userRef())));
+        } catch (WikiPageArchivedException) {
+            // Another request put it in the trash between the read and the space lock.
+            throw WikiApiRefusal::notFound();
+        }
+        $this->audit->written($principal, 'page.trash', $wiki->slug, $space->getId(), $page->getId(), ['batch' => $batchId], ['trashed']);
+
+        return new WikiApiTrashEntry($wiki->slug, $this->pageBatch($trash, $space, $batchId, $page));
+    }
+
+    /**
+     * 2.4: `POST …/trash/{batchId}/restore` brings a page batch of the wiki back: the same right as the trash (`Delete`,
+     * re-checked now on the batch's page, with the reach and the plan: another tenant's batch is unknown), one's own
+     * pages at Edit; the host's plan limits (`trash_restore`, with the pages it brings back) and a
+     * `nowo_wiki.trash.restore_check` listener may refuse it (403 `PLAN_002`). Audited as `page.trash_restore`.
+     *
+     * @throws WikiApiRefusal
+     */
+    public function restoreTrashed(WikiApiPrincipal $principal, string $slug, string $batchId): WikiApiTrashEntry
+    {
+        $trash = $this->requireTrash();
+        $wiki  = $this->guard->wiki($principal, $slug);
+        $space = $this->guard->openSpace($wiki);
+        $batch = $space instanceof WikiSpace && preg_match('/^' . WikiApiGuard::UUID . '$/D', $batchId) === 1 ? $trash->batch($space, $batchId) : [];
+        $root  = $batch[0] ?? null;
+        $user  = WikiUserRefs::securityUser($principal->userRef());
+        if (!$space instanceof WikiSpace || $root === null || !$root->isRoot() || !WikiPageVisibility::isReadable($this->checker, $user, $space, $root->getPage())) {
+            throw WikiApiRefusal::notFound();
+        }
+        $page = $root->getPage();
+        $this->guard->requireWritable($wiki);
+        $this->guard->require($principal, WikiAction::Delete, $space, $page);
+        $this->guard->requireOwnPage($principal, $page);
+        $this->audit->requireAudit();
+        $this->audit->requireQuota(WikiQuotaCheckEvent::TRASH_RESTORE, $user, $space, $page, count($batch));
+        $entry = new WikiApiTrashEntry($wiki->slug, $this->pageBatch($trash, $space, $batchId, $page));
+        try {
+            $restored = $this->deferral->run(static fn (): ?WikiPage => $trash->restore($space, $batchId, $user));
+        } catch (WikiTrashRestoreRefusedException $refused) {
+            throw new WikiApiRefusal(403, 'PLAN_002', $refused->getMessage());
+        }
+        if (!$restored instanceof WikiPage) {
+            throw WikiApiRefusal::notFound(); // restored or purged meanwhile
+        }
+        $this->audit->written($principal, 'page.trash_restore', $wiki->slug, $space->getId(), $restored->getId(), ['batch' => $batchId], ['trashed']);
+
+        return $entry;
+    }
+
+    /**
+     * 2.4: `GET …/trash`: the page batches of the wiki's trash whose page the token's user may read, newest first (at
+     * most {@see WikiTrashService::MAX_ENTRIES}); the same right as the trash (`Delete` on the wiki).
+     *
+     * @throws WikiApiRefusal
+     *
+     * @return array{0: WikiApiWiki, 1: list<WikiApiTrashEntry>}
+     */
+    public function trashEntries(WikiApiPrincipal $principal, string $slug): array
+    {
+        $trash = $this->requireTrash();
+        $wiki  = $this->guard->wiki($principal, $slug);
+        $space = $this->guard->openSpace($wiki);
+        if (!$space instanceof WikiSpace) {
+            return [$wiki, []];
+        }
+        $this->guard->require($principal, WikiAction::Delete, $space);
+        $user      = WikiUserRefs::securityUser($principal->userRef());
+        $pages     = [];
+        $decisions = [];
+        foreach ($trash->roots($space) as $root) {
+            if (WikiPageVisibility::isReadable($this->checker, $user, $space, $root->getPage(), $decisions)) {
+                $pages[$root->getPage()->getId()] = true;
+            }
+        }
+        $entries = [];
+        foreach ($trash->entriesOf([$space->getId()], 0, WikiTrashService::MAX_ENTRIES) as $batch) {
+            if (isset($pages[(string) $batch->rootPageId])) {
+                $entries[] = new WikiApiTrashEntry($wiki->slug, $batch);
+            }
+        }
+
+        return [$wiki, $entries];
+    }
+
+    /** @throws WikiApiRefusal without `trash.enabled` (404) */
+    private function requireTrash(): WikiTrashService
+    {
+        if (!$this->trash instanceof WikiTrashService) {
+            throw WikiApiRefusal::notFound();
+        }
+
+        return $this->trash;
+    }
+
+    /** A page batch of the space as an entry (its pages counted, its purge date from the space's retention). */
+    private function pageBatch(WikiTrashService $trash, WikiSpace $space, string $batchId, WikiPage $root): WikiTrashBatch
+    {
+        $entries   = $trash->batch($space, $batchId);
+        $deletedAt = ($entries[0] ?? null)?->getDeletedAt() ?? new DateTimeImmutable();
+
+        return new WikiTrashBatch(WikiTrashKind::Page, $batchId, $space->getId(), $space->getSlug(), $root->getTitle(), count($entries), ($entries[0] ?? null)?->getDeletedBy(), $deletedAt, $trash->purgeDate($space, $deletedAt), $root->getId());
     }
 
     /**

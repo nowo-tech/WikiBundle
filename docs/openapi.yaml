@@ -1284,6 +1284,56 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CommentBody'
+  /wikis/{wiki}/pages/{page}/trash:
+    post:
+      operationId: page_trash
+      summary: Move a page and its sub-pages to the trash
+      description: 'Level: Edit (own pages) / Full; Delete on the page (2.4, trash.enabled; else 404). Reversible
+        through the trash restore; a purge (permanent deletion) is never offered by the API. The person''s access
+        and the token''s where still apply.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashEntry'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: wiki
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The wiki's slug.
+      - name: page
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The page's UUID.
+      - $ref: '#/components/parameters/IdempotencyKey'
   /wikis/{wiki}/pages/{page}/unarchive:
     post:
       operationId: page_unarchive
@@ -1331,6 +1381,97 @@ paths:
         schema:
           type: string
         description: The page's UUID.
+      - $ref: '#/components/parameters/IdempotencyKey'
+  /wikis/{wiki}/trash:
+    get:
+      operationId: trash
+      summary: The wiki's trash
+      description: 'Level: Edit / Full; Delete on the wiki (2.4, trash.enabled; else 404). The page batches whose page
+        the person may read, newest first (at most 200).'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashList'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: wiki
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The wiki's slug.
+  /wikis/{wiki}/trash/{batch}/restore:
+    post:
+      operationId: trash_restore
+      summary: Restore a page batch from the trash
+      description: 'Level: Edit (own pages) / Full; Delete on the batch''s page, re-checked (2.4, trash.enabled; else
+        404). The host''s plan limits may refuse it (403 PLAN_002).'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashEntry'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: wiki
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The wiki's slug.
+      - name: batch
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The batch's UUID.
       - $ref: '#/components/parameters/IdempotencyKey'
   /wikis/{wiki}/unarchive:
     post:
@@ -1507,6 +1648,48 @@ components:
       - can_open
       - created_at
       - updated_at
+    TrashEntry:
+      type: object
+      properties:
+        batch_id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - page
+          - space
+        wiki:
+          type: string
+        page:
+          type:
+          - string
+          - 'null'
+        title:
+          type: string
+        pages:
+          type: integer
+        trashed_at:
+          type: integer
+        purge_on:
+          type: integer
+      required:
+      - batch_id
+      - kind
+      - wiki
+      - page
+      - title
+      - pages
+      - trashed_at
+      - purge_on
+    TrashList:
+      type: object
+      properties:
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrashEntry'
+      required:
+      - batches
     WikiList:
       type: object
       properties:

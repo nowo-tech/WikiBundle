@@ -39,6 +39,7 @@ use Nowo\WikiBundle\Repository\WikiCommentAuthorRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiCommentMentionBatch;
 use Nowo\WikiBundle\Repository\WikiCommentMentionRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Search\WikiPlainText;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
@@ -207,6 +208,7 @@ final readonly class WikiCommentService
         private ?WikiTransactionRunner $runner = null,
         private ?WikiQuickAccessStore $quickAccess = null,
         private ?WikiCollabSeedClaims $seedClaims = null,
+        private ?WikiTrashBatchReaderInterface $trash = null,
     ) {
     }
 
@@ -704,9 +706,11 @@ final readonly class WikiCommentService
      * with the provenance erasure service, `revision_actor_labels` too ({@see WikiWriteProvenanceErasure::exportActor()}).
      * 1.45 (audit VC2-1): with the quick-access store, `quick_access` (favourites and recent visits) too. 2.0.1 (Beacon
      * 207 T030): with the seed claims service, `collab_seed_claims` (pages whose co-editing log the person claims to
-     * seed, shown as `seeded_by: you`) too.
+     * seed, shown as `seeded_by: you`) too. 2.4 (`trash.enabled`): `trash` (the page batches and spaces the person
+     * moved to the trash) and each comment's `in_trash` (its page, or the page's space, is in the trash): trashed data is
+     * exported like live data, marked.
      *
-     * @return array{comments: list<array<string, mixed>>, reactions: list<array{comment_id: string, thread_id: string, page_id: string, emoji: string}>, threads_started: list<array{id: string, page_id: string, created_at: string}>, threads_resolved: list<array{id: string, page_id: string, resolved_at: string|null}>, revision_actor_labels?: list<array{revision_id: string, page_id: string, revision: int, channel: string|null, actor_label: string, created_at: string}>, quick_access?: array{favourites: list<array<string, string>>, visits: list<array<string, string>>}, collab_seed_claims?: list<array{page_id: string, seeded_at: string|null, seeded_by: string}>}
+     * @return array{comments: list<array<string, mixed>>, reactions: list<array{comment_id: string, thread_id: string, page_id: string, emoji: string}>, threads_started: list<array{id: string, page_id: string, created_at: string}>, threads_resolved: list<array{id: string, page_id: string, resolved_at: string|null}>, revision_actor_labels?: list<array{revision_id: string, page_id: string, revision: int, channel: string|null, actor_label: string, created_at: string}>, quick_access?: array{favourites: list<array<string, string>>, visits: list<array<string, string>>}, collab_seed_claims?: list<array{page_id: string, seeded_at: string|null, seeded_by: string}>, trash?: list<array{kind: string, batch_id: string, space_id: string, page_id: string|null, trashed_at: string}>}
      */
     public function exportAuthorData(object $user): array
     {
@@ -735,7 +739,23 @@ final readonly class WikiCommentService
             ], $authors?->threadsBy($user, 'resolvedBy') ?? []),
         ] + ($this->provenance instanceof WikiWriteProvenanceErasure ? ['revision_actor_labels' => $this->provenance->exportActor($user)] : [])
             + $this->quickAccessExport($user)
-            + $claims;
+            + $claims
+            + $this->trashExport($user);
+    }
+
+    /**
+     * 2.4: what the person moved to the trash, when the trash is on and the user has a valid id.
+     *
+     * @return array{trash?: list<array{kind: string, batch_id: string, space_id: string, page_id: string|null, trashed_at: string}>}
+     */
+    private function trashExport(object $user): array
+    {
+        $userId = WikiViewerScope::idOf($user);
+        if (!$this->trash instanceof WikiTrashBatchReaderInterface || $userId === null) {
+            return [];
+        }
+
+        return ['trash' => array_map(static fn (array $row): array => ['trashed_at' => $row['trashed_at']->format(self::DATE)] + $row, $this->trash->trashedBy($userId))];
     }
 
     /**
@@ -754,10 +774,17 @@ final readonly class WikiCommentService
      * Privacy export (1.16, audit EI-L6): every comment the user wrote, with its page, thread and Markdown body (no
      * rights check: call it from an administrative or data-subject-request flow).
      *
-     * @return list<array{id: string, page_id: string, thread_id: string, body: string, created_at: string, edited_at: string|null, deleted: bool}>
+     * 2.4 (`trash.enabled`): each comment also says `in_trash` (its page, or the page's space, is in the trash).
+     *
+     * @return list<array{id: string, page_id: string, thread_id: string, body: string, created_at: string, edited_at: string|null, deleted: bool, in_trash?: bool}>
      */
     public function exportAuthor(object $user): array
     {
+        $comments = $this->comments->byAuthor($this->stored($user));
+        $trashed  = $this->trash instanceof WikiTrashBatchReaderInterface
+            ? $this->trash->trashedAmong(array_values(array_map(static fn (WikiComment $comment): string => $comment->getThread()->getPage()->getId(), $comments)))
+            : null;
+
         return array_map(static fn (WikiComment $comment): array => [
             'id'         => $comment->getId(),
             'page_id'    => $comment->getThread()->getPage()->getId(),
@@ -766,7 +793,7 @@ final readonly class WikiCommentService
             'created_at' => $comment->getCreatedAt()->format(self::DATE),
             'edited_at'  => $comment->getEditedAt()?->format(self::DATE),
             'deleted'    => $comment->isDeleted(),
-        ], $this->comments->byAuthor($this->stored($user)));
+        ] + ($trashed === null ? [] : ['in_trash' => isset($trashed[$comment->getThread()->getPage()->getId()])]), $comments);
     }
 
     /**

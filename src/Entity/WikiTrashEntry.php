@@ -30,6 +30,8 @@ class WikiTrashEntry
      * @param bool $root whether the user deleted this page (the others followed it)
      * @param bool $wasArchived the page was archived before the deletion (a restore keeps it archived)
      * @param DateTimeImmutable $deletedAt when it was deleted
+     * @param string|null $deletedBy 2.4: id of the person who deleted it (null: a trusted call, a deletion made before
+     *                               2.4, or after their erasure)
      */
     public function __construct(
         #[ORM\ManyToOne(targetEntity: WikiPage::class)]
@@ -43,6 +45,8 @@ class WikiTrashEntry
         private bool $wasArchived,
         #[ORM\Column(name: 'deleted_at', type: 'datetime_immutable')]
         private DateTimeImmutable $deletedAt,
+        #[ORM\Column(name: 'deleted_by', type: 'string', length: 128, nullable: true)]
+        private ?string $deletedBy = null,
     ) {
         $this->id = Uuid::generate()->toString();
     }
@@ -75,5 +79,11 @@ class WikiTrashEntry
     public function getDeletedAt(): DateTimeImmutable
     {
         return $this->deletedAt;
+    }
+
+    /** 2.4: id of the person who deleted the page; null for a trusted call, an older deletion or after their erasure. */
+    public function getDeletedBy(): ?string
+    {
+        return $this->deletedBy;
     }
 }

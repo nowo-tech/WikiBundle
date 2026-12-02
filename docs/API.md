@@ -116,8 +116,9 @@ this order, and the first one that fails answers:
 | View, History, ViewComments | yes | yes | yes |
 | Create, Edit, Comment, ResolveComment | no | yes | yes |
 | Archive | no | own pages | any page |
+| Delete (2.4: the trash, `trash.enabled`) | no | own pages | any page |
 | Restore, ModerateComments, Manage | no | no | yes |
-| Import, Export, AskAi, Delete, Purge | no | no | no |
+| Import, Export, AskAi, Purge | no | no | no |
 
 **Where only narrows.** `WikiApiWhere::everything($exceptOwnerKeys)` gives the person's whole reach.
 `WikiApiWhere::limitedTo($ownerKeys, $wikiSlugs)` limits it to the owners and wikis named. A restricted wiki is reached
@@ -189,6 +190,8 @@ Write provenance (spec 234, additive fields; see [USAGE](USAGE.md#member-badges-
 | `GET /wikis/{wiki}/pages` (`parent`, `archived`, `updated_since`), `GET …/pages/{page}` | Read |
 | `POST /wikis/{wiki}/pages`, `PUT …/pages/{page}`, `POST …/move` | Edit |
 | `POST …/archive`, `/unarchive` | Edit for your own pages, Full for any page |
+| `POST …/trash` (2.4) | Edit for your own pages, Full for any page; `Delete` on the page |
+| `GET /wikis/{wiki}/trash`, `POST /wikis/{wiki}/trash/{batch}/restore` (2.4) | Edit (restore: your own pages), Full; `Delete` |
 | `GET …/revisions`, `GET …/revisions/{number}` | Read |
 | `GET …/revisions/{number}/diff?against=` | Edit (source) |
 | `POST …/revisions/{number}/restore` | Full |
@@ -201,6 +204,17 @@ Write provenance (spec 234, additive fields; see [USAGE](USAGE.md#member-badges-
 | `POST /wikis/{wiki}/files` (host hook, multipart field `file`) | Edit |
 
 In the table, `…` stands for `/wikis/{wiki}/pages/{page}`.
+
+**Trash (2.4, Beacon spec 274 block C).** With `trash.enabled` (else the three routes answer 404):
+`POST …/pages/{page}/trash` moves a live page and its sub-pages to the trash as one batch (the UI's *Delete*: role gate
+`canArchive()` and `Delete` on the page; an archived wiki answers `WIKI_002`); `GET /wikis/{wiki}/trash` lists the
+wiki's page batches whose page the person may read, newest first (at most 200); `POST /wikis/{wiki}/trash/{batch}/restore`
+brings one back, with the same rights checked again on the batch's page, the plan limits (`nowo_wiki.quota.check`,
+action `trash_restore`, with the pages it brings back) and `nowo_wiki.trash.restore_check` (a refusal is 403 `PLAN_002`
+with the listener's reason). Each answers a `TrashEntry` (`batch_id`, `kind`, `wiki`, `page`, `title`, `pages`,
+`trashed_at`, `purge_on` — Unix milliseconds; never who deleted it). Audited as `page.trash` and `page.trash_restore`
+(`targetIds.batch`). **No purge**: permanent deletion is for people, in the host's UI, with `Purge`. A wiki whose space
+is in the trash is absent from every API answer (lists leave it out, reads answer 404).
 
 **Search** covers the wikis in reach and matches titles and plain text, never the Markdown source. Each hit is checked
 against the page, its ancestors and its space. Each request reads at most `api.search_candidates` matching rows, and

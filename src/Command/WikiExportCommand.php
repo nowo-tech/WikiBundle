@@ -83,7 +83,8 @@ final class WikiExportCommand extends Command
         $asZip     = (bool) $input->getOption('zip');
 
         $space = $this->spaceRepository->findFirstBySlug($spaceSlug);
-        if (!$space instanceof WikiSpace) {
+        // 2.4: a space in the trash is not exported (restore it first).
+        if (!$space instanceof WikiSpace || $space->isTrashed()) {
             $io->error(sprintf('Space "%s" not found.', $spaceSlug));
 
             return Command::FAILURE;

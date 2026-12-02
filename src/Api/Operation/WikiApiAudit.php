@@ -42,16 +42,17 @@ final readonly class WikiApiAudit
     }
 
     /**
-     * A metered write (`page_create`, `page_unarchive`) through the host's limits.
+     * A metered write (`page_create`, `page_unarchive`, 2.4: `trash_restore` with the pages it brings back) through the
+     * host's limits.
      *
      * @throws WikiApiRefusal
      */
-    public function requireQuota(string $action, UserInterface $user, WikiSpace $space, ?WikiPage $page = null): void
+    public function requireQuota(string $action, UserInterface $user, WikiSpace $space, ?WikiPage $page = null, int $count = 1): void
     {
         if ($this->quotaListenerRequired && !$this->dispatcher->hasListeners(WikiEvents::QUOTA_CHECK)) {
             throw new WikiApiRefusal(403, 'PLAN_002', 'No plan limits are configured');
         }
-        $refusal = $this->quota->refusal($action, $user, $space, 1, 0, $page);
+        $refusal = $this->quota->refusal($action, $user, $space, $count, 0, $page);
         if ($refusal !== null) {
             throw new WikiApiRefusal(403, 'PLAN_002', $refusal);
         }

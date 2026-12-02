@@ -26,6 +26,7 @@ final readonly class WikiSpaceSnapshot
      * @param DateTimeImmutable|null $archivedAt when the space was archived (1.50); null while it is active
      * @param int $version optimistic lock version of rename, archive and unarchive (1.50)
      * @param DateTimeImmutable|null $publishedAt 2.3: when the space was published as a knowledge base; null while it is not
+     * @param DateTimeImmutable|null $trashedAt 2.4: when the space was moved to the trash; null while it is not
      */
     public function __construct(
         public string $id,
@@ -39,7 +40,14 @@ final readonly class WikiSpaceSnapshot
         public ?DateTimeImmutable $archivedAt = null,
         public int $version = 1,
         public ?DateTimeImmutable $publishedAt = null,
+        public ?DateTimeImmutable $trashedAt = null,
     ) {
+    }
+
+    /** 2.4: whether the space is in the trash. */
+    public function isTrashed(): bool
+    {
+        return $this->trashedAt instanceof DateTimeImmutable;
     }
 
     /** 2.3: whether the space is published as a knowledge base. */

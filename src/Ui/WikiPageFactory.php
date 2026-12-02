@@ -800,9 +800,9 @@ final readonly class WikiPageFactory
      * The trash of a space (1.14): one row per deletion — title of the deleted page, date, number of pages — with
      * Restore (POST + CSRF) and Purge (a link to the second confirmation) per row.
      *
-     * @param list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string}> $rows
+     * @param list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string, purge_on?: DateTimeInterface}> $rows
      *
-     * @return array{page: ShowPage, items: list<array{title: string, deleted: string, pages: int, actions: list<Action>}>}
+     * @return array{page: ShowPage, items: list<array{title: string, deleted: string, pages: int, purge_on: string|null, actions: list<Action>}>}
      */
     public function trash(WikiSpace $space, array $rows, int $retentionDays): array
     {
@@ -813,7 +813,9 @@ final readonly class WikiPageFactory
                 'title'   => $row['title'],
                 'deleted' => $this->date($row['deleted']),
                 'pages'   => $row['pages'],
-                'actions' => [
+                // 2.4: absent from rows built by an older caller.
+                'purge_on' => isset($row['purge_on']) ? $this->date($row['purge_on']) : null,
+                'actions'  => [
                     new Action('restore', WikiPages::label('wiki.trash.restore'), $this->url('trash_restore', $params), method: 'POST', attributes: ['data-testid' => 'wiki-trash-restore'], form: $row['restore']),
                     ...($row['purge'] ? [new Action('delete', WikiPages::label('wiki.trash.purge'), $this->url('trash_purge', $params), attributes: ['data-testid' => 'wiki-trash-purge'])] : []),
                 ],

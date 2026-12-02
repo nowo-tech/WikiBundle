@@ -89,6 +89,10 @@ final readonly class WikiApiGuard
         if (!$principal->where->reaches($wiki)) {
             return false;
         }
+        // 2.4: a space in the trash is absent from the API (lists and reads answer as for an unknown wiki).
+        if ($wiki->space?->isTrashed() === true) {
+            return false;
+        }
 
         return !$wiki->space instanceof WikiSpace || !$wiki->canOpen || $this->checker->isGranted(WikiUserRefs::securityUser($principal->userRef()), WikiAction::View, $wiki->space);
     }
@@ -100,7 +104,7 @@ final readonly class WikiApiGuard
      */
     public function openSpace(WikiApiWiki $wiki): ?WikiSpace
     {
-        if (!$wiki->canOpen) {
+        if (!$wiki->canOpen || $wiki->space?->isTrashed() === true) {
             throw WikiApiRefusal::notFound();
         }
 
@@ -268,11 +272,11 @@ final readonly class WikiApiGuard
         $user = WikiUserRefs::securityUser($principal->userRef());
 
         return match ($action) {
-            WikiAction::Create                    => $this->roles->canCreate($user),
-            WikiAction::Edit, WikiAction::Restore => $this->roles->canEdit($user),
-            WikiAction::History                   => $this->roles->canViewHistory($user),
-            WikiAction::Archive                   => $this->roles->canArchive($user),
-            default                               => $this->roles->canList($user),
+            WikiAction::Create                      => $this->roles->canCreate($user),
+            WikiAction::Edit, WikiAction::Restore   => $this->roles->canEdit($user),
+            WikiAction::History                     => $this->roles->canViewHistory($user),
+            WikiAction::Archive, WikiAction::Delete => $this->roles->canArchive($user), // 2.4: the trash, as the UI's role gate
+            default                                 => $this->roles->canList($user),
         };
     }
 

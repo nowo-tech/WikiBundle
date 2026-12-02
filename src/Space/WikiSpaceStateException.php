@@ -21,6 +21,9 @@ final class WikiSpaceStateException extends RuntimeException
     /** A rename (1.56: or an icon change) of an archived space (as the REST API refuses it): bring it back first. */
     public const ARCHIVED = 'archived';
 
+    /** 2.4: the space is in the trash (an unarchive): restore it from the trash first. */
+    public const TRASHED = 'trashed';
+
     /**
      * @param string $reason one of the constants (the code callers compare)
      * @param WikiSpaceLifecycleAction|null $action 1.56: the refused change, for the message only (the reason stays the
@@ -36,7 +39,8 @@ final class WikiSpaceStateException extends RuntimeException
                 WikiSpaceLifecycleAction::PublishPage => 'Bring the space back before publishing its pages.',
                 default                               => 'Bring the space back before renaming it.',
             },
-            default => 'The space is being purged.',
+            self::TRASHED => 'Restore the space from the trash first.',
+            default       => 'The space is being purged.',
         });
     }
 }

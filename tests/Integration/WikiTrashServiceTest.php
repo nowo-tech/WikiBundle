@@ -21,6 +21,7 @@ use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiPageFilesPurgedEvent;
 use Nowo\WikiBundle\Event\WikiTrashEvent;
+use Nowo\WikiBundle\Event\WikiTrashRestoreCheckEvent;
 use Nowo\WikiBundle\PageFile\WikiPageFile;
 use Nowo\WikiBundle\PageFile\WikiPageFileExtractor;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiAttachmentRepository;
@@ -34,6 +35,8 @@ use Nowo\WikiBundle\Service\WikiPageArchivedException;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use Nowo\WikiBundle\Tests\Support\RecordingLogger;
 use Nowo\WikiBundle\Tests\Support\SqliteWikiEntityManager;
+use Nowo\WikiBundle\Trash\WikiTrashKind;
+use Nowo\WikiBundle\Trash\WikiTrashRestoreRefusedException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -395,6 +398,49 @@ final class WikiTrashServiceTest extends TestCase
 
         self::assertSame(['batches' => 101, 'pages' => 101], $service->purgeExpired(new DateTimeImmutable(), true));
         self::assertSame(['batches' => 101, 'pages' => 101], $service->purgeExpired(new DateTimeImmutable()));
+    }
+
+    /** 2.4: a trash store without the batch reader keeps the 1.14 retention (one number) and lists no common trash. */
+    public function testWithoutTheBatchReaderTheRetentionIsOneNumber(): void
+    {
+        $service = $this->service(retention: 7, repo: $this->hooked(null));
+        $old     = $this->page('old');
+        $service->delete($old);
+        $service->delete($this->page('new'));
+        $this->em->createQueryBuilder()->update(WikiTrashEntry::class, 't')->set('t.deletedAt', ':at')
+            ->where('t.page = :page')->setParameter('at', new DateTimeImmutable('-10 days'))->setParameter('page', $old)->getQuery()->execute();
+
+        self::assertSame(['batches' => 1, 'pages' => 1], $service->purgeExpired(new DateTimeImmutable(), true));
+        self::assertSame(['batches' => 1, 'pages' => 1], $service->purgeExpired(new DateTimeImmutable()));
+        self::assertSame([], $service->entriesOf([$this->space->getId()]));
+        self::assertSame(7, $service->retentionDaysOf($this->space));
+    }
+
+    /** 2.4: a restore-check listener may refuse a page restore (plan limits); nothing is written. */
+    public function testARestoreCheckListenerMayRefuseAPageRestore(): void
+    {
+        $page    = $this->page('ops');
+        $service = $this->service();
+        $batch   = $service->delete($page, $this->user);
+        self::assertSame('u-1', $service->batch($this->space, $batch)[0]->getDeletedBy());
+        $dispatcher = new EventDispatcher();
+        $seen       = [];
+        $dispatcher->addListener(WikiEvents::TRASH_RESTORE_CHECK, static function (WikiTrashRestoreCheckEvent $event) use (&$seen): void {
+            $seen[] = [$event->kind, $event->title, $event->pageCount, $event->actorId()];
+            $event->refuse('Plan full.');
+        });
+        $pages   = new DoctrineOrmWikiPageRepository($this->em);
+        $refuser = new WikiTrashService($pages, new DoctrineOrmWikiTrashRepository($this->em), $pages, $dispatcher);
+
+        try {
+            $refuser->restore($this->space, $batch, $this->user);
+            self::fail('Expected the refusal.');
+        } catch (WikiTrashRestoreRefusedException $refused) {
+            self::assertSame('Plan full.', $refused->getMessage());
+        }
+        self::assertSame([[WikiTrashKind::Page, 'ops', 1, 'u-1']], $seen);
+        self::assertTrue($page->isArchived());
+        self::assertNull($refuser->restore($this->space, '00000000-0000-4000-8000-000000000000'));
     }
 
     public function testPurgeWithoutAttachmentsAndAnEmptyPageList(): void

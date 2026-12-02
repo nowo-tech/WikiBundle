@@ -53,6 +53,30 @@ class WikiSpace
     private ?DateTimeImmutable $publishedAt = null;
 
     /**
+     * 2.4: when the space was moved to the trash (`trash.enabled`); null while it is not. A trashed space is archived as
+     * well and absent from every read path. Mapped only with the trash on (the metadata listener drops the trash
+     * columns otherwise).
+     */
+    #[ORM\Column(name: 'trashed_at', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $trashedAt = null;
+
+    /** 2.4: id of the person who moved the space to the trash; null for a trusted call or after their erasure. */
+    #[ORM\Column(name: 'trashed_by', type: 'string', length: 128, nullable: true)]
+    private ?string $trashedBy = null;
+
+    /** 2.4: the trash batch of the space (its restore / purge handle); null while it is not in the trash. */
+    #[ORM\Column(name: 'trash_batch_id', type: 'string', length: 36, nullable: true)]
+    private ?string $trashBatchId = null;
+
+    /** 2.4: the space was archived before it went to the trash (a restore leaves it archived). */
+    #[ORM\Column(name: 'trash_was_archived', type: 'boolean', options: ['default' => false])]
+    private bool $trashWasArchived = false;
+
+    /** 2.4: pages of the space (archived included) when it went to the trash. */
+    #[ORM\Column(name: 'trash_page_count', type: 'integer', options: ['default' => 0])]
+    private int $trashPageCount = 0;
+
+    /**
      * Creates a space with a generated UUID and both timestamps set to now.
      *
      * @param string $slug URL-safe slug, unique within the owner scope
@@ -225,6 +249,104 @@ class WikiSpace
     {
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->publishedAt = $published ? ($this->publishedAt ?? new DateTimeImmutable()) : null;
+    }
+
+    /**
+     * 2.4: when the space was moved to the trash; null while it is not.
+     */
+    public function getTrashedAt(): ?DateTimeImmutable
+    {
+        return $this->trashedAt;
+    }
+
+    /**
+     * 2.4: whether the space is in the trash (absent from every read path until it is restored or purged).
+     */
+    public function isTrashed(): bool
+    {
+        return $this->trashedAt instanceof DateTimeImmutable;
+    }
+
+    /**
+     * 2.4: id of the person who moved the space to the trash; null for a trusted call or after their erasure.
+     */
+    public function getTrashedBy(): ?string
+    {
+        return $this->trashedBy;
+    }
+
+    /**
+     * 2.4: the trash batch of the space; null while it is not in the trash.
+     */
+    public function getTrashBatchId(): ?string
+    {
+        return $this->trashBatchId;
+    }
+
+    /**
+     * 2.4: whether the space was archived before it went to the trash.
+     */
+    public function trashWasArchived(): bool
+    {
+        return $this->trashWasArchived;
+    }
+
+    /**
+     * 2.4: pages of the space when it went to the trash.
+     */
+    public function getTrashPageCount(): int
+    {
+        return $this->trashPageCount;
+    }
+
+    /**
+     * 2.4: moves the space to the trash: it is archived too (when it was not, which a restore undoes), so every read
+     * path that leaves archived spaces out leaves it out as well; the access checker hides it from everyone.
+     *
+     * @param string $batchId the trash batch (restore / purge handle)
+     * @param string|null $trashedBy id of the person, null for a trusted call
+     * @param int $pageCount pages of the space (archived included)
+     */
+    public function moveToTrash(string $batchId, ?string $trashedBy, int $pageCount): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashWasArchived = $this->isArchived();
+        if (!$this->isArchived()) {
+            $this->changeArchived(true);
+        }
+        $now = new DateTimeImmutable();
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedAt = $now;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedBy = $trashedBy;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashBatchId = $batchId;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashPageCount = $pageCount;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = $now;
+    }
+
+    /**
+     * 2.4: takes the space out of the trash; it stays archived only when it was archived before.
+     */
+    public function restoreFromTrash(): void
+    {
+        if (!$this->trashWasArchived) {
+            $this->changeArchived(false);
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedAt = null;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedBy = null;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashBatchId = null;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashWasArchived = false;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashPageCount = 0;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = new DateTimeImmutable();
     }
 
     /**

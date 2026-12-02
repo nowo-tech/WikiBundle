@@ -56,6 +56,10 @@ final class WikiApiRoutes
         'file_upload'    => ['/wikis/{wiki}/files', WikiApiDelegatedController::class, 'upload', 'POST'],
         'file_download'  => ['/wikis/{wiki}/files/{file}', WikiApiDelegatedController::class, 'download', 'GET'],
         'page_restore'   => ['/wikis/{wiki}/pages/{page}/revisions/{number}/restore', WikiApiWriteController::class, 'restore', 'POST'],
+        // 2.4 (Beacon spec 274 block C, `trash.enabled`; else 404): the trash, never its purge.
+        'page_trash'    => ['/wikis/{wiki}/pages/{page}/trash', WikiApiWriteController::class, 'trash', 'POST'],
+        'trash_restore' => ['/wikis/{wiki}/trash/{batch}/restore', WikiApiWriteController::class, 'trashRestore', 'POST'],
+        'trash'         => ['/wikis/{wiki}/trash', WikiApiWriteController::class, 'trashList', 'GET'],
     ];
 
     /**
@@ -67,6 +71,7 @@ final class WikiApiRoutes
         'wiki'    => WikiApiGuard::SLUG_ROUTE,
         'page'    => WikiApiGuard::UUID,
         'file'    => WikiApiGuard::UUID,
+        'batch'   => WikiApiGuard::UUID,
         'number'  => '[1-9]\d{0,8}',
         'against' => '[1-9]\d{0,8}',
         'thread'  => '[A-Za-z0-9_-]{1,64}',

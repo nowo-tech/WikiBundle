@@ -284,12 +284,14 @@ nowo_wiki:
     trash:
         enabled: true          # literal boolean; off = no Delete action, no trash routes, no trash table
         retention_days: 30     # wiki:trash:purge deletes older deletions for good (D-W4)
+        retention_resolver: ~  # 2.4: service id of a WikiTrashRetentionInterface (retention per space)
 ```
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `trash.enabled` | `false` | *Delete* moves a page and its sub-pages to the trash (restore together, purge for good) |
-| `trash.retention_days` | 30 | Age at which `wiki:trash:purge` removes a deletion |
+| `trash.retention_days` | 30 | Age at which `wiki:trash:purge` removes a deletion (2.4: the default of the resolver) |
+| `trash.retention_resolver` | null | 2.4: service id implementing `Nowo\WikiBundle\Trash\WikiTrashRetentionInterface::retentionDays(WikiSpaceSnapshot $space): int` — the days per space (per project, organisation or plan). Asked for every space on every run of the purge and on the trash page ("Deleted for good on …"), never memoised across requests (FrankenPHP worker mode); answers are clamped to 1 – 3650. Null: `retention_days` for every space |
 | `routes.page_delete` | `…/pages/{pageSlug}/delete` | *Delete* (POST + CSRF, behind a confirm) |
 | `routes.space_trash` | `…/spaces/{spaceSlug}/trash` | The trash list |
 | `routes.trash_restore` | `…/trash/{batchId}/restore` | *Restore* (POST + CSRF) |
@@ -302,6 +304,12 @@ A purge is irreversible: when the deletion holds pages the user may not read, it
 space (otherwise a neutral notice says so). The trash list counts only the pages the user may read.
 Only deletions whose page the user may read with every ancestor are listed; on the purge page, pages the user may not
 read are counted, not named. Schedule the retention, e.g. with cron: `0 3 * * * bin/console wiki:trash:purge`.
+
+**Space trash (2.4).** With the trash on, a whole space can go to the trash too
+(`WikiSpaceLifecycleInterface::trashSpace()` / `restoreSpace()`, see [USAGE › Space trash](USAGE.md#space-trash-24)):
+five nullable / defaulted columns of the spaces table (`trashed_at`, `trashed_by`, `trash_batch_id`,
+`trash_was_archived`, `trash_page_count`) and `deleted_by` of the trash table, mapped only with `trash.enabled` — see
+[UPGRADING › To 2.4.0](UPGRADING.md#to-240). The REST API gains the page trash and restore (never a purge).
 
 Decisions (2026-11-03, see [ROADMAP › Decided](ROADMAP.md#decided)): a delete takes the page and its whole sub-tree,
 and a restore brings them back together (D-W29); pages archived before the delete stay archived (D-W30); a restored

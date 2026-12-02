@@ -47,7 +47,7 @@ final class WikiApiValuesTest extends TestCase
             'import'            => [false, false, false],
             'export'            => [false, false, false],
             'ask_ai'            => [false, false, false],
-            'delete'            => [false, false, false],
+            'delete'            => [false, true, true], // 2.4: the trash (own pages at Edit, anyone's at Full)
             'purge'             => [false, false, false],
         ];
         // A new WikiAction must be decided here: this list names every case.

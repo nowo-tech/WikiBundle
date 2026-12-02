@@ -59,7 +59,8 @@ final readonly class WikiMetadataListener
      * @param string $collabUpdatesTableName table name for the collaboration Yjs log (1.13)
      * @param bool $collaborationEnabled false: the two collaboration tables are left out of the generated schema (1.13.1)
      * @param string $trashTableName table name for the trash (1.14)
-     * @param bool $trashEnabled false: the trash table is left out of the generated schema (1.14)
+     * @param bool $trashEnabled false: the trash table is left out of the generated schema (1.14), and (2.4) the space
+     *                           trash columns of the spaces table are not mapped
      * @param string $revisionLabelsTableName table name for the named versions (1.15)
      * @param bool $historyTimeline false: the named-version table is left out of the generated schema (1.15)
      * @param string $commentTablePrefix prefix of the three comment tables `<prefix>_comment_threads`, `_comments`,
@@ -161,6 +162,10 @@ final readonly class WikiMetadataListener
         if ($class === WikiSpace::class) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->spacesTableName]));
             $this->unmapPublication($metadata, ['publishedAt']);
+            // 2.4: the space trash columns exist only with the trash.
+            if (!$this->trashEnabled) {
+                $this->unmap($metadata, ['trashedAt', 'trashedBy', 'trashBatchId', 'trashWasArchived', 'trashPageCount']);
+            }
 
             return;
         }
@@ -243,6 +248,17 @@ final readonly class WikiMetadataListener
         if ($this->publishedSpacesEnabled) {
             return;
         }
+        $this->unmap($metadata, $fields);
+    }
+
+    /**
+     * Drops the fields from the mapping (no column in the schema, never read or written; the entity keeps its defaults).
+     *
+     * @param ClassMetadata<object> $metadata
+     * @param list<string> $fields
+     */
+    private function unmap(ClassMetadata $metadata, array $fields): void
+    {
         foreach ($fields as $field) {
             unset($metadata->fieldNames[$metadata->fieldMappings[$field]->columnName ?? ''], $metadata->fieldMappings[$field]);
         }

@@ -41,14 +41,26 @@ final class WikiEvents
     /** {@see WikiPageDuplicatedEvent}: the tree menu's Duplicate wrote a copy of a page (1.41). */
     public const PAGE_DUPLICATED = 'nowo_wiki.page.duplicated';
 
-    /** {@see WikiTrashEvent}: a page and its sub-pages were moved to the trash (1.14). */
+    /**
+     * {@see WikiTrashEvent}: a page and its sub-pages were moved to the trash (1.14); 2.4: also a space
+     * (`WikiTrashEvent::$kind` is `space`).
+     */
     public const PAGE_TRASHED = 'nowo_wiki.page.trashed';
 
-    /** {@see WikiTrashEvent}: a deletion was restored from the trash (1.14). */
+    /** {@see WikiTrashEvent}: a deletion was restored from the trash (1.14); 2.4: a page batch or a space (`$kind`). */
     public const TRASH_RESTORED = 'nowo_wiki.trash.restored';
 
-    /** {@see WikiTrashEvent}: a deletion was purged for good (1.14; by a user or the retention). */
+    /**
+     * {@see WikiTrashEvent}: a deletion was purged for good (1.14; by a user or the retention); 2.4: a page batch or a
+     * space (`$kind`).
+     */
     public const TRASH_PURGED = 'nowo_wiki.trash.purged';
+
+    /**
+     * 2.4: {@see WikiTrashRestoreCheckEvent}: a batch (page or space) is about to be restored; a listener may refuse it
+     * (plan limits).
+     */
+    public const TRASH_RESTORE_CHECK = 'nowo_wiki.trash.restore_check';
 
     /**
      * {@see WikiPageFilesPurgedEvent}: the files the purged pages referred to, for the host to delete from its storage

@@ -78,6 +78,8 @@ wiki:
     intro: "Verwijderde pagina’s blijven hier %days% dagen en worden daarna definitief verwijderd."
     empty: "De prullenbak is leeg."
     row: "Verwijderd op %date% · %count% pagina(’s)"
+    # 2.4: when the retention of the space purges the deletion.
+    purge_on: "Definitief verwijderd op %date%"
     delete: "Verwijderen"
     delete_confirm_title: "Deze pagina naar de prullenbak verplaatsen?"
     delete_confirm_message: "“%title%” en de subpagina’s gaan naar de prullenbak. Je kunt ze daar terugzetten."

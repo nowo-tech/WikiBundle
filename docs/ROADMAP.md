@@ -77,7 +77,8 @@ Shipped and in use, by area (each with its opt-in switch; see [CONFIGURATION](CO
   line diff, restore as a new revision, *Copy to new page*, retention thinning, write provenance and member badges,
   "former person" for deleted users, saves from a known revision (409 on conflict).
 - **Trash.** Delete with the sub-tree, restore by batch, twice-confirmed purge, retention and a purge command, files
-  purge event for host storage.
+  purge event for host storage; 2.4: a whole space in the trash, retention per space (resolver), a restore check, a
+  common trash list for hosts and the trash in the REST API (no purge).
 - **Search.** Per-viewer plain-text search on titles and bodies (no Markdown source), excerpts, space scope, excluded
   spaces, a SearchKit provider for the host's Ctrl / ⌘ + K palette.
 - **Import and export.** Space import from Markdown export trees (directory or ZIP, two common front-matter layouts,
@@ -332,7 +333,8 @@ Moved out of the plan because they shipped (version in brackets):
 - Page tree with fold state, drag, keyboard moves, *Move to…*, depth limit, `nowo_wiki.page.moved` (1.14); tree
   context menu (1.39, 1.41); new page as a dialog placed in the tree (1.35); collapsible tree on the space home and
   tree rail (1.29, 1.38).
-- Trash with sub-tree delete, batch restore, purge and retention (1.14); files purge event (1.20); duplicate (tree).
+- Trash with sub-tree delete, batch restore, purge and retention (1.14); files purge event (1.20); duplicate (tree);
+  space trash, retention per space and the trash in the REST API (2.4).
 - Version history: timeline, named versions, *Copy to new page*, retention thinning (1.15); "former person" (1.26);
   write provenance and member badges (1.34).
 - Comments: inline and page threads, side panel, reactions, moderation, limits, erasure (1.16–1.17, 1.21, 1.29, 1.31).

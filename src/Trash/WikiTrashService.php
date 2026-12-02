@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Trash;
 
 use DateTimeImmutable;
+use LogicException;
 use Nowo\WikiBundle\Attachment\WikiAttachmentStorageInterface;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -13,15 +14,21 @@ use Nowo\WikiBundle\Event\WikiAttachmentEvent;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiPageFilesPurgedEvent;
 use Nowo\WikiBundle\Event\WikiTrashEvent;
+use Nowo\WikiBundle\Event\WikiTrashRestoreCheckEvent;
 use Nowo\WikiBundle\PageFile\WikiPageFile;
 use Nowo\WikiBundle\PageFile\WikiPageFileExtractor;
+use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Repository\WikiAttachmentRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
+use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
+use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
+use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
+use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\Uuid;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -31,8 +38,13 @@ use Throwable;
 use function array_filter;
 use function array_map;
 use function array_shift;
+use function array_slice;
 use function array_values;
 use function count;
+use function max;
+use function min;
+use function strcmp;
+use function usort;
 
 /**
  * The trash of a space (1.14, T065, `trash.enabled`).
@@ -47,6 +59,13 @@ use function count;
  *   through `wiki:trash:purge`.
  *
  * Deletions, restores and purges run under the space lock of the page tree, like moves (audit DO-M1).
+ *
+ * 2.4 (Beacon spec 274): a whole space can be in the trash too ({@see WikiSpaceLifecycleInterface::trashSpace()}); its
+ * batch is purged here — by {@see self::purge()} with the space's batch id, or by {@see self::purgeExpired()} — through
+ * the space purger, batch by batch, outside any transaction. The retention is asked per space of the
+ * `trash.retention_resolver` ({@see WikiTrashRetentionInterface}, default `trash.retention_days`), on every run (no memo
+ * across requests). {@see self::entriesOf()} lists the batches of several spaces for a host's common trash page. Every
+ * restore asks {@see WikiEvents::TRASH_RESTORE_CHECK} first (a listener may refuse it: plan limits).
  */
 final readonly class WikiTrashService
 {
@@ -62,6 +81,12 @@ final readonly class WikiTrashService
     /** Pages read at most for one deletion (the space's pages, archived included). */
     private const MAX_PAGES = 100000;
 
+    /** 2.4: batches {@see self::entriesOf()} answers at most per call, and the furthest offset it reads to. */
+    public const MAX_ENTRIES = 200;
+
+    /** 2.4: the furthest offset {@see self::entriesOf()} reads to. */
+    public const MAX_ENTRIES_OFFSET = 10000;
+
     public function __construct(
         private WikiPageRepositoryInterface $pages,
         private WikiTrashRepositoryInterface $trash,
@@ -75,6 +100,8 @@ final readonly class WikiTrashService
         private ?WikiPageRevisionRepositoryInterface $revisions = null,
         private int $maxPurgeFiles = self::DEFAULT_MAX_PURGE_FILES,
         private ?WikiTransactionRunner $runner = null,
+        private ?WikiTrashRetentionInterface $retention = null,
+        private ?WikiSpaceLifecycleInterface $lifecycle = null,
     ) {
     }
 
@@ -93,10 +120,27 @@ final readonly class WikiTrashService
         return $this->runner instanceof WikiTransactionRunner ? $this->runner->run($work) : $work();
     }
 
-    /** Days a deletion stays in the trash before `wiki:trash:purge` removes it. */
+    /** Days a deletion stays in the trash before `wiki:trash:purge` removes it (`trash.retention_days`, the default). */
     public function retentionDays(): int
     {
         return $this->retentionDays;
+    }
+
+    /**
+     * 2.4: days the deletions of this space stay in the trash — the retention resolver's answer, asked now (no memo),
+     * clamped to 1 – 3650; `trash.retention_days` without a resolver.
+     */
+    public function retentionDaysOf(WikiSpace $space): int
+    {
+        return WikiSpaceLifecycle::retentionOf($this->retention, $space, $this->retentionDays);
+    }
+
+    /**
+     * 2.4: when the retention purges a deletion of the space made at `$deletedAt`.
+     */
+    public function purgeDate(WikiSpace $space, DateTimeImmutable $deletedAt): DateTimeImmutable
+    {
+        return $deletedAt->modify('+' . $this->retentionDaysOf($space) . ' days');
     }
 
     /**
@@ -110,10 +154,11 @@ final readonly class WikiTrashService
     public function delete(WikiPage $page, ?object $actor = null): string
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
-        $page    = $this->runner?->attach($page) ?? $page;
-        $space   = $page->getSpace();
-        $batch   = Uuid::generate()->toString();
-        $entries = $this->unit(function () use ($space, $page, $batch): array {
+        $page      = $this->runner?->attach($page) ?? $page;
+        $space     = $page->getSpace();
+        $batch     = Uuid::generate()->toString();
+        $deletedBy = WikiUserId::of($actor);
+        $entries   = $this->unit(function () use ($space, $page, $batch, $deletedBy): array {
             $this->writer->beginSpaceTransaction($space);
             try {
                 $trashed = $this->trash->trashedPageIds($space);
@@ -136,7 +181,7 @@ final readonly class WikiTrashService
                         continue;
                     }
                     $seen[$node->getId()] = true;
-                    $entries[]            = new WikiTrashEntry($node, $batch, $node === $page, $node->isArchived(), $now);
+                    $entries[]            = new WikiTrashEntry($node, $batch, $node === $page, $node->isArchived(), $now, $deletedBy);
                     if (!$node->isArchived()) {
                         $node->archive();
                     }
@@ -166,12 +211,29 @@ final readonly class WikiTrashService
      * Restores a deletion of the space, under the space lock (audit DO-M1 / DO-I5): the batch is read again after the
      * lock, so a purge or another restore that ran meanwhile wins cleanly.
      *
+     * 2.4: a {@see WikiEvents::TRASH_RESTORE_CHECK} listener may refuse it first; a page batch of a space that is itself
+     * in the trash is not restored (restore the space first: answers null).
+     *
+     * @throws WikiTrashRestoreRefusedException when a restore-check listener refused it (nothing written)
+     *
      * @return WikiPage|null the page the user had deleted, or null when the batch is not in the space's trash
      */
     public function restore(WikiSpace $space, string $batchId, ?object $actor = null): ?WikiPage
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
-        $space   = $this->runner?->attach($space) ?? $space;
+        $space = $this->runner?->attach($space) ?? $space;
+        if ($space->isTrashed()) {
+            return null;
+        }
+        $found = $this->trash->findBatch($space, $batchId);
+        if ($found === []) {
+            return null;
+        }
+        $check = new WikiTrashRestoreCheckEvent(WikiTrashKind::Page, WikiSnapshots::space($space), $batchId, $found[0]->getPage()->getTitle(), count($found), $actor);
+        $this->dispatcher->dispatch($check, WikiEvents::TRASH_RESTORE_CHECK);
+        if ($check->refusal() !== null) {
+            throw new WikiTrashRestoreRefusedException($check->refusal());
+        }
         $entries = $this->unit(function () use ($space, $batchId): array {
             $this->writer->beginSpaceTransaction($space);
             try {
@@ -220,13 +282,20 @@ final readonly class WikiTrashService
      * The attachment rows go in the same transaction; their files are unlinked after the commit (DO-L1; a failed
      * unlink is logged and leaves an orphan file for the attachment maintenance).
      *
+     * 2.4: with the batch id of the space itself (the space is in the trash), the whole space goes through the space
+     * purger, batch by batch (call it outside any transaction), and {@see WikiEvents::TRASH_PURGED} says `space`. The
+     * caller checks the person's right to purge (`Purge`), as for a page batch; never offered through the API.
+     *
      * @return int number of pages deleted (0: the batch is not, or no longer, in the space's trash)
      */
     public function purge(WikiSpace $space, string $batchId, ?object $actor = null): int
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
         $space = $this->runner?->attach($space) ?? $space;
-        $done  = $this->unit(function () use ($space, $batchId): ?array {
+        if ($space->isTrashed() && $space->getTrashBatchId() === $batchId) {
+            return $this->purgeSpace($space, $actor);
+        }
+        $done = $this->unit(function () use ($space, $batchId): ?array {
             $removed = [];
             $this->writer->beginSpaceTransaction($space);
             try {
@@ -333,9 +402,66 @@ final readonly class WikiTrashService
     /**
      * Purges the deletions older than the retention; a dry run counts every expired deletion (DO-I3).
      *
+     * 2.4: the retention is the resolver's per space (asked once per space on each run, never kept across runs), and
+     * spaces in the trash past their retention are purged whole (through the space purger, outside any transaction).
+     * Page batches of a space in the trash wait for the space.
+     *
      * @return array{batches: int, pages: int} what was (or, with `$dryRun`, would be) purged
      */
     public function purgeExpired(DateTimeImmutable $now, bool $dryRun = false): array
+    {
+        if (!$this->trash instanceof WikiTrashBatchReaderInterface) {
+            return $this->purgeExpiredUniformly($now, $dryRun);
+        }
+        $reader  = $this->trash;
+        $days    = [];
+        $batches = 0;
+        $pages   = 0;
+        // The shortest retention is one day: older candidates are checked against their space's own retention.
+        $before = $now->modify('-1 day');
+        $offset = 0;
+        do {
+            $roots   = $reader->expiredRoots($before, self::EXPIRED_PAGE, $offset);
+            $skipped = 0;
+            foreach ($roots as $root) {
+                $space = $root->getPage()->getSpace();
+                if ($space->isTrashed() || $root->getDeletedAt() >= $now->modify('-' . ($days[$space->getId()] ??= $this->retentionDaysOf($space)) . ' days')) {
+                    ++$skipped;
+
+                    continue;
+                }
+                ++$batches;
+                $pages += $dryRun ? count($this->trash->findBatch($space, $root->getBatchId())) : $this->purge($space, $root->getBatchId());
+            }
+            // Purged batches leave the list; the next read starts after the ones kept (all of them in a dry run).
+            $offset += $dryRun ? count($roots) : $skipped;
+        } while (count($roots) === self::EXPIRED_PAGE);
+
+        $offset = 0;
+        do {
+            $spaces  = $reader->trashedSpacesBefore($before, self::EXPIRED_PAGE, $offset);
+            $skipped = 0;
+            foreach ($spaces as $space) {
+                if (($space->getTrashedAt() ?? $now) >= $now->modify('-' . ($days[$space->getId()] ??= $this->retentionDaysOf($space)) . ' days')) {
+                    ++$skipped;
+
+                    continue;
+                }
+                ++$batches;
+                $pages += $dryRun ? $space->getTrashPageCount() : $this->purgeSpace($space, null);
+            }
+            $offset += $dryRun ? count($spaces) : $skipped;
+        } while (count($spaces) === self::EXPIRED_PAGE);
+
+        return ['batches' => $batches, 'pages' => $pages];
+    }
+
+    /**
+     * The 1.14 retention (one number for the instance), for a trash store without {@see WikiTrashBatchReaderInterface}.
+     *
+     * @return array{batches: int, pages: int}
+     */
+    private function purgeExpiredUniformly(DateTimeImmutable $now, bool $dryRun): array
     {
         $before  = $now->modify('-' . $this->retentionDays . ' days');
         $batches = 0;
@@ -351,6 +477,88 @@ final readonly class WikiTrashService
         } while (count($expired) === self::EXPIRED_PAGE || (!$dryRun && $expired !== []));
 
         return ['batches' => $batches, 'pages' => $pages];
+    }
+
+    /**
+     * 2.4: purges a trashed space whole through the space purger (every batch, outside any transaction), then
+     * {@see WikiEvents::TRASH_PURGED} with kind `space` (the purger's own events — attachments, page files, space purged —
+     * fire as for any space purge).
+     *
+     * @return int pages deleted
+     */
+    private function purgeSpace(WikiSpace $space, ?object $actor): int
+    {
+        if (!$this->lifecycle instanceof WikiSpaceLifecycleInterface) {
+            throw new LogicException('Purging a space from the trash needs the space lifecycle.');
+        }
+        $batchId = (string) $space->getTrashBatchId();
+        $title   = $space->getName();
+        $ids     = array_map(static fn (WikiPage $page): string => $page->getId(), [...$this->pages->findActiveBySpace($space), ...$this->pages->findArchivedBySpace($space, self::MAX_PAGES)]);
+        // Without a batch budget the purge runs until the space is gone, or throws (a later run resumes it).
+        $result = $this->lifecycle->purgeSpace($space->getId(), null, true);
+        $this->logger->info('Wiki space purged from the trash.', ['bundle' => 'nowo_wiki', 'action' => 'trash_purge', 'space_id' => $space->getId(), 'pages' => $result->pages]);
+        $this->dispatcher->dispatch(new WikiTrashEvent($space, $batchId, $title, $ids, $actor, WikiTrashKind::Space), WikiEvents::TRASH_PURGED);
+
+        return $result->pages;
+    }
+
+    /**
+     * 2.4: the trash batches of several spaces in one list, newest first — page batches (of spaces that are not in the
+     * trash themselves) and the spaces among them that are in the trash — with kind, title, pages, who and when deleted
+     * it and when the retention purges it, for a host's common trash page. Access stays the host's: pass only the
+     * spaces the viewer may manage (the bundle checks nothing here). At most {@see self::MAX_ENTRIES} per call, read up
+     * to {@see self::MAX_ENTRIES_OFFSET}. Empty with a trash store that does not implement
+     * {@see WikiTrashBatchReaderInterface}.
+     *
+     * @param list<string> $spaceIds the spaces (ids exactly as stored)
+     *
+     * @return list<WikiTrashBatch>
+     */
+    public function entriesOf(array $spaceIds, int $offset = 0, int $limit = 50): array
+    {
+        if (!$this->trash instanceof WikiTrashBatchReaderInterface || $spaceIds === []) {
+            return [];
+        }
+        $offset = max(0, min($offset, self::MAX_ENTRIES_OFFSET));
+        $limit  = max(1, min($limit, self::MAX_ENTRIES));
+        $read   = $offset + $limit;
+        $roots  = $this->trash->rootsOf($spaceIds, $read);
+        $sizes  = $this->trash->batchSizes(array_values(array_map(static fn (WikiTrashEntry $root): string => $root->getBatchId(), $roots)));
+        $days   = [];
+        $rows   = [];
+        foreach ($roots as $root) {
+            $page   = $root->getPage();
+            $space  = $page->getSpace();
+            $rows[] = new WikiTrashBatch(
+                WikiTrashKind::Page,
+                $root->getBatchId(),
+                $space->getId(),
+                $space->getSlug(),
+                $page->getTitle(),
+                $sizes[$root->getBatchId()] ?? 1,
+                $root->getDeletedBy(),
+                $root->getDeletedAt(),
+                $root->getDeletedAt()->modify('+' . ($days[$space->getId()] ??= $this->retentionDaysOf($space)) . ' days'),
+                $page->getId(),
+            );
+        }
+        foreach ($this->trash->trashedSpacesOf($spaceIds, $read) as $space) {
+            $trashedAt = $space->getTrashedAt() ?? $space->getUpdatedAt();
+            $rows[]    = new WikiTrashBatch(
+                WikiTrashKind::Space,
+                (string) $space->getTrashBatchId(),
+                $space->getId(),
+                $space->getSlug(),
+                $space->getName(),
+                $space->getTrashPageCount(),
+                $space->getTrashedBy(),
+                $trashedAt,
+                $trashedAt->modify('+' . ($days[$space->getId()] ??= $this->retentionDaysOf($space)) . ' days'),
+            );
+        }
+        usort($rows, static fn (WikiTrashBatch $a, WikiTrashBatch $b): int => $b->trashedAt <=> $a->trashedAt ?: strcmp($a->batchId, $b->batchId));
+
+        return array_slice($rows, $offset, $limit);
     }
 
     /**

@@ -22,6 +22,10 @@ use function in_array;
  * - `Manage` on the space itself (rename, unarchive, purge): as the inner checker decides. On a page: refused.
  * - Every other action (create, edit, archive, restore, delete, purge from the trash, import, comment, …): refused.
  *
+ * 2.4: a space in the trash (`trash.enabled`) is refused every action, to everyone: it is absent from every read path
+ * built on the checker (lists, tree, search, links, favourites, recents, AI, export, API) until it is restored. Who may
+ * trash and restore it is asked of the inner checker through {@see self::isGrantedWhateverTheState()}.
+ *
  * An active space is decided by the inner checker alone. Stateless.
  */
 final readonly class WikiArchivedSpaceAccessChecker implements WikiSpaceAccessCheckerInterface
@@ -35,6 +39,9 @@ final readonly class WikiArchivedSpaceAccessChecker implements WikiSpaceAccessCh
 
     public function isGranted(UserInterface $user, WikiAction $action, WikiSpace $space, ?WikiPage $page = null): bool
     {
+        if ($space->isTrashed()) {
+            return false;
+        }
         if (!$space->isArchived()) {
             return $this->inner->isGranted($user, $action, $space, $page);
         }
@@ -45,5 +52,14 @@ final readonly class WikiArchivedSpaceAccessChecker implements WikiSpaceAccessCh
         return in_array($action, self::READ_ACTIONS, true)
             && $this->inner->isGranted($user, WikiAction::Manage, $space)
             && $this->inner->isGranted($user, $action, $space, $page);
+    }
+
+    /**
+     * 2.4: the inner checker's answer, whatever the archived or trashed state of the space: what the space trash asks
+     * (`Manage` and `Delete` on the space) to trash and restore it, since a trashed space is refused everything here.
+     */
+    public function isGrantedWhateverTheState(UserInterface $user, WikiAction $action, WikiSpace $space): bool
+    {
+        return $this->inner->isGranted($user, $action, $space);
     }
 }

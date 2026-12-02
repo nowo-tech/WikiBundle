@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added](#added-2-4-0-unreleased)
+  - [Changed](#changed-2-4-0-unreleased)
 - [[2.3.0] - 2026-11-29](#230---2026-11-29)
   - [Added (Unreleased)](#added-unreleased)
 - [[2.2.0] - 2026-11-29](#220---2026-11-29)
@@ -332,9 +334,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<a id="added-2-4-0-unreleased"></a>
+
+### Added
+
+- **Space trash** (`trash.enabled`, Beacon spec 274 block B, WK-TRASH): `WikiSpaceLifecycleInterface::trashSpace()` /
+  `restoreSpace()` make deleting a space reversible like a page. A trashed space is archived too and absent from every
+  read path for everyone (space lists and tree, search and `content_text`, backlinks and the reference index,
+  favourites, recents, page links and mentions, the export, the AI context, published articles, the REST API, the host
+  read ports `WikiSpaceQueryInterface` / `WikiPageQueryInterface`); its rows stay until a purge, and pages already in the
+  page trash keep their own batch. Trash and restore need `View`, `Manage` and `Delete` asked of the application's
+  checker whatever the state (overridable by `nowo_wiki.space.access_check`, new actions `Trash` / `Restore`); the
+  purge goes through `WikiSpacePurger` batch by batch (`WikiTrashService::purge()` with the space's batch id, the
+  retention). New columns (only with the trash on): `wiki_spaces.trashed_at`, `trashed_by`, `trash_batch_id`,
+  `trash_was_archived`, `trash_page_count`, `wiki_page_trash.deleted_by` — see UPGRADING.
+- **Retention per space**: `trash.retention_resolver` (`WikiTrashRetentionInterface::retentionDays(WikiSpaceSnapshot)`,
+  default `trash.retention_days`), asked per space on every run of `purgeExpired()` / `wiki:trash:purge` and on the trash
+  page, which now shows when each deletion is purged; never memoised across requests (FrankenPHP worker mode).
+- **Restore check**: `nowo_wiki.trash.restore_check` (`WikiTrashRestoreCheckEvent::refuse()`) before every page or space
+  restore (web, API, host); a refusal throws `WikiTrashRestoreRefusedException` and writes nothing.
+- **Common trash page**: `WikiTrashService::entriesOf(list<string> $spaceIds, int $offset, int $limit)` lists the page
+  batches and trashed spaces of several spaces in one list (`WikiTrashBatch`: kind, title, pages, trashed by / at, purge
+  date); access stays the host's.
+- **REST API** (Beacon spec 274 block C): `POST /wikis/{wiki}/pages/{page}/trash`, `GET /wikis/{wiki}/trash`,
+  `POST /wikis/{wiki}/trash/{batch}/restore` (`TrashEntry`), audited as `page.trash` / `page.trash_restore`; operations
+  `WikiApiPageWriteOperations::trash()`, `restoreTrashed()`, `trashEntries()`. `Delete` at Edit (own pages) and Full, as
+  archive; never a purge.
+- Personal data: the comment erasure also forgets who trashed pages or spaces (`WikiTrashErasureListener`); the export
+  lists what the person trashed (`trash`) and marks comments `in_trash`.
+
+<a id="changed-2-4-0-unreleased"></a>
+
 ### Changed
 
 - Demo: Symfony 8.2.
+- `WikiTrashEvent` carries `kind` (`WikiTrashKind`, default `page`); the trash event names also announce space batches.
+- `wiki:export` answers "not found" for a space in the trash.
 
 
 ## [2.3.0] - 2026-11-29

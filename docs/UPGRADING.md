@@ -2,6 +2,10 @@
 
 ## Table of contents
 
+- [To 2.4.0](#to-240)
+  - [Schema (only with `trash.enabled`)](#schema-only-with-trashenabled)
+  - [What changes for every host](#what-changes-for-every-host)
+  - [Space trash (opt-in use)](#space-trash-opt-in-use)
 - [To 2.3.0](#to-230)
   - [Published spaces (opt-in)](#published-spaces-opt-in)
   - [Schema (only with `published_spaces.enabled`)](#schema-only-with-published_spacesenabled)
@@ -154,6 +158,87 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.4.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+No configuration change is required and nothing of the page trash changes. Hosts **with `trash.enabled: true`** add
+six columns (below) before they deploy: the bundle maps them as soon as the trash is on. Without the trash nothing is
+mapped and there is nothing to migrate.
+
+### Schema (only with `trash.enabled`)
+
+Five nullable / defaulted columns on the spaces table (the space trash) and one on the trash table (who deleted a page
+batch). With the default `table_prefix` (`wiki`); replace the prefix with yours. Generate a migration with
+`doctrine:migrations:diff`, or run the statements of your platform:
+
+MySQL / MariaDB:
+
+```sql
+ALTER TABLE wiki_spaces ADD trashed_at DATETIME DEFAULT NULL, ADD trashed_by VARCHAR(128) DEFAULT NULL, ADD trash_batch_id VARCHAR(36) DEFAULT NULL, ADD trash_was_archived TINYINT(1) DEFAULT 0 NOT NULL, ADD trash_page_count INT DEFAULT 0 NOT NULL;
+ALTER TABLE wiki_page_trash ADD deleted_by VARCHAR(128) DEFAULT NULL;
+```
+
+PostgreSQL:
+
+```sql
+ALTER TABLE wiki_spaces ADD trashed_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD trashed_by VARCHAR(128) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD trash_was_archived BOOLEAN DEFAULT false NOT NULL;
+ALTER TABLE wiki_spaces ADD trash_page_count INT DEFAULT 0 NOT NULL;
+ALTER TABLE wiki_page_trash ADD deleted_by VARCHAR(128) DEFAULT NULL;
+```
+
+SQLite:
+
+```sql
+ALTER TABLE wiki_spaces ADD COLUMN trashed_at DATETIME DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD COLUMN trashed_by VARCHAR(128) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD COLUMN trash_batch_id VARCHAR(36) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD COLUMN trash_was_archived BOOLEAN DEFAULT 0 NOT NULL;
+ALTER TABLE wiki_spaces ADD COLUMN trash_page_count INTEGER DEFAULT 0 NOT NULL;
+ALTER TABLE wiki_page_trash ADD COLUMN deleted_by VARCHAR(128) DEFAULT NULL;
+```
+
+No space is in the trash after the migration; page batches deleted before 2.4 have no `deleted_by` (null).
+
+### What changes for every host
+
+- `WikiTrashEvent` gains the last constructor argument `kind` (`WikiTrashKind::Page` by default): existing listeners
+  keep their payload. With the space trash in use, `nowo_wiki.page.trashed`, `nowo_wiki.trash.restored` and
+  `nowo_wiki.trash.purged` also fire for a whole space (`kind` = `space`): a listener that only handles page batches
+  checks `$event->kind`.
+- Every restore from the trash (web, API, host) first dispatches the new `nowo_wiki.trash.restore_check`
+  (`WikiTrashRestoreCheckEvent`); without a listener nothing changes.
+- `WikiSpaceLifecycleAction` gains the cases `Trash` and `Restore`, `WikiSpaceStateException` the reason `TRASHED`
+  (an unarchive of a trashed space). A `nowo_wiki.space.access_check` listener with an exhaustive `match` over the
+  actions adds them (or a `default` arm).
+- `WikiSpaceLifecycleInterface` gains `trashSpace()` and `restoreSpace()` (a host implementing the interface itself
+  adds them); `WikiSpaceSnapshot` gains the last constructor argument `trashedAt` (default `null`) and `isTrashed()`.
+- REST API (with `api.enabled` and `trash.enabled`): three new routes (`POST …/pages/{page}/trash`, `GET …/trash`,
+  `POST …/trash/{batch}/restore`) and `WikiAction::Delete` is now allowed at the Edit (own pages) and Full levels —
+  your checker is asked `Delete` for them, as the web UI asks it. `Purge` stays refused at every level.
+- The trash page shows when each deletion is purged ("Deleted for good on …", key `wiki.trash.purge_on`; the
+  retention of the space).
+
+### Space trash (opt-in use)
+
+```yaml
+nowo_wiki:
+    trash:
+        enabled: true
+        retention_resolver: App\Wiki\ProjectTrashRetention # optional: WikiTrashRetentionInterface, days per space
+```
+
+Call `WikiSpaceLifecycleInterface::trashSpace()` where you deleted a space for good (`purgeSpace()`), offer
+`restoreSpace()`, and list `WikiTrashService::entriesOf()` on a common trash page — see
+[USAGE › Space trash](USAGE.md#space-trash-24). Keep `wiki:trash:purge` scheduled: it now purges trashed spaces too
+(through the space purger, outside any transaction).
 
 ## To 2.3.0
 

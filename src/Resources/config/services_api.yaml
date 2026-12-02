@@ -85,6 +85,7 @@ services:
             $collab: '@?Nowo\WikiBundle\Collaboration\WikiCollabService'
             $mover: '@?Nowo\WikiBundle\Service\WikiPageMover'
             $logger: '@?logger'
+            $trash: '@?Nowo\WikiBundle\Trash\WikiTrashService'
         tags:
             - { name: monolog.logger, channel: nowo_wiki }
 

@@ -209,6 +209,9 @@ use Nowo\WikiBundle\Transaction\WikiConflictAnswer;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureConflictFormatter;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureSubscriber;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
+use Nowo\WikiBundle\Trash\WikiConfiguredTrashRetention;
+use Nowo\WikiBundle\Trash\WikiTrashErasureListener;
+use Nowo\WikiBundle\Trash\WikiTrashRetentionInterface;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\SessionWikiTreeStateStore;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
@@ -1265,8 +1268,11 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$entityManager', $entityManager));
         $container->setAlias(WikiCommentRepositoryInterface::class, DoctrineOrmWikiCommentRepository::class);
         // EI-L5: the trash purge deletes the comments of purged pages explicitly.
+        $trashReader = null;
         if ($container->hasDefinition(DoctrineOrmWikiTrashRepository::class)) {
             $container->getDefinition(DoctrineOrmWikiTrashRepository::class)->setArgument('$comments', new Reference(WikiCommentRepositoryInterface::class));
+            // 2.4: the personal-data export lists what the person put in the trash and marks trashed comments.
+            $trashReader = new Reference(DoctrineOrmWikiTrashRepository::class);
         }
 
         $collab = $config['collaboration']['enabled'];
@@ -1292,6 +1298,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$userClasses', new Reference(WikiUserClassPolicy::class))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$trash', $trashReader)
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setDefinition(WikiCommentsPanel::class, (new Definition(WikiCommentsPanel::class))
             ->setArgument('$comments', new Reference(WikiCommentService::class))
@@ -1417,6 +1424,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->setArgument('$slugRule', new Reference(WikiSpaceSlugRule::class))
             ->setArgument('$iconPrefixes', '%nowo_wiki.space_icon.accepted_prefixes%')
+            ->setArgument('$trashEnabled', $trash['enabled'])
+            ->setArgument('$retention', $trash['enabled'] ? new Reference(WikiTrashRetentionInterface::class) : null)
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setAlias(WikiSpaceLifecycleInterface::class, WikiSpaceLifecycle::class)->setPublic(true);
 
@@ -1538,7 +1547,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class)));
         $container->setAlias(WikiPageAccessInterface::class, WikiPageAccess::class)->setPublic(true);
         $container->setDefinition(WikiSpaceQuery::class, (new Definition(WikiSpaceQuery::class))
-            ->setArgument('$runner', $runner));
+            ->setArgument('$runner', $runner)
+            ->setArgument('$trashEnabled', $config['trash']['enabled']));
         $container->setAlias(WikiSpaceQueryInterface::class, WikiSpaceQuery::class)->setPublic(true);
         $container->setDefinition(WikiPageQuery::class, (new Definition(WikiPageQuery::class))
             ->setArgument('$runner', $runner)
@@ -1547,7 +1557,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$references', new Reference(WikiMarkdownReferenceExtractor::class))
             ->setArgument('$backlinkIndex', $backlinks['enabled'])
             ->setArgument('$candidates', $backlinks['candidates'])
-            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$trashEnabled', $config['trash']['enabled']));
         $container->setAlias(WikiPageQueryInterface::class, WikiPageQuery::class)->setPublic(true);
     }
 
@@ -1559,11 +1570,18 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerTrash(ContainerBuilder $container, array $config, Reference $entityManager): void
     {
-        /** @var array{enabled: bool, retention_days: int} $trash */
+        /** @var array{enabled: bool, retention_days: int, retention_resolver: string|null} $trash */
         $trash = $config['trash'];
         if (!$trash['enabled']) {
             return;
         }
+        // 2.4: the retention per space (the host's resolver, or retention_days for every space).
+        $container->setDefinition(WikiConfiguredTrashRetention::class, (new Definition(WikiConfiguredTrashRetention::class))
+            ->setArgument('$days', $trash['retention_days']));
+        $container->setAlias(WikiTrashRetentionInterface::class, $trash['retention_resolver'] ?? WikiConfiguredTrashRetention::class);
+        $container->setDefinition(WikiTrashErasureListener::class, (new Definition(WikiTrashErasureListener::class))
+            ->setArgument('$trash', new Reference(DoctrineOrmWikiTrashRepository::class))
+            ->addTag('kernel.event_listener', ['event' => WikiEvents::COMMENT_AUTHOR_ERASED, 'method' => 'onAuthorErased']));
 
         $container->setDefinition(DoctrineOrmWikiTrashRepository::class, (new Definition(DoctrineOrmWikiTrashRepository::class))
             ->setArgument('$entityManager', $entityManager));
@@ -1578,6 +1596,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$retentionDays', $trash['retention_days'])
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$retention', new Reference(WikiTrashRetentionInterface::class))
+            ->setArgument('$lifecycle', new Reference(WikiSpaceLifecycleInterface::class))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
     }
 

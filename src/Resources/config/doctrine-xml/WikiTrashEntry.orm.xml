@@ -16,6 +16,7 @@
         <field name="root" type="boolean" column="is_root"/>
         <field name="wasArchived" type="boolean" column="was_archived"/>
         <field name="deletedAt" type="datetime_immutable" column="deleted_at"/>
+        <field name="deletedBy" type="string" column="deleted_by" length="128" nullable="true"/>
         <many-to-one field="page" target-entity="Nowo\WikiBundle\Entity\WikiPage">
             <join-column name="page_id" nullable="false" on-delete="CASCADE"/>
         </many-to-one>

@@ -49,6 +49,19 @@ final class WikiExportCommandTest extends TestCase
         self::assertStringContainsString('not found', $tester->getDisplay());
     }
 
+    public function testFailsForASpaceInTheTrash(): void
+    {
+        // 2.4: a trashed space is absent from the export (restore it first).
+        $space = $this->spaceWithPage();
+        $space->moveToTrash('00000000-0000-4000-8000-000000000001', null, 1);
+
+        $tester = new CommandTester($this->command(space: $space));
+        $status = $tester->execute(['space' => 'docs', 'target' => sys_get_temp_dir() . '/wiki-export-test']);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertStringContainsString('not found', $tester->getDisplay());
+    }
+
     public function testExportsToDirectory(): void
     {
         $space  = $this->spaceWithPage();
