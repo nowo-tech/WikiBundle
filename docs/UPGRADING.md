@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.5.0](#to-250)
 - [To 2.4.0](#to-240)
   - [Schema (only with `trash.enabled`)](#schema-only-with-trashenabled)
   - [What changes for every host](#what-changes-for-every-host)
@@ -158,6 +159,26 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.5.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+Additive, no schema change. The history provenance ("via MCP") gets `data-channel="<web|app|api|mcp|cli>"` and a
+decorative icon before the text (the text stays, and is also the `title`). Rename or remove the icons with
+`nowo_wiki.history.write_channel_icons` (`null` = no icon for that channel); the defaults are Tabler icons, drawn when
+the UiKit icon set can draw them. A host may now return the new `WikiWriteProvenance::CHANNEL_CLI` (`cli`) for console
+commands, workers and imports. Nothing to change if you override `page_history.html.twig`'s provenance span only for
+styling; add `data-channel` there if you want it.
+
+The icons are drawn by the UiKit icon set of the host: with `tabler-icons` as `ti ti-<name>`; with `ux_icon` through
+`symfony/ux-icons`, so the `tabler` set must resolve (install `ux-icons/tabler` or the iconify set, or configure
+`ux_icons.ignore_not_found`, or set the icons to `null`), otherwise the history page throws `IconNotFoundException`;
+with `bootstrap-icons` the `tabler:` defaults draw nothing, so override them with `bi:` names (e.g. `bi:robot`,
+`bi:globe`, `bi:terminal`).
 
 ## To 2.4.0
 

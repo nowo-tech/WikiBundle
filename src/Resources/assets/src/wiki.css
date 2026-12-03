@@ -1125,6 +1125,11 @@
   margin-inline-start: auto;
 }
 
+/* 2.5.0: write-channel icon before "via <channel>" in the history. */
+.nowo-wiki-provenance__icon {
+  margin-inline-end: 0.25em;
+}
+
 /* 1.16: author with avatar (history, comments). */
 .nowo-wiki-author {
   display: inline-flex;

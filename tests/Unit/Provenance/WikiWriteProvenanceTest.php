@@ -43,7 +43,7 @@ final class WikiWriteProvenanceTest extends TestCase
      */
     public static function refusedChannels(): iterable
     {
-        yield 'unknown' => ['cli'];
+        yield 'unknown' => ['fax'];
         yield 'case' => ['API'];
         yield 'padded' => [' api'];
         yield 'empty' => [''];

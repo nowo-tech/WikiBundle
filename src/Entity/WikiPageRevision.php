@@ -233,7 +233,7 @@ class WikiPageRevision
     }
 
     /**
-     * The channel of the write (spec 234): web, app, api or mcp; null when not recorded.
+     * The channel of the write (spec 234): one of WikiWriteProvenance::CHANNELS (web, app, api, mcp, cli); null when not recorded.
      */
     public function getChannel(): ?string
     {

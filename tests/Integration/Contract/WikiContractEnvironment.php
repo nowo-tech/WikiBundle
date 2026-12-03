@@ -19,6 +19,9 @@ use function dirname;
  */
 trait WikiContractEnvironment
 {
+    /** 2.5.0 `history.write_channel_icons` of the contract Twig environment (empty: no icon, as before). */
+    protected static array $writeChannelIcons = [];
+
     protected static function templatePaths(): array
     {
         return ['NowoWikiBundle' => dirname(__DIR__, 3) . '/src/Resources/views'];
@@ -50,7 +53,7 @@ trait WikiContractEnvironment
      */
     protected function configureWikiTwig(Environment $twig): void
     {
-        $twig->addExtension(new WikiHtmlTwigExtension(new WikiHtmlSanitizer()));
+        $twig->addExtension(new WikiHtmlTwigExtension(new WikiHtmlSanitizer(), writeChannelIcons: self::$writeChannelIcons));
         $twig->addFunction(new TwigFunction('nowo_tiptap_editor_asset_path', static fn (string $path): string => 'tiptap/' . $path));
         $twig->addFunction(new TwigFunction('nowo_tiptap_editor_asset_package', static fn (): ?string => null));
         // 1.16: the read-only Milkdown mount of commenters (Milkdown >= 1.6).

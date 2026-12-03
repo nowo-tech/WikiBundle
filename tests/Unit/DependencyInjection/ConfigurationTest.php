@@ -63,6 +63,38 @@ final class ConfigurationTest extends TestCase
         self::assertSame(WikiManageController::DEFAULT_PAGINATION, $config['pagination']);
     }
 
+    public function testWriteChannelIconsDefaultsAndOverrides(): void
+    {
+        $defaults = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User']]);
+        self::assertSame(['web' => 'tabler:world', 'app' => 'tabler:device-desktop', 'api' => 'tabler:api', 'mcp' => 'tabler:robot', 'cli' => 'tabler:terminal-2'], $defaults['history']['write_channel_icons']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [[
+            'user_class' => 'App\\Entity\\User',
+            'history'    => ['write_channel_icons' => ['mcp' => 'bi:robot', 'web' => null, 'cli' => '']],
+        ]]);
+        self::assertEquals(['web' => null, 'app' => 'tabler:device-desktop', 'api' => 'tabler:api', 'mcp' => 'bi:robot', 'cli' => ''], $config['history']['write_channel_icons']);
+    }
+
+    public function testWriteChannelIconsRejectABadName(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('Invalid icon name');
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'history' => ['write_channel_icons' => ['mcp' => 'tabler:Robot X']]]]);
+    }
+
+    public function testWriteChannelIconsRejectANonString(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('Expected an icon name (string) or null');
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'history' => ['write_channel_icons' => ['api' => true]]]]);
+    }
+
+    public function testWriteChannelIconsRejectAnUnknownChannel(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'history' => ['write_channel_icons' => ['fax' => 'tabler:phone']]]]);
+    }
+
     public function testTabIconsCanBeRenamedOrRemoved(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [[

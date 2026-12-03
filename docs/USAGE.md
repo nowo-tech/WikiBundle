@@ -1212,7 +1212,7 @@ new revision (page create, save, restore, conversion to Markdown, imports), at w
 
 | Column (`wiki_page_revisions`) | Value |
 | ------------------------------ | ----- |
-| `channel` `VARCHAR(8) NULL` | `web`, `app`, `api` or `mcp` (`WikiWriteProvenance::CHANNELS`; anything else is refused by the value object) |
+| `channel` `VARCHAR(8) NULL` | one of `WikiWriteProvenance::CHANNELS` (`web`, `app`, `api`, `mcp`, `cli`; anything else is refused by the value object) |
 | `actor_label` `VARCHAR(120) NULL` | the host's plain-text label (a token name; never a secret, a login or an e-mail): control characters removed, whitespace collapsed, **truncated** to 120 characters (in the value object and again in the entity) |
 
 The actor id is the revision `author` the bundle already stores. The history shows "via MCP · <label>" after the
@@ -1231,6 +1231,11 @@ author (escaped; nothing when not recorded), the API answers `channel` / `token_
 >
 > The channel is categorical and is always shown. Comments carry no provenance. The label is user text: a user can
 > call a token "Agent" or "Former person", so never treat it as a verified role (badges come from the badge provider).
+
+2.5.0: `WikiWriteProvenance::CHANNEL_CLI` (`cli`) is for console commands, workers and imports. The provenance span in
+the history carries `data-channel="<channel>"` (only for these five values) and a decorative icon from
+`history.write_channel_icons` (`aria-hidden`; the text stays and is the `title`; `null` = no icon; a row without a
+channel has neither). Style it with `.nowo-wiki-provenance__icon` or `[data-channel="mcp"]`.
 
 Decide the channel from the **request path** (your web UI, your app, your API firewall, your MCP endpoint), never from
 a header, field or parameter the client sends; resolve it per call (no per-request value in a service property).

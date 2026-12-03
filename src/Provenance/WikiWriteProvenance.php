@@ -13,7 +13,7 @@ use function sprintf;
 
 /**
  * Spec 234: where a write came from, as the host's {@see WikiWriteProvenanceProviderInterface} says — the
- * channel (`web`, `app`, `api` or `mcp`, decided by the host from the request path, never from client input) and a
+ * channel (`web`, `app`, `api`, `mcp` or `cli`, decided by the host from the request path, never from client input) and a
  * plain-text actor label (a token name or a host label; never a secret, a login or an e-mail address).
  *
  * The channel is refused when it is not in the allow-list. The actor label is personal data: it is cut to
@@ -27,8 +27,11 @@ final readonly class WikiWriteProvenance
     public const CHANNEL_API = 'api';
     public const CHANNEL_MCP = 'mcp';
 
+    /** 2.5.0: console commands, workers and imports. */
+    public const CHANNEL_CLI = 'cli';
+
     /** The allowed channels. */
-    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_APP, self::CHANNEL_API, self::CHANNEL_MCP];
+    public const CHANNELS = [self::CHANNEL_WEB, self::CHANNEL_APP, self::CHANNEL_API, self::CHANNEL_MCP, self::CHANNEL_CLI];
 
     /** Characters kept of the actor label (the column length). */
     public const MAX_LABEL = 120;

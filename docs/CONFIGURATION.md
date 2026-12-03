@@ -383,6 +383,12 @@ nowo_wiki:
         session_minutes: 30    # saves by the same author less than this apart form one session
         show_names: false      # true = display names that say nothing about the login, else "Editor xxxx"
         show_actor_labels: ~   # spec 234: token names beside real names only (null = follow show_names)
+        write_channel_icons:   # 2.5.0: icon before "via <channel>" in the history (null / '' = none)
+            web: 'tabler:world'
+            app: 'tabler:device-desktop'
+            api: 'tabler:api'
+            mcp: 'tabler:robot'
+            cli: 'tabler:terminal-2'
         retention_days: 30     # wiki:history:thin thins older revisions to one per session and day (D-W6)
 ```
 
@@ -392,6 +398,7 @@ nowo_wiki:
 | `history.session_minutes` | 30 | Gap (1–1440 minutes) that ends a session of saves by one author |
 | `history.show_names` | `false` | Show safe display names (`getDisplayName()` / `getName()`, the co-editing rule) instead of opaque labels |
 | `history.show_actor_labels` | `null` (= `show_names`) | Spec 234 (audit PQ-M1): show a write's actor label (token name) in the history and the API `token_name`, only beside an author shown under a real name and only when it passes the same safe-name rule; never beside an opaque "Editor xxxx". The author always sees their own labels |
+| `history.write_channel_icons.<web\|app\|api\|mcp\|cli>` | `tabler:world`, `tabler:device-desktop`, `tabler:api`, `tabler:robot`, `tabler:terminal-2` | 2.5.0: `[prefix:]name` icon drawn (decorative, `aria-hidden`) before the "via <channel>" text of a history row; `null` or `""` = no icon. The row's span carries `data-channel` for the five known channels only; an unknown stored channel is text only Icon set: `tabler-icons` draws `tabler:` names; `ux_icon` needs the `tabler` set to resolve (or `ux_icons.ignore_not_found`, or `null` icons) else the history page throws `IconNotFoundException`; `bootstrap-icons` draws nothing for `tabler:` defaults, so use `bi:` names. |
 | `history.retention_days` | 30 | Age at which `wiki:history:thin` thins revisions |
 | `history.rendered_diff` | `false` | 1.45, needs `editor.type: milkdown`: *Compare* shows the editor's rendered diff of two Markdown revisions (blocks matched, a changed paragraph diffed word by word), rendered for the viewer and sanitized; HTML revisions keep the line diff. Literal boolean |
 | `routes.page_version_save` | `…/pages/{pageSlug}/versions/new` | *Save version* (GET form, POST + CSRF) |

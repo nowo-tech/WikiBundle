@@ -414,6 +414,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.space_icon.allowed_prefixes', array_values($config['space_icon']['allowed_prefixes']));
         $container->setParameter('nowo_wiki.page_icon.form_field', $config['page_icon']['form_field']);
         $container->setParameter('nowo_wiki.icon_picker', self::iconPicker($config));
+        $container->setParameter('nowo_wiki.history.write_channel_icons', $config['history']['write_channel_icons']);
         $container->setParameter('nowo_wiki.space_icon.accepted_prefixes', self::iconPicker($config)['space']['prefixes']);
         $container->setParameter('nowo_wiki.space_icon.picker', self::iconPicker($config)['space']['picker']);
         $container->setParameter('nowo_wiki.page_icon.accepted_prefixes', self::iconPicker($config)['page']['prefixes']);

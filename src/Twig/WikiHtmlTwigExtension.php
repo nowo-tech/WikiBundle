@@ -8,6 +8,7 @@ use Nowo\MilkdownEditorBundle\Markdown\HeadingAnchorLinks;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiFilePreviewFrames;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiMilkdownIconHydrator;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiMilkdownRichContent;
+use Nowo\WikiBundle\Provenance\WikiWriteProvenance;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Ui\WikiTabActions;
 use Nowo\WikiBundle\Util\WikiDateFormat;
@@ -47,6 +48,7 @@ final class WikiHtmlTwigExtension extends AbstractExtension
      * @param WikiMilkdownRichContent|null $richContent read-side assets of the dialect (1.13, milkdown)
      * @param WikiFilePreviewFrames|null $previewFrames puts back the file preview frames of this request after sanitizing (1.28, milkdown)
      * @param array<string, array{picker?: string}> $iconPicker 1.39 `nowo_wiki.icon_picker` (which icon fields use the IconSelector picker)
+     * @param array<string, string|null> $writeChannelIcons 2.5.0 `history.write_channel_icons` (an icon name per write channel, null = none)
      */
     public function __construct(
         private readonly WikiHtmlSanitizerInterface $sanitizer,
@@ -54,6 +56,7 @@ final class WikiHtmlTwigExtension extends AbstractExtension
         private readonly ?WikiMilkdownRichContent $richContent = null,
         private readonly ?WikiFilePreviewFrames $previewFrames = null,
         private readonly array $iconPicker = [],
+        private readonly array $writeChannelIcons = [],
     ) {
     }
 
@@ -90,7 +93,23 @@ final class WikiHtmlTwigExtension extends AbstractExtension
             new TwigFunction('nowo_wiki_icon_emoji', WikiSpaceIcon::emojiOf(...)),
             // 1.39: whether a page or space icon field uses the IconSelector picker (its script is then loaded).
             new TwigFunction('nowo_wiki_icon_picker', $this->usesIconPicker(...)),
+            // 2.5.0: a stored write channel when it is one of the known five, else null (never an arbitrary value).
+            new TwigFunction('nowo_wiki_write_channel', WikiWriteProvenance::channelOrNull(...)),
+            // 2.5.0: the configured icon of a known write channel, or null (none configured, unknown channel).
+            new TwigFunction('nowo_wiki_write_channel_icon', $this->writeChannelIcon(...)),
         ];
+    }
+
+    /**
+     * 2.5.0 (`history.write_channel_icons`): the icon of a known write channel, or null (no icon configured, or a
+     * channel outside {@see WikiWriteProvenance::CHANNELS}).
+     */
+    public function writeChannelIcon(?string $channel): ?string
+    {
+        $channel = WikiWriteProvenance::channelOrNull($channel);
+        $icon    = $channel === null ? null : ($this->writeChannelIcons[$channel] ?? null);
+
+        return $icon === '' ? null : $icon;
     }
 
     /**
