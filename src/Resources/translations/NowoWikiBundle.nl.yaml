@@ -199,6 +199,7 @@ wiki:
       app: "App"
       api: "API"
       mcp: "MCP"
+      cli: "Console"
     session_column: "Opslagen in sessie"
     save_version: "Versie opslaan"
     save_version_title: "Versie van %title% opslaan"

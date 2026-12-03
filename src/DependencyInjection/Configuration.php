@@ -387,6 +387,17 @@ final class Configuration implements ConfigurationInterface
                             ->validate()->ifTrue(static fn (mixed $value): bool => $value !== null && !is_bool($value))->thenInvalid('history.show_actor_labels must be true, false or null.')->end()
                         ->end()
                         ->integerNode('retention_days')->info('Revisions older than this are thinned by wiki:history:thin to one per session and day; named versions and the current revision are kept (D-W6).')->min(1)->max(36500)->defaultValue(30)->end()
+                        ->arrayNode('write_channel_icons')
+                            ->info('2.5.0 (Beacon 2026-12-02): the icon drawn before "via <channel>" on a history row that records where the write came from (`web`, `app`, `api`, `mcp`, `cli`), as "[prefix:]name" (tabler:robot); decorative (aria-hidden), the translated channel stays as the text and the title. null or "" = no icon for that channel. A channel not listed here (or a stored value outside the five) shows the text only.')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->append($this->channelIconNode('web', 'tabler:world'))
+                                ->append($this->channelIconNode('app', 'tabler:device-desktop'))
+                                ->append($this->channelIconNode('api', 'tabler:api'))
+                                ->append($this->channelIconNode('mcp', 'tabler:robot'))
+                                ->append($this->channelIconNode('cli', 'tabler:terminal-2'))
+                            ->end()
+                        ->end()
                         ->booleanNode('rendered_diff')->info('1.45: with editor.type milkdown, Compare shows the editor\'s rendered diff of two Markdown revisions (blocks, then words inside a changed paragraph; rendered for the viewer and sanitized) instead of the line diff. HTML revisions keep the line diff. Off (default): the line diff.')->defaultFalse()->end()
                     ->end()
                 ->end()
@@ -1314,6 +1325,26 @@ final class Configuration implements ConfigurationInterface
             ->validate()
                 ->ifTrue(static fn (mixed $value): bool => is_string($value) && $value !== '' && preg_match(self::TAB_ICON_PATTERN, $value) !== 1)
                 ->thenInvalid('Invalid icon name %s: expected "[prefix:]name" with lowercase letters, digits and single hyphens (e.g. "tabler:file-text", "bi:pencil"), or null / "" for no icon.')
+            ->end();
+
+        return $node;
+    }
+
+    /**
+     * 2.5.0 `history.write_channel_icons.<channel>`: an icon name ({@see self::TAB_ICON_PATTERN}) or null / "" for none.
+     */
+    private function channelIconNode(string $channel, string $default): ScalarNodeDefinition
+    {
+        $node = new ScalarNodeDefinition($channel);
+        $node
+            ->defaultValue($default)
+            ->validate()
+                ->ifTrue(static fn (mixed $value): bool => $value !== null && !is_string($value))
+                ->thenInvalid('Expected an icon name (string) or null, got %s.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (mixed $value): bool => is_string($value) && $value !== '' && preg_match(self::TAB_ICON_PATTERN, $value) !== 1)
+                ->thenInvalid('Invalid icon name %s: expected "[prefix:]name" with lowercase letters, digits and single hyphens (e.g. "tabler:robot"), or null / "" for no icon.')
             ->end();
 
         return $node;

@@ -40,11 +40,71 @@ final class MemberBadgeProvenanceContractTest extends PageContractTestCase
         self::assertStringNotContainsString(self::SCRIPT, $html);
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
         self::assertSame(1, preg_match('#<span class="[^"]*nowo-wiki-member-badge nowo-wiki-member-badge--agent" title="Service &quot;account&quot;" data-testid="wiki-member-badge">Agent</span>#', $html));
-        self::assertSame(1, preg_match('#data-testid="wiki-history-provenance">via MCP · <span class="nowo-wiki-provenance__actor">&lt;script&gt;alert\(1\)&lt;/script&gt; token</span></span>#', $html));
+        self::assertSame(1, preg_match('#data-testid="wiki-history-provenance" data-channel="mcp" title="via MCP">via MCP · <span class="nowo-wiki-provenance__actor">&lt;script&gt;alert\(1\)&lt;/script&gt; token</span></span>#', $html));
         // A row with a channel only, a row with a label only.
-        self::assertSame(1, preg_match('#data-testid="wiki-history-provenance">via Web</span>#', $html));
+        self::assertSame(1, preg_match('#data-testid="wiki-history-provenance" data-channel="web" title="via Web">via Web</span>#', $html));
         self::assertSame(1, preg_match('#data-testid="wiki-history-provenance"><span class="nowo-wiki-provenance__actor">Import job</span></span>#', $html));
         self::assertSame(1, substr_count($html, 'data-testid="wiki-member-badge"'), 'no badge beside a former person');
+    }
+
+    /**
+     * 2.5.0: one decorative icon per known channel, the text kept and used as the title; `null` = no icon; an unknown
+     * stored channel = text only (no data-channel); a legacy row (no channel) = neither attribute nor icon.
+     */
+    public function testTheHistoryDrawsAnIconPerWriteChannel(): void
+    {
+        $icons = ['web' => 'tabler:world', 'app' => 'tabler:device-desktop', 'api' => 'tabler:api', 'mcp' => 'tabler:robot', 'cli' => 'tabler:terminal-2'];
+        foreach ($icons as $channel => $icon) {
+            $html = $this->renderWithChannel($channel, $icons);
+            $name = substr($icon, 7);
+            self::assertSame(1, preg_match('#data-channel="' . $channel . '" title="via [^"]+"><span class="nowo-wiki-provenance__icon" aria-hidden="true"><i class="ti ti-' . $name . '" aria-hidden="true"></i></span>via #', $html), $channel);
+        }
+        self::assertStringContainsString('via CLI', $this->renderWithChannel('cli', $icons));
+    }
+
+    public function testANullIconDrawsNothingButKeepsTheChannel(): void
+    {
+        $html = $this->renderWithChannel('mcp', ['mcp' => null, 'web' => '']);
+
+        self::assertSame(1, preg_match('#data-channel="mcp" title="via MCP">via MCP · <span#', $html));
+        self::assertStringNotContainsString('nowo-wiki-provenance__icon', $html);
+        self::assertStringNotContainsString('nowo-wiki-provenance__icon', $this->renderWithChannel('web', ['web' => '']));
+    }
+
+    public function testAnUnknownChannelIsTextOnly(): void
+    {
+        $html = $this->renderWithChannel('pigeon', ['mcp' => 'tabler:robot']);
+
+        self::assertStringNotContainsString('data-channel', $html);
+        self::assertStringNotContainsString('nowo-wiki-provenance__icon', $html);
+        self::assertStringContainsString('title="via pigeon">via pigeon', $html);
+        self::assertStringNotContainsString('data-channel', $this->renderWithChannel('"><b>x', ['mcp' => 'tabler:robot']));
+        self::assertStringNotContainsString('<b>x', $this->renderWithChannel('"><b>x', ['mcp' => 'tabler:robot']));
+    }
+
+    public function testALegacyRowHasNeitherAttributeNorIcon(): void
+    {
+        $html = $this->renderWithChannel(null, ['mcp' => 'tabler:robot']);
+
+        self::assertStringNotContainsString('data-channel', $html);
+        self::assertStringNotContainsString('nowo-wiki-provenance__icon', $html);
+        self::assertSame(3, substr_count($html, 'data-testid="wiki-history-provenance"><span class="nowo-wiki-provenance__actor">'));
+    }
+
+    /**
+     * @param array<string, string|null> $icons
+     */
+    private function renderWithChannel(?string $channel, array $icons): string
+    {
+        self::$writeChannelIcons = $icons;
+        try {
+            $twig = $this->createTwig();
+        } finally {
+            self::$writeChannelIcons = [];
+        }
+        $twig->addGlobal('nowo_ui_kit_icon_set', 'tabler-icons');
+
+        return $twig->render('@NowoWikiBundle/manage/page_history.html.twig', self::history(true, $channel, true));
     }
 
     public function testWithoutTheHooksTheHistoryRendersAsBefore(): void
@@ -72,7 +132,7 @@ final class MemberBadgeProvenanceContractTest extends PageContractTestCase
     /**
      * @return array<string, mixed>
      */
-    private static function history(bool $hooks): array
+    private static function history(bool $hooks, ?string $channel = null, bool $channelGiven = false): array
     {
         $factory   = PageFixtures::factory();
         $space     = PageFixtures::space('engineering', 'Engineering');
@@ -85,8 +145,8 @@ final class MemberBadgeProvenanceContractTest extends PageContractTestCase
         $page->setCurrentRevision($revisions[0]);
         $entry    = static fn (string $author, array $extra = []): array => ['author' => $author, 'named' => false, 'avatar' => null, 'label' => null, 'saves' => 1, 'deleted' => $author === ''] + $extra;
         $timeline = $hooks ? [
-            4 => $entry('Editor 3f2a', ['badges' => [new WikiMemberBadge('Agent', 'agent', 'Service "account"')], 'channel' => 'mcp', 'actor_label' => self::SCRIPT . ' token']),
-            3 => $entry('Editor 9b1c', ['badges' => [], 'channel' => 'web', 'actor_label' => null]),
+            4 => $entry('Editor 3f2a', ['badges' => [new WikiMemberBadge('Agent', 'agent', 'Service "account"')], 'channel' => $channelGiven ? $channel : 'mcp', 'actor_label' => self::SCRIPT . ' token']),
+            3 => $entry('Editor 9b1c', ['badges' => [], 'channel' => $channelGiven ? $channel : 'web', 'actor_label' => $channelGiven ? 'Row three' : null]),
             // A former person: the timeline gives no label; a badge would not be shown either.
             2 => $entry('', ['badges' => [new WikiMemberBadge('Agent', 'agent')], 'channel' => null, 'actor_label' => 'Import job']),
         ] : [

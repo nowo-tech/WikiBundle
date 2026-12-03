@@ -199,6 +199,7 @@ wiki:
       app: "App"
       api: "API"
       mcp: "MCP"
+      cli: "Consola"
     session_column: "Guardados en la sesión"
     save_version: "Guardar versión"
     save_version_title: "Guardar versión de %title%"

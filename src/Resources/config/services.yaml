@@ -358,6 +358,8 @@ services:
         arguments:
             # 1.39: the icon helpers (nowo_wiki_icon_emoji, nowo_wiki_icon_picker)
             $iconPicker: '%nowo_wiki.icon_picker%'
+            # 2.5.0: the icon per write channel on the history rows
+            $writeChannelIcons: '%nowo_wiki.history.write_channel_icons%'
 
     # 1.39 (page_icon.picker / space_icon.picker: icon_selector): the IconSelector picker; its parent type exists only
     # with nowo-tech/icon-selector-bundle >= 1.6 (the configuration refuses the picker without it).

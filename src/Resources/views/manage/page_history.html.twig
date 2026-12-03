@@ -55,9 +55,14 @@
             {%- elseif row.author_named|default(false) %}<span class="nowo-wiki-author">{{ include('@NowoUiKitBundle/partials/_avatar.html.twig', {name: row.author, src: row.author_avatar|default('') ?: null, size: 'xs', decorative: true, attr: {'data-testid': 'wiki-history-avatar'}}, false) }}<span class="nowo-wiki-author__name">{{ row.author }}</span></span>{% else %}{{ row.author }}{% endif -%}
             {#- Spec 234: the host's badges (escaped value objects) and where the write came from (channel, actor label) -#}
             {%- if row.author_badges|default([]) is not empty and not row.author_deleted|default(false) %}{{ include('@NowoWikiBundle/manage/_member_label_suffix.html.twig', {badges: row.author_badges, bundle: page.bundle}, false) }}{% endif -%}
-            {%- if row.author_channel|default('') != '' or row.author_actor_label|default('') != '' %} <span class="{{ nowo_ui_class('muted', page.bundle) }} nowo-wiki-provenance" data-testid="wiki-history-provenance">
-                {%- if row.author_channel|default('') != '' %}{{ 'wiki.history.provenance'|trans({'%channel%': ('wiki.history.provenance_channel.' ~ row.author_channel)|trans}) }}{% endif -%}
-                {%- if row.author_channel|default('') != '' and row.author_actor_label|default('') != '' %} · {% endif -%}
+            {#- 2.5.0: data-channel only for the five known channels (never an arbitrary stored value); history.write_channel_icons draws a decorative icon before the text, which stays as the title -#}
+            {%- set _channel = row.author_channel|default('') -%}
+            {%- set _known = nowo_wiki_write_channel(_channel) -%}
+            {%- set _via = _channel != '' ? 'wiki.history.provenance'|trans({'%channel%': _known ? ('wiki.history.provenance_channel.' ~ _known)|trans : _channel}) : '' -%}
+            {%- if _channel != '' or row.author_actor_label|default('') != '' %} <span class="{{ nowo_ui_class('muted', page.bundle) }} nowo-wiki-provenance" data-testid="wiki-history-provenance"{% if _known %} data-channel="{{ _known }}"{% endif %}{% if _via != '' %} title="{{ _via }}"{% endif %}>
+                {%- if _known and nowo_wiki_write_channel_icon(_known) %}{{ include('@NowoWikiBundle/manage/_page_icon.html.twig', {icon: nowo_wiki_write_channel_icon(_known), base_class: 'nowo-wiki-provenance__icon'}, false) }}{% endif -%}
+                {%- if _channel != '' %}{{ _via }}{% endif -%}
+                {%- if _channel != '' and row.author_actor_label|default('') != '' %} · {% endif -%}
                 {%- if row.author_actor_label|default('') != '' %}<span class="nowo-wiki-provenance__actor">{{ row.author_actor_label }}</span>{% endif -%}
             </span>{% endif -%}
         </td>

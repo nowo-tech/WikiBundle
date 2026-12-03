@@ -1232,6 +1232,11 @@ author (escaped; nothing when not recorded), the API answers `channel` / `token_
 > The channel is categorical and is always shown. Comments carry no provenance. The label is user text: a user can
 > call a token "Agent" or "Former person", so never treat it as a verified role (badges come from the badge provider).
 
+2.5.0: `WikiWriteProvenance::CHANNEL_CLI` (`cli`) is for console commands, workers and imports. The provenance span in
+the history carries `data-channel="<channel>"` (only for these five values) and a decorative icon from
+`history.write_channel_icons` (`aria-hidden`; the text stays and is the `title`; `null` = no icon; a row without a
+channel has neither). Style it with `.nowo-wiki-provenance__icon` or `[data-channel="mcp"]`.
+
 Decide the channel from the **request path** (your web UI, your app, your API firewall, your MCP endpoint), never from
 a header, field or parameter the client sends; resolve it per call (no per-request value in a service property).
 
