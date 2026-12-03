@@ -1212,7 +1212,7 @@ new revision (page create, save, restore, conversion to Markdown, imports), at w
 
 | Column (`wiki_page_revisions`) | Value |
 | ------------------------------ | ----- |
-| `channel` `VARCHAR(8) NULL` | `web`, `app`, `api` or `mcp` (`WikiWriteProvenance::CHANNELS`; anything else is refused by the value object) |
+| `channel` `VARCHAR(8) NULL` | one of `WikiWriteProvenance::CHANNELS` (`web`, `app`, `api`, `mcp`, `cli`; anything else is refused by the value object) |
 | `actor_label` `VARCHAR(120) NULL` | the host's plain-text label (a token name; never a secret, a login or an e-mail): control characters removed, whitespace collapsed, **truncated** to 120 characters (in the value object and again in the entity) |
 
 The actor id is the revision `author` the bundle already stores. The history shows "via MCP · <label>" after the

@@ -62,6 +62,24 @@ final class MemberBadgeProvenanceContractTest extends PageContractTestCase
         self::assertStringContainsString('via CLI', $this->renderWithChannel('cli', $icons));
     }
 
+    public function testTheIconFollowsTheUiKitIconSet(): void
+    {
+        $icons                   = ['mcp' => 'tabler:robot', 'web' => 'bi:globe'];
+        self::$writeChannelIcons = $icons;
+        try {
+            $twig = $this->createTwig();
+        } finally {
+            self::$writeChannelIcons = [];
+        }
+        $twig->addGlobal('nowo_ui_kit_icon_set', 'bootstrap-icons');
+        $html = $twig->render('@NowoWikiBundle/manage/page_history.html.twig', self::history(true));
+
+        // bootstrap-icons draws bi: names only; the tabler: default of that channel draws nothing, the text stays.
+        self::assertStringContainsString('<i class="bi bi-globe" aria-hidden="true"></i>', $html);
+        self::assertStringNotContainsString('ti ti-robot', $html);
+        self::assertStringContainsString('data-channel="mcp" title="via MCP">via MCP', $html);
+    }
+
     public function testANullIconDrawsNothingButKeepsTheChannel(): void
     {
         $html = $this->renderWithChannel('mcp', ['mcp' => null, 'web' => '']);

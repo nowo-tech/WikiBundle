@@ -95,6 +95,16 @@ final class ApiOpenApiTest extends ApiTestCase
         $this->assertShape('SearchHit', $this->json($this->call('GET', '/search?q=guide'))['hits'][0]);
         $this->assertShape('Diff', $this->json($this->call('GET', $base . '/revisions/1/diff?against=1')));
         $this->assertShape('Error', $this->json($this->call('GET', '/wikis/missing')));
+        // 2.5.0: a console write ('cli') validates against the channel enums.
+        $this->wikiEm()->getConnection()->executeStatement("UPDATE wiki_page_revisions SET channel = 'cli' WHERE page_id = ?", [$page->getId()]);
+        $this->wikiEm()->clear();
+        $this->em()->clear();
+        $cliPage = $this->json($this->call('GET', $base));
+        self::assertSame('cli', $cliPage['channel']);
+        $this->assertShape('Page', $cliPage);
+        $cliRevision = $this->json($this->call('GET', $base . '/revisions/1'));
+        self::assertSame('cli', $cliRevision['channel']);
+        $this->assertShape('Revision', $cliRevision);
         $this->token('reader', 'u-bob', WikiApiLevel::Read);
         $this->assertShape('Page', $this->json($this->call('GET', $base, 'reader')));
     }

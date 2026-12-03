@@ -174,6 +174,12 @@ the UiKit icon set can draw them. A host may now return the new `WikiWriteProven
 commands, workers and imports. Nothing to change if you override `page_history.html.twig`'s provenance span only for
 styling; add `data-channel` there if you want it.
 
+The icons are drawn by the UiKit icon set of the host: with `tabler-icons` as `ti ti-<name>`; with `ux_icon` through
+`symfony/ux-icons`, so the `tabler` set must resolve (install `ux-icons/tabler` or the iconify set, or configure
+`ux_icons.ignore_not_found`, or set the icons to `null`), otherwise the history page throws `IconNotFoundException`;
+with `bootstrap-icons` the `tabler:` defaults draw nothing, so override them with `bi:` names (e.g. `bi:robot`,
+`bi:globe`, `bi:terminal`).
+
 ## To 2.4.0
 
 ```bash

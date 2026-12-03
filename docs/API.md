@@ -170,7 +170,7 @@ Write provenance (spec 234, additive fields; see [USAGE](USAGE.md#member-badges-
 - Pages (lists, bodies, write answers) add `created_by` (the author of the page's oldest stored revision, a person like
   `updated_by`), `channel` and `token_name` of the last write.
 - Revisions add `channel` and `token_name` of that write (`author` is who made it).
-- `channel` is `web`, `app`, `api` or `mcp`, as the host's `WikiWriteProvenanceProviderInterface` recorded it (decided
+- `channel` is `web`, `app`, `api`, `mcp` or `cli` (`WikiWriteProvenance::CHANNELS`), as the host's `WikiWriteProvenanceProviderInterface` recorded it (decided
   by the host from the request path, never from client input; a stored value outside that list reads null). `token_name`
   is the host's actor label: plain text, at most 120 characters, never a secret. Both are null when nothing was
   recorded (no provider, or a write made before the columns existed), and `token_name` is null once its author's

@@ -1782,6 +1782,7 @@ components:
           - app
           - api
           - mcp
+          - cli
           - null
           description: Where the last write came from (spec 234), as the host recorded it; null when not recorded.
         token_name:
@@ -1960,6 +1961,7 @@ components:
           - app
           - api
           - mcp
+          - cli
           - null
           description: Where the write came from (spec 234); null when not recorded.
         token_name:

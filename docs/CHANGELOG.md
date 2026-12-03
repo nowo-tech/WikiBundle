@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.5.0)](#added-250)
 - [[2.4.0] - 2026-12-02](#240---2026-12-02)
   - [Added](#added)
   - [Changed](#changed)
@@ -336,7 +337,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+<a id="added-250"></a>
+
+### Added (2.5.0)
 
 - `WikiWriteProvenance::CHANNEL_CLI` (`cli`: console commands, workers, imports), accepted wherever channels are
   validated (`CHANNELS`, `channelOrNull()`); `wiki.history.provenance_channel.cli` in the 7 locales. The `channel`
@@ -345,7 +348,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gets `data-channel` (only for the five known channels) and a decorative icon (`aria-hidden`) before the text, which
   stays and is also the `title`. Defaults `tabler:world`, `tabler:device-desktop`, `tabler:api`, `tabler:robot`,
   `tabler:terminal-2`; `null` / `""` = no icon. An unknown stored channel shows its (escaped) text only, a legacy row
-  without a channel shows neither attribute nor icon. Twig: `nowo_wiki_write_channel()`, `nowo_wiki_write_channel_icon()`.
+  without a channel shows neither attribute nor icon. The OpenAPI `channel` enums list `cli`. Twig: `nowo_wiki_write_channel()`, `nowo_wiki_write_channel_icon()`.
 
 ## [2.4.0] - 2026-12-02
 
