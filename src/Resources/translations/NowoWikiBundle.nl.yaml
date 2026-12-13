@@ -80,6 +80,18 @@ wiki:
     row: "Verwijderd op %date% · %count% pagina(’s)"
     # 2.4: when the retention of the space purges the deletion.
     purge_on: "Definitief verwijderd op %date%"
+    # 2.6: columns and filter of the trash list
+    column:
+      item: "Onderdeel"
+      pages: "Pagina’s"
+      deleted_by: "Verwijderd door"
+      deleted: "Verwijderd"
+      purge_on: "Definitief verwijderd op"
+    filter:
+      deleted_by: "Verwijderd door"
+      everyone: "Iedereen"
+      me: "Door mij verwijderd"
+      per_page: "Rijen per pagina"
     delete: "Verwijderen"
     delete_confirm_title: "Deze pagina naar de prullenbak verplaatsen?"
     delete_confirm_message: "“%title%” en de subpagina’s gaan naar de prullenbak. Je kunt ze daar terugzetten."

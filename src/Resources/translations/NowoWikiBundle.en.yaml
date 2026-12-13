@@ -80,6 +80,18 @@ wiki:
     row: "Deleted %date% · %count% page(s)"
     # 2.4: when the retention of the space purges the deletion.
     purge_on: "Deleted for good on %date%"
+    # 2.6: columns and filter of the trash list
+    column:
+      item: "Item"
+      pages: "Pages"
+      deleted_by: "Deleted by"
+      deleted: "Deleted"
+      purge_on: "Deleted for good on"
+    filter:
+      deleted_by: "Deleted by"
+      everyone: "Everyone"
+      me: "Deleted by me"
+      per_page: "Rows per page"
     delete: "Delete"
     delete_confirm_title: "Move this page to the trash?"
     delete_confirm_message: "“%title%” and its sub-pages go to the trash. You can restore them from there."

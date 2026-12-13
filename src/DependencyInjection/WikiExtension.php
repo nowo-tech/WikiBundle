@@ -216,6 +216,8 @@ use Nowo\WikiBundle\Trash\WikiTrashRetentionInterface;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\SessionWikiTreeStateStore;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
+use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
+use Nowo\WikiBundle\Ui\WikiDefaultDateFormatter;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
 use Nowo\WikiBundle\User\WikiUserClassPolicy;
@@ -415,6 +417,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.page_icon.form_field', $config['page_icon']['form_field']);
         $container->setParameter('nowo_wiki.icon_picker', self::iconPicker($config));
         $container->setParameter('nowo_wiki.history.write_channel_icons', $config['history']['write_channel_icons']);
+        // 2.6 (trash.filters): the GET filter, server-side sort and paging of the space trash.
+        $container->setParameter('nowo_wiki.trash.filters', $config['trash']['filters'] === true);
         $container->setParameter('nowo_wiki.space_icon.accepted_prefixes', self::iconPicker($config)['space']['prefixes']);
         $container->setParameter('nowo_wiki.space_icon.picker', self::iconPicker($config)['space']['picker']);
         $container->setParameter('nowo_wiki.page_icon.accepted_prefixes', self::iconPicker($config)['page']['prefixes']);
@@ -1838,6 +1842,9 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$layoutTemplate', $templates['layout'])
             ->setArgument('$templates', array_diff_key($templates, ['layout' => true]))
             ->setArgument('$twig', new Reference('twig', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        // 2.6 (web_ui.date_formatter): the host's date format for the trash and the history, else the default one.
+        $container->setDefinition(WikiDefaultDateFormatter::class, new Definition(WikiDefaultDateFormatter::class));
+        $container->setAlias(WikiDateFormatterInterface::class, $config['web_ui']['date_formatter'] ?? WikiDefaultDateFormatter::class);
         $container->setDefinition(WikiPageFactory::class, (new Definition(WikiPageFactory::class))
             ->setArgument('$urlGenerator', new Reference('router'))
             ->setArgument('$routes', $config['routes'])
@@ -1851,7 +1858,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$tabsToolbar', ($config['web_ui']['page_header']['tabs'] ?? 'row') === 'toolbar')
             ->setArgument('$metaInCard', ($config['web_ui']['page_meta'] ?? 'scaffold') === 'card')
             // 1.33: page_header.edit_toolbar (the Edit tab left out of the edit form; a "View page" button).
-            ->setArgument('$editToolbar', ['current_tab' => $layout['edit_current_tab'], 'back' => $layout['edit_back']]));
+            ->setArgument('$editToolbar', ['current_tab' => $layout['edit_current_tab'], 'back' => $layout['edit_back']])
+            ->setArgument('$dateFormatter', new Reference(WikiDateFormatterInterface::class)));
         // 1.31 (web_ui.breadcrumb_current_label, BreadcrumbKit >= 2.17 installed): the page crumb of the edit, history,
         // compare and move pages is named after the page (a trail listener; the title rides on the request).
         if ($layout['breadcrumb_current_label'] && class_exists(BreadcrumbTrailBuiltEvent::class)) {

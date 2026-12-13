@@ -80,6 +80,18 @@ wiki:
     row: "Gelöscht am %date% · %count% Seite(n)"
     # 2.4: when the retention of the space purges the deletion.
     purge_on: "Endgültige Löschung am %date%"
+    # 2.6: columns and filter of the trash list
+    column:
+      item: "Element"
+      pages: "Seiten"
+      deleted_by: "Gelöscht von"
+      deleted: "Gelöscht"
+      purge_on: "Endgültige Löschung am"
+    filter:
+      deleted_by: "Gelöscht von"
+      everyone: "Alle"
+      me: "Von mir gelöscht"
+      per_page: "Zeilen pro Seite"
     delete: "Löschen"
     delete_confirm_title: "Diese Seite in den Papierkorb verschieben?"
     delete_confirm_message: "„%title%“ und ihre Unterseiten kommen in den Papierkorb. Dort können sie wiederhergestellt werden."

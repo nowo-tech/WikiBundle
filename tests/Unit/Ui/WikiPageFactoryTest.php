@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Unit\Ui;
 
+use DateTimeImmutable;
+use DateTimeInterface;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\AreaNavItem;
 use Nowo\UiKitBundle\View\Column;
@@ -14,6 +16,8 @@ use Nowo\WikiBundle\Link\WikiLinkedObject;
 use Nowo\WikiBundle\Service\WikiPageTreeBuilder;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
 use Nowo\WikiBundle\Tests\Support\PageFixtures;
+use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
+use Nowo\WikiBundle\Ui\WikiDefaultDateFormatter;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
 use PHPUnit\Framework\TestCase;
@@ -85,7 +89,8 @@ final class WikiPageFactoryTest extends TestCase
             foreach ($list->rows as $row) {
                 self::assertIsArray($row);
                 foreach ($row as $value) {
-                    self::assertTrue($value === null || is_scalar($value), 'rows hold scalars only');
+                    // 2.6: a row may also keep the instant of a date it prints (`created_at`, for <time datetime>).
+                    self::assertTrue($value === null || is_scalar($value) || $value instanceof DateTimeInterface, 'rows hold scalars (and instants) only');
                 }
             }
         }
@@ -94,6 +99,56 @@ final class WikiPageFactoryTest extends TestCase
         $welcome     = new WikiPage(PageFixtures::space('engineering', 'E'), 'welcome', 'Welcome');
         $engineering = PageFixtures::space('engineering', 'Engineering');
         self::assertSame([['id' => $welcome->getId(), 'title' => 'Welcome', 'icon' => null, 'href' => '/nowo_wiki_page_view?spaceSlug=engineering&pageSlug=welcome', 'current' => false, 'current_path' => false, 'space' => $engineering->getId(), 'children' => []]], $factory->tree($engineering, [['page' => $welcome, 'children' => 'not-a-list']]));
+    }
+
+    public function testTheTrashIsAListWithHostFormattedDatesAndIconRowActions(): void
+    {
+        $formatter = new class implements WikiDateFormatterInterface {
+            public function format(DateTimeInterface $at, string $kind): string
+            {
+                return $kind . ':' . $at->format('d/m/Y');
+            }
+        };
+        $factory = new WikiPageFactory(PageFixtures::urlGenerator(), PageFixtures::routes() + ['space_trash' => ['path' => '/t', 'name' => 'nowo_wiki_space_trash'], 'trash_restore' => ['path' => '/r', 'name' => 'nowo_wiki_trash_restore'], 'trash_purge' => ['path' => '/p', 'name' => 'nowo_wiki_trash_purge']], new WikiPages(), dateFormatter: $formatter);
+        $space   = PageFixtures::space('eng', 'Engineering');
+        $at      = new DateTimeImmutable('2026-12-02 17:41:00');
+        $row     = ['title' => 'Plan', 'deleted' => $at, 'pages' => 3, 'restore' => PageFixtures::postForm('t'), 'purge' => true, 'batch' => 'b-1', 'purge_on' => $at->modify('+30 days'), 'path' => 'Ops', 'deleted_by' => 'Editor ab12'];
+
+        $view = $factory->trash($space, [$row, ['title' => 'Old', 'deleted' => $at, 'pages' => 1, 'restore' => PageFixtures::postForm('t'), 'purge' => false, 'batch' => 'b-2']], 30);
+
+        $list = $view['page'];
+        self::assertSame(['title', 'pages', 'deleted_by', 'deleted', 'purge_on'], array_map(static fn (Column $c): string => $c->key, $list->columns));
+        self::assertSame([true, true, true, true, true], array_map(static fn (Column $c): bool => $c->isSortable(), $list->columns));
+        self::assertSame(['primary', 'meta'], [$list->columns[0]->phone, $list->columns[1]->phone]);
+        self::assertTrue($list->table->clientSort);
+        self::assertSame('datetime:02/12/2026', $view['items'][0]['deleted']);
+        self::assertSame('date:01/01/2027', $view['items'][0]['purge_on']);
+        self::assertSame($at, $view['items'][0]['deleted_at']);
+        self::assertSame(['Ops', 'Editor ab12', 3], [$view['items'][0]['path'], $view['items'][0]['deleted_by'], $view['items'][0]['pages']]);
+        // Rows from an older caller: no retention date, no path, nobody recorded.
+        self::assertSame([null, null, null, '', ''], [$view['items'][1]['purge_on'], $view['items'][1]['purge_on_at'], $view['items'][1]['purge_on_ts'], $view['items'][1]['path'], $view['items'][1]['deleted_by']]);
+        // Restore first, Delete for good last (kinds the host's row_actions_display draws as icons).
+        self::assertSame(['restore', 'delete'], $this->kinds($list->rowActions($view['items'][0])));
+        self::assertSame(['restore'], $this->kinds($list->rowActions($view['items'][1])));
+        self::assertSame('/nowo_wiki_space_trash?spaceSlug=eng', $list->filtersClearHref);
+    }
+
+    public function testTheDefaultDateFormatIsUnchangedAndTheHistoryKeepsTheInstant(): void
+    {
+        $factory   = PageFixtures::factory();
+        $space     = PageFixtures::space('eng', 'Engineering');
+        [, $page]  = PageFixtures::pages($space);
+        $revisions = [new WikiPageRevision($page, 1, '', new TestUser())];
+
+        $history = $factory->history($space, $page, $revisions, null, [], null);
+
+        self::assertSame($revisions[0]->getCreatedAt()->format('Y-m-d H:i'), $history->rows[0]['created']);
+        self::assertSame($revisions[0]->getCreatedAt(), $history->rows[0]['created_at']);
+        self::assertSame('primary', $history->columns[0]->phone);
+        self::assertSame('nowo-wiki-history', $history->attributes['class']);
+        $at = new DateTimeImmutable('2026-12-02 17:41:09');
+        self::assertSame('2026-12-02 17:41', (new WikiDefaultDateFormatter())->format($at, WikiDateFormatterInterface::KIND_DATETIME));
+        self::assertSame('2026-12-02', (new WikiDefaultDateFormatter())->format($at, WikiDateFormatterInterface::KIND_DATE));
     }
 
     public function testIndexRowsCarryTheSpaceIcon(): void

@@ -11,6 +11,7 @@
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Pagination and list limits (REQ-PERF-001)](#pagination-and-list-limits-req-perf-001)
 - [Space lifecycle: rename, archive, purge (1.50)](#space-lifecycle-rename-archive-purge-150)
+- [Trash list and host-formatted dates (2.6)](#trash-list-26)
 - [Space trash, retention per space, common trash page (2.4)](#space-trash-24)
 - [Published spaces: public knowledge base (2.3)](#published-spaces-public-knowledge-base-23)
 - [Creating and erasing spaces by id (1.55)](#creating-and-erasing-spaces-by-id-155)
@@ -570,6 +571,37 @@ when the space row is gone), plus `ATTACHMENT_DELETED` for each purged attachmen
 **REST API.** `PATCH /wikis/{wiki}`, `POST /wikis/{wiki}/archive` and `/unarchive` still go to your
 `api.hooks.wiki_management` hook; call the service from it for the wiki's space (`$wiki->space?->getId()`). The purge
 has no endpoint.
+
+<a id="trash-list-26"></a>
+
+## Trash list and host-formatted dates (2.6)
+
+The space trash (`/tools/wiki/spaces/{spaceSlug}/trash`) is a list like the host's Trash: *Item* (the parent trail as a
+muted line), *Pages*, *Deleted by*, *Deleted*, *Deleted for good on*; every column sorts, *Restore* is the first row
+action and *Delete for good* the last, and on phones each row is a card. `trash.filters: true` adds a who-deleted-it and
+rows-per-page filter (and server-side sort and paging).
+
+```yaml
+nowo_wiki:
+    trash: { enabled: true, filters: true }
+    web_ui: { date_formatter: App\Wiki\UserDateFormatter }   # host service, see below
+```
+
+```php
+use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
+
+final class UserDateFormatter implements WikiDateFormatterInterface
+{
+    public function format(\DateTimeInterface $at, string $kind): string
+    {
+        // $kind: WikiDateFormatterInterface::KIND_DATETIME or KIND_DATE; use the reader's locale / 12-24 h / time zone
+        return $this->userDate->format($at, $kind === self::KIND_DATE ? 'date' : 'datetime');
+    }
+}
+```
+
+The trash and the version history print through it; both also keep the raw instant in `<time datetime>`. See
+[UPGRADING › To 2.6.0](UPGRADING.md#to-260).
 
 <a id="space-trash-24"></a>
 

@@ -267,6 +267,9 @@ services:
             $routes: '%nowo_wiki.routes%'
             $pageFactory: '@Nowo\WikiBundle\Ui\WikiPageFactory'
             $translator: '@?translator'
+            # 2.6: "Deleted by" shows the same label the history gives that person; trash.filters: the GET filter.
+            $authors: '@?Nowo\WikiBundle\History\WikiAuthorLabel'
+            $filters: '%nowo_wiki.trash.filters%'
 
     Nowo\WikiBundle\Controller\WikiTreeController:
         public: true

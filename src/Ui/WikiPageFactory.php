@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Ui;
 
 use DateTimeInterface;
+use Nowo\UiKitBundle\Listing\SortRequest;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\AreaNav;
 use Nowo\UiKitBundle\View\AreaNavItem;
@@ -107,6 +108,7 @@ final readonly class WikiPageFactory
         private bool $tabsToolbar = false,
         private bool $metaInCard = false,
         private array $editToolbar = [],
+        private ?WikiDateFormatterInterface $dateFormatter = null,
     ) {
     }
 
@@ -473,7 +475,9 @@ final readonly class WikiPageFactory
                 'id'      => $number,
                 'number'  => 'v' . $number,
                 'created' => $this->date($revision->getCreatedAt()),
-                'current' => $revision->getId() === $page->getCurrentRevision()?->getId(),
+                // 2.6: the instant itself, for <time datetime>.
+                'created_at' => $revision->getCreatedAt(),
+                'current'    => $revision->getId() === $page->getCurrentRevision()?->getId(),
             ];
             // 1.15 (`history.timeline`): named version, author and the size of the session on its newest row.
             if ($timeline !== null) {
@@ -531,10 +535,10 @@ final readonly class WikiPageFactory
                 back: new BackLink($this->url('page_view', $params), WikiPages::label('wiki.action.back_to_page'), 'wiki-back'),
             ),
             columns: $timeline === null ? [
-                new Column('number', WikiPages::label('wiki.history.revision'), required: true),
+                new Column('number', WikiPages::label('wiki.history.revision'), required: true, phone: 'primary'),
                 new Column('created', WikiPages::label('wiki.history.created')),
             ] : [
-                new Column('number', WikiPages::label('wiki.history.revision'), required: true),
+                new Column('number', WikiPages::label('wiki.history.revision'), required: true, phone: 'primary'),
                 new Column('label', WikiPages::label('wiki.history.label')),
                 new Column('author', WikiPages::label('wiki.history.author')),
                 new Column('created', WikiPages::label('wiki.history.created')),
@@ -546,7 +550,7 @@ final readonly class WikiPageFactory
             empty: new EmptyState(null, WikiPages::label('wiki.history.empty')),
             bundle: WikiPages::BUNDLE,
             layout: $this->pages->layout(),
-            attributes: ['data-testid' => 'wiki-history'],
+            attributes: ['data-testid' => 'wiki-history', 'class' => 'nowo-wiki-history'],
             actionsLabel: WikiPages::label('wiki.index.actions'),
         );
     }
@@ -797,32 +801,44 @@ final readonly class WikiPageFactory
     }
 
     /**
-     * The trash of a space (1.14): one row per deletion — title of the deleted page, date, number of pages — with
-     * Restore (POST + CSRF) and Purge (a link to the second confirmation) per row.
+     * The trash of a space (1.14), a list page since 2.6 (like the host's Trash): one row per deletion — title and
+     * parent path, number of pages, who deleted it, when, and when the retention deletes it for good — with Restore
+     * (POST + CSRF) and Delete for good (a link to the second confirmation) per row.
      *
-     * @param list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string, purge_on?: DateTimeInterface}> $rows
+     * @param list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string, purge_on?: DateTimeInterface|null, path?: string, deleted_by?: string}> $rows
+     * @param FormView|null $filters 2.6 (`trash.filters`): the GET filter form (who deleted it, page size)
+     * @param Pagination|null $pagination 2.6: with the filters, the page of rows given
+     * @param SortRequest|null $sorting 2.6: the rows come sorted by the controller (null: they sort in the browser)
      *
-     * @return array{page: ShowPage, items: list<array{title: string, deleted: string, pages: int, purge_on: string|null, actions: list<Action>}>}
+     * @return array{page: ListPage, items: list<array{id: string, title: string, path: string, deleted: string, deleted_at: DateTimeInterface, deleted_ts: int, pages: int, deleted_by: string, purge_on: string|null, purge_on_at: DateTimeInterface|null, purge_on_ts: int|null, actions: list<Action>}>}
      */
-    public function trash(WikiSpace $space, array $rows, int $retentionDays): array
+    public function trash(WikiSpace $space, array $rows, int $retentionDays, ?FormView $filters = null, ?Pagination $pagination = null, ?SortRequest $sorting = null): array
     {
         $items = [];
         foreach ($rows as $row) {
             $params  = ['spaceSlug' => $space->getSlug(), 'batchId' => $row['batch']];
+            $purgeOn = $row['purge_on'] ?? null;
             $items[] = [
-                'title'   => $row['title'],
-                'deleted' => $this->date($row['deleted']),
-                'pages'   => $row['pages'],
-                // 2.4: absent from rows built by an older caller.
-                'purge_on' => isset($row['purge_on']) ? $this->date($row['purge_on']) : null,
-                'actions'  => [
+                'id'         => $row['batch'],
+                'title'      => $row['title'],
+                'path'       => $row['path'] ?? '',
+                'deleted'    => $this->date($row['deleted']),
+                'deleted_at' => $row['deleted'],
+                'deleted_ts' => $row['deleted']->getTimestamp(),
+                'pages'      => $row['pages'],
+                'deleted_by' => $row['deleted_by'] ?? '',
+                // 2.4: absent from rows built by an older caller; 2.6: the date only (the retention runs by the day).
+                'purge_on'    => $purgeOn instanceof DateTimeInterface ? $this->date($purgeOn, WikiDateFormatterInterface::KIND_DATE) : null,
+                'purge_on_at' => $purgeOn instanceof DateTimeInterface ? $purgeOn : null,
+                'purge_on_ts' => $purgeOn instanceof DateTimeInterface ? $purgeOn->getTimestamp() : null,
+                'actions'     => [
                     new Action('restore', WikiPages::label('wiki.trash.restore'), $this->url('trash_restore', $params), method: 'POST', attributes: ['data-testid' => 'wiki-trash-restore'], form: $row['restore']),
                     ...($row['purge'] ? [new Action('delete', WikiPages::label('wiki.trash.purge'), $this->url('trash_purge', $params), attributes: ['data-testid' => 'wiki-trash-purge'])] : []),
                 ],
             ];
         }
 
-        return ['items' => $items, 'page' => new ShowPage(
+        return ['items' => $items, 'page' => new ListPage(
             header: new PageHeader(
                 WikiPages::label('wiki.trash.title'),
                 WikiPages::label('wiki.trash.intro', ['%days%' => $retentionDays]),
@@ -830,9 +846,26 @@ final readonly class WikiPageFactory
                 $this->crumbs($space, null, WikiPages::label('wiki.trash.title')),
                 back: new BackLink($this->url('space', ['spaceSlug' => $space->getSlug()]), WikiPages::label('wiki.action.back'), 'wiki-back'),
             ),
+            columns: [
+                new Column('title', WikiPages::label('wiki.trash.column.item'), sortable: true, required: true, phone: 'primary'),
+                new Column('pages', WikiPages::label('wiki.trash.column.pages'), sortable: true, align: 'end', sortFirst: 'desc', sortType: 'number', phone: 'meta'),
+                new Column('deleted_by', WikiPages::label('wiki.trash.column.deleted_by'), sortable: true, priority: 2),
+                new Column('deleted', WikiPages::label('wiki.trash.column.deleted'), sortable: true, sortFirst: 'desc', sortType: 'number', sortValueKey: 'deleted_ts'),
+                new Column('purge_on', WikiPages::label('wiki.trash.column.purge_on'), sortable: true, priority: 2, sortType: 'number', sortValueKey: 'purge_on_ts'),
+            ],
+            rows: $items,
+            filters: $filters,
+            rowActions: static fn (array $row): array => $row['actions'],
+            pagination: $pagination,
+            empty: new EmptyState(null, WikiPages::label('wiki.trash.empty')),
+            filtersClearHref: $this->url('space_trash', ['spaceSlug' => $space->getSlug()]),
             bundle: WikiPages::BUNDLE,
             layout: $this->pages->layout(),
-            attributes: ['data-testid' => 'wiki-trash-page'],
+            attributes: ['data-testid' => 'wiki-trash-page', 'class' => 'nowo-wiki-trash'],
+            actionsLabel: WikiPages::label('wiki.index.actions'),
+            filtersSubmit: new Action('filter', WikiPages::label('wiki.search.submit'), variant: 'primary'),
+            sorting: $sorting,
+            clientSort: !$sorting instanceof SortRequest,
         )];
     }
 
@@ -1004,8 +1037,13 @@ final readonly class WikiPageFactory
         return $this->urlGenerator->generate($this->routes[$route]['name'], $params);
     }
 
-    private function date(DateTimeInterface $date): string
+    /**
+     * 2.6 (`web_ui.date_formatter`): the host's formatter when set, else the default `Y-m-d H:i` / `Y-m-d`.
+     *
+     * @param string $kind {@see WikiDateFormatterInterface::KIND_DATETIME} or {@see WikiDateFormatterInterface::KIND_DATE}
+     */
+    private function date(DateTimeInterface $date, string $kind = WikiDateFormatterInterface::KIND_DATETIME): string
     {
-        return $date->format('Y-m-d H:i');
+        return ($this->dateFormatter ?? new WikiDefaultDateFormatter())->format($date, $kind);
     }
 }

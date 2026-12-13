@@ -1615,3 +1615,45 @@ a.nowo-wiki-page-nav__link:focus-visible {
 .nowo-wiki-diff__rendered {
   overflow-wrap: anywhere;
 }
+
+/* 2.6 — trash and version history on phones. The list's phone card shows the title (revision / item) first; its row
+   actions sit in that title line instead of a last row of bare icons. The parent trail of a trashed page is a muted
+   line under its title. */
+.nowo-wiki-trash__title {
+  display: block;
+  font-weight: 600;
+}
+
+.nowo-wiki-trash__path {
+  display: block;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@container nowo-ui-table (max-width: 39.99rem) {
+  /* Title row: the title cell and the row actions side by side (the actions column sizes to its content, text or icons),
+     every other cell below on its own line. */
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0.5rem;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td {
+    grid-column: 1 / -1;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td[data-nowo-ui-phone='primary'] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td.nowo-ui-table__actions {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    width: auto;
+    padding: 0;
+  }
+}

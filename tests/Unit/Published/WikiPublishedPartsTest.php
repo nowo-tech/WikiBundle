@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\AllowlistIconResolver;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullPageResolver;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullUserResolver;
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -189,7 +190,7 @@ final class WikiPublishedPartsTest extends TestCase
 
         // Private routes but no router to match with: every reference is hidden (deny by default).
         $routes = new RouteCollection();
-        $routes->add('private_index', new Route('/tools/wiki', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::index']));
+        $routes->add('private_index', new Route('/tools/wiki', ['_controller' => WikiManageController::class . '::index']));
         $dir = sys_get_temp_dir() . '/wiki-scrub-' . getmypid();
         (new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $routes), $dir))->warmUp($dir);
         $blind = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(null, $dir));
@@ -207,7 +208,7 @@ final class WikiPublishedPartsTest extends TestCase
     public function testAFailingRegexRefusesInsteadOfReturningTheInput(): void
     {
         $routes = new RouteCollection();
-        $routes->add('private_index', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::space']));
+        $routes->add('private_index', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => WikiManageController::class . '::space']));
         $dir = sys_get_temp_dir() . '/wiki-pcre-' . getmypid();
         (new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $routes), $dir))->warmUp($dir);
         $scrubber = new WikiPublishedLinkScrubber(

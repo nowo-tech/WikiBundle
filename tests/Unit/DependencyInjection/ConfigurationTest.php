@@ -366,10 +366,11 @@ final class ConfigurationTest extends TestCase
     public function testTrashDefaults(): void
     {
         $defaults = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User']]);
-        self::assertSame(['enabled' => false, 'retention_days' => 30, 'retention_resolver' => null], $defaults['trash']);
+        self::assertSame(['enabled' => false, 'retention_days' => 30, 'filters' => false, 'retention_resolver' => null], $defaults['trash']);
         self::assertSame('/tools/wiki/spaces/{spaceSlug}/trash/{batchId}/purge', $defaults['routes']['trash_purge']['path']);
         self::assertSame('nowo_wiki_page_delete', $defaults['routes']['page_delete']['name']);
         self::assertNull($defaults['web_ui']['templates']['trash']);
+        self::assertNull($defaults['web_ui']['date_formatter']);
 
         $this->expectException(InvalidConfigurationException::class);
         (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'trash' => ['retention_days' => 0]]]);

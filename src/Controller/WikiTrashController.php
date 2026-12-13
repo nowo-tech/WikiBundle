@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Controller;
 
+use DateTimeInterface;
+use LogicException;
+use Nowo\UiKitBundle\Listing\SortRequest;
+use Nowo\UiKitBundle\View\ListPage;
+use Nowo\UiKitBundle\View\Pagination;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Entity\WikiTrashEntry;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Event\WikiQuotaCheckEvent;
 use Nowo\WikiBundle\Form\WikiPostActionType;
+use Nowo\WikiBundle\Form\WikiTrashFilterType;
+use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
@@ -20,6 +27,8 @@ use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
+use Nowo\WikiBundle\User\WikiUserId;
+use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -34,8 +43,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function array_filter;
 use function array_map;
+use function array_slice;
+use function array_unshift;
 use function array_values;
+use function asort;
 use function count;
+use function implode;
+use function in_array;
+use function is_string;
 use function max;
 use function preg_match;
 
@@ -54,6 +69,10 @@ final class WikiTrashController extends AbstractController
     use WikiCsrfTrait;
 
     /** Format of a batch id (UUID). */
+    /** 2.6: rows per page of the filtered trash by default, and the parent levels shown under a title. */
+    private const DEFAULT_PER_PAGE = 25;
+    private const PATH_DEPTH       = 5;
+
     private const BATCH = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
     /**
@@ -70,6 +89,8 @@ final class WikiTrashController extends AbstractController
         private readonly ?WikiTokenGuard $tokenGuard = null,
         private readonly ?TranslatorInterface $translator = null,
         private readonly ?WikiQuotaGate $quota = null,
+        private readonly ?WikiAuthorLabel $authors = null,
+        private readonly bool $filters = false,
     ) {
     }
 
@@ -119,7 +140,7 @@ final class WikiTrashController extends AbstractController
      * @throws AccessDeniedHttpException without {@see WikiAction::Delete} on the space
      */
     #[Route(path: '/tools/wiki/spaces/{spaceSlug}/trash', name: 'nowo_wiki_space_trash', requirements: ['spaceSlug' => WikiRouteLoader::SPACE_SLUG], options: [WikiRouteLoader::ROUTE_KEY_OPTION => 'space_trash'], methods: ['GET'])]
-    public function index(string $spaceSlug): Response
+    public function index(Request $request, string $spaceSlug): Response
     {
         $trash = $this->requireTrash();
         $user  = $this->requireUser();
@@ -127,27 +148,113 @@ final class WikiTrashController extends AbstractController
         $this->spaceGuard->requireGranted($user, WikiAction::Delete, $space);
         $purge = $this->spaceGuard->isGranted($user, WikiAction::Purge, $space);
 
-        $rows = [];
+        $rows      = [];
+        $deletedBy = [];
         foreach ($trash->roots($space) as $root) {
             $page = $root->getPage();
             if (!$this->spaceGuard->isPageReadable($user, $space, $page)) {
                 continue;
             }
+            $person = $this->personOf($root, $space);
             $rows[] = [
                 'title'   => $page->getTitle(),
+                'path'    => $this->pathOf($page),
                 'deleted' => $root->getDeletedAt(),
                 // 2.4: the space's retention (the resolver's answer, asked now).
                 'purge_on' => $trash->purgeDate($space, $root->getDeletedAt()),
                 // DO-I2: only the pages the user may read are counted.
-                'pages'   => count(array_filter($trash->batch($space, $root->getBatchId()), fn (WikiTrashEntry $entry): bool => $this->spaceGuard->isPageReadable($user, $space, $entry->getPage()))),
-                'restore' => $this->postForm('wiki_trash_restore_' . $root->getBatchId()),
-                'purge'   => $purge && $this->spaceGuard->isGranted($user, WikiAction::Purge, $space, $page),
-                'batch'   => $root->getBatchId(),
+                'pages'      => count(array_filter($trash->batch($space, $root->getBatchId()), fn (WikiTrashEntry $entry): bool => $this->spaceGuard->isPageReadable($user, $space, $entry->getPage()))),
+                'deleted_by' => $person['label'],
+                'restore'    => $this->postForm('wiki_trash_restore_' . $root->getBatchId()),
+                'purge'      => $purge && $this->spaceGuard->isGranted($user, WikiAction::Purge, $space, $page),
+                'batch'      => $root->getBatchId(),
+                'person'     => $person['key'],
             ];
+            // ZIG-2: a person is offered by name only when the name is a real one; an opaque "Editor xxxx" differs per page,
+            // so listing it would let the filter group a person's deletions across pages.
+            if ($person['key'] !== '' && $person['named']) {
+                $deletedBy[$person['key']] ??= $person['label'];
+            }
         }
-        $view = $this->pageFactory->trash($space, $rows, $trash->retentionDaysOf($space));
+        $retention = $trash->retentionDaysOf($space);
+        // 2.6 (trash.filters): who deleted it and the page size, sorted and paged here; else the whole list sorts in the browser.
+        if (!$this->filters) {
+            return $this->renderWikiPage('trash', $this->view($space, $rows, $retention));
+        }
+        asort($deletedBy);
+        // Names hidden: only "Deleted by me" (the key of the current user), never a grouping of other people.
+        $mine = WikiUserId::of($user);
+        if ($this->authors instanceof WikiAuthorLabel && $mine !== null && WikiStoredUserRef::isValid($mine)) {
+            $meKey             = $this->authors->filterKey($space->getId(), $mine);
+            $deletedBy[$meKey] = $this->translator instanceof TranslatorInterface ? $this->translator->trans('wiki.trash.filter.me', [], WikiPages::DOMAIN) : 'wiki.trash.filter.me';
+        }
+        $form = $this->container->get('form.factory')->createNamed('', WikiTrashFilterType::class, null, ['deleted_by_choices' => $deletedBy]);
+        $form->handleRequest($request);
+        // ZIG-8: each filter is read on its own, so a bad person does not drop the page size.
+        $who = $form->isSubmitted() && $form->get('deleted_by')->isValid() ? $form->get('deleted_by')->getData() : null;
+        if (is_string($who) && $who !== '') {
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => $row['person'] === $who));
+        }
+        $size = $form->isSubmitted() && $form->get('per_page')->isValid() ? $form->get('per_page')->getData() : null;
+        $size = in_array($size, WikiTrashFilterType::PER_PAGE, true) ? (int) $size : self::DEFAULT_PER_PAGE;
+        $sort = SortRequest::fromRequest($request, ['title' => 'asc', 'pages' => 'desc', 'deleted_by' => 'asc', 'deleted' => 'desc', 'purge_on' => 'asc'], 'deleted', 'desc');
+        $rows = $sort->sortRows($rows, [
+            'deleted'  => static fn (array $row): int => $row['deleted']->getTimestamp(),
+            'purge_on' => static fn (array $row): int => $row['purge_on']->getTimestamp(),
+        ]);
+        $pagination = Pagination::fromTotal(count($rows), max(1, $request->query->getInt('page', 1)), $size, WikiTrashFilterType::PER_PAGE, self::DEFAULT_PER_PAGE, $this->routes['space_trash']['name'], [], ['spaceSlug' => $space->getSlug()]);
+        $rows       = array_slice($rows, ($pagination->page - 1) * $pagination->perPage, $pagination->perPage);
 
-        return $this->renderWikiPage('trash', ['page' => $view['page'], 'items' => $view['items']]);
+        return $this->renderWikiPage('trash', $this->view($space, $rows, $retention, $form->createView(), $pagination, $sort));
+    }
+
+    /**
+     * @param list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string, purge_on: DateTimeInterface, path: string, deleted_by: string, person: string}> $rows
+     *
+     * @return array{page: ListPage, items: list<array<string, mixed>>}
+     */
+    private function view(WikiSpace $space, array $rows, int $retention, ?FormView $filters = null, ?Pagination $pagination = null, ?SortRequest $sort = null): array
+    {
+        /* @var list<array{title: string, deleted: DateTimeInterface, pages: int, restore: FormView, purge: bool, batch: string, purge_on?: DateTimeInterface|null, path?: string, deleted_by?: string}> $rows */
+        return $this->pageFactory->trash($space, $rows, $retention, $filters, $pagination, $sort);
+    }
+
+    /**
+     * 2.6: who deleted a batch, as the history names an author (the same opaque per-page label, or the real name with
+     * `history.show_names`), whether that is a real name, and a keyed opaque key of the space for the filter (ZIG-1).
+     * Empty when not recorded.
+     *
+     * @return array{label: string, key: string, named: bool}
+     */
+    private function personOf(WikiTrashEntry $root, WikiSpace $space): array
+    {
+        $id = $root->getDeletedBy();
+        if ($id === null || !$this->authors instanceof WikiAuthorLabel || !WikiStoredUserRef::isValid($id)) {
+            return ['label' => '', 'key' => '', 'named' => false];
+        }
+        // ZIG-9: the filter key (and so the secret it needs) only with trash.filters; a host without a kernel.secret still
+        // gets its trash, with an empty "Deleted by" cell.
+        try {
+            $author = $this->authors->present(new WikiStoredUserRef($id), $root->getPage());
+        } catch (LogicException) {
+            return ['label' => '', 'key' => '', 'named' => false];
+        }
+
+        return ['label' => $author['name'], 'key' => $this->filters ? $this->authors->filterKey($space->getId(), $id) : '', 'named' => $author['named']];
+    }
+
+    /**
+     * 2.6: the parent trail of a trashed page ("Guides / Setup"), nearest last. The page is listed only when the user
+     * may read it and every page above it ({@see WikiSpaceGuard::isPageReadable()}), so the trail names readable pages only.
+     */
+    private function pathOf(WikiPage $page): string
+    {
+        $titles = [];
+        for ($parent = $page->getParent(), $depth = 0; $parent instanceof WikiPage && $depth < self::PATH_DEPTH; $parent = $parent->getParent(), ++$depth) {
+            array_unshift($titles, $parent->getTitle());
+        }
+
+        return implode(' / ', $titles);
     }
 
     /**

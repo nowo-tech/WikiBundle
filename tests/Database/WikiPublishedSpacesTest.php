@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManager;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\AllowlistIconResolver;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullPageResolver;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullUserResolver;
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -150,7 +151,7 @@ final class WikiPublishedSpacesTest extends TestCase
         $renderer = new MilkdownWikiMarkdownRenderer(['max_input_length' => 40], new NullPageResolver(), new NullUserResolver(), new AllowlistIconResolver('/i.svg', []));
         $urls     = new WikiPublishedUrls(new WikiPublishedOwnerIdScopeResolver());
         $private  = new RouteCollection();
-        $private->add('private_page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::pageView']));
+        $private->add('private_page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => WikiManageController::class . '::pageView']));
         $scrubber = new WikiPublishedLinkScrubber($pages, $urls, new WikiPrivatePathPatterns(new Router(new ClosureLoader(), static fn (): RouteCollection => $private), sys_get_temp_dir() . '/wiki-none'));
         $search   = new WikiPublishedArticleSearch($pages, new WikiSearchService($this->em), $urls, $scrubber, $renderer);
         $hits     = $search->search(new WikiPublishedScope(WikiSpaceOwnerScope::Team, 'team-1'), 'widget');

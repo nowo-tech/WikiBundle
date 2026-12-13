@@ -1,11 +1,15 @@
 {#
-  Trash of a space (1.14, T065, trash.enabled): UiKit show scaffold. Variables: page (View\ShowPage from
-  WikiPageFactory::trash(): header wiki.trash.title / intro with the retention, breadcrumbs, back link), items
-  (value-free rows: {title, deleted, pages, purge_on (2.4, may be null), actions}: Restore (POST + CSRF) and Purge (a link to the second
-  confirmation)). Only deletions whose page the user may read are listed.
-  Blocks filled: nowo_ui_styles, nowo_ui_show_sections.
+  Trash of a space (1.14, T065, trash.enabled), a list page since 2.6 (like the host's Trash): UiKit list scaffold.
+  Variables: page (View\ListPage from WikiPageFactory::trash(): header wiki.trash.title / intro with the retention,
+  breadcrumbs, back link; columns Item, Pages, Deleted by, Deleted, Deleted for good on; every column sortable, in the
+  browser or, with trash.filters, on the server; row actions Restore (POST + CSRF) first and Delete for good (a link to
+  the second confirmation) last, drawn by the host's row_actions_display; trash.filters: who deleted it + page size)
+  and items (value-free rows: {id, title, path (the readable parent trail, '' at the top level), deleted (host-formatted
+  text), deleted_at / deleted_ts, pages, deleted_by ('' when not recorded), purge_on (text or null), purge_on_at /
+  purge_on_ts, actions}). Only deletions whose page the user may read are listed.
+  Blocks filled: nowo_ui_styles, nowo_ui_list_row.
 #}
-{% extends '@NowoUiKit/page/show.html.twig' %}
+{% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoWikiBundle' %}
 
 {% block nowo_ui_styles %}
@@ -23,26 +27,19 @@
     {% endif %}
 {% endblock %}
 
-{% block nowo_ui_show_sections %}
+{% block nowo_ui_list_row %}
     {% set _b = page.bundle %}
-    <section class="{{ nowo_ui_class('card', _b) }} nowo-wiki-trash" data-testid="wiki-trash-list"{{ nowo_ui_attrs('card', _b) }}>
-        {% if items|default([]) is empty %}
-            <p class="{{ nowo_ui_class('card_body', _b) }} {{ nowo_ui_class('muted', _b) }}">{{ 'wiki.trash.empty'|trans }}</p>
-        {% else %}
-            <ul class="{{ nowo_ui_class('card_body', _b) }} nowo-wiki-archived__list">
-                {% for item in items %}
-                    <li class="nowo-wiki-archived__item" data-testid="wiki-trash-item">
-                        <span class="nowo-wiki-archived__title">{{ item.title }}</span>
-                        <span class="{{ nowo_ui_class('muted', _b) }}">{{ 'wiki.trash.row'|trans({'%date%': item.deleted, '%count%': item.pages}) }}</span>
-                        {% if item.purge_on|default(null) is not null %}
-                            <span class="{{ nowo_ui_class('muted', _b) }}" data-testid="wiki-trash-purge-on">{{ 'wiki.trash.purge_on'|trans({'%date%': item.purge_on}) }}</span>
-                        {% endif %}
-                        {% for action in item.actions %}
-                            {{ include(nowo_ui_partial('action', _b), {action: action, context: 'row', bundle: _b, nowo_ui_page_type: nowo_ui_page_type}, false) }}
-                        {% endfor %}
-                    </li>
-                {% endfor %}
-            </ul>
-        {% endif %}
-    </section>
+    {% set _cell = nowo_ui_class('table_cell', _b) %}
+    {% set _muted = nowo_ui_class('muted', _b) %}
+    {% set _sort_title = row.title|lower %}
+    <td class="{{ _cell }}" data-label="{{ 'wiki.trash.column.item'|trans }}" data-required="1" data-nowo-ui-phone="primary" data-sort-value="{{ _sort_title }}" data-testid="wiki-trash-item">
+        <span class="nowo-wiki-trash__title">{{ row.title }}</span>
+        {% if row.path|default('') != '' %}<span class="{{ _muted }} nowo-wiki-trash__path" data-testid="wiki-trash-path">{{ row.path }}</span>{% endif %}
+    </td>
+    <td class="{{ _cell }} nowo-ui-cell--end" data-label="{{ 'wiki.trash.column.pages'|trans }}" data-nowo-ui-phone="meta" data-sort-value="{{ row.pages }}">{{ row.pages }}</td>
+    <td class="{{ _cell }}{{ row.deleted_by|default('') == '' ? ' ' ~ nowo_ui_class('table_cell_muted', _b) }}" data-label="{{ 'wiki.trash.column.deleted_by'|trans }}" data-nowo-ui-priority="2" data-sort-value="{{ row.deleted_by|lower }}">{{ row.deleted_by|default('') != '' ? row.deleted_by : '—' }}</td>
+    <td class="{{ _cell }}" data-label="{{ 'wiki.trash.column.deleted'|trans }}" data-sort-value="{{ row.deleted_ts }}"><time datetime="{{ row.deleted_at|date('c') }}" data-testid="wiki-trash-deleted">{{ row.deleted }}</time></td>
+    <td class="{{ _cell }}{{ row.purge_on|default(null) is null ? ' ' ~ nowo_ui_class('table_cell_muted', _b) }}" data-label="{{ 'wiki.trash.column.purge_on'|trans }}" data-nowo-ui-priority="2" data-sort-value="{{ row.purge_on_ts|default('') }}">
+        {%- if row.purge_on|default(null) is not null %}<time datetime="{{ row.purge_on_at|date('c') }}" data-testid="wiki-trash-purge-on">{{ row.purge_on }}</time>{% else %}—{% endif -%}
+    </td>
 {% endblock %}

@@ -7,10 +7,13 @@ namespace Nowo\WikiBundle\Tests\Unit\Form;
 use Nowo\WikiBundle\Form\WikiAiAskType;
 use Nowo\WikiBundle\Form\WikiImportType;
 use Nowo\WikiBundle\Form\WikiSearchType;
+use Nowo\WikiBundle\Form\WikiTrashFilterType;
 use Nowo\WikiBundle\Tests\Support\FormKitTestSupport;
 use Symfony\Component\Form\Extension\HttpFoundation\HttpFoundationExtension;
 use Symfony\Component\Form\PreloadedExtension;
 use Symfony\Component\Form\Test\TypeTestCase;
+
+use function array_map;
 
 /**
  * REQ-TWIG-005: flat field names and fixed element ids of the search, AI and import forms.
@@ -25,6 +28,7 @@ final class WikiFlatFormTypesTest extends TypeTestCase
                 FormKitTestSupport::withMerger(new WikiSearchType()),
                 FormKitTestSupport::withMerger(new WikiAiAskType()),
                 FormKitTestSupport::withMerger(new WikiImportType()),
+                FormKitTestSupport::withMerger(new WikiTrashFilterType()),
             ], []),
         ];
     }
@@ -44,6 +48,25 @@ final class WikiFlatFormTypesTest extends TypeTestCase
         self::assertSame('deploy', $view['q']->vars['value']);
         self::assertCount(2, $view['space']->vars['choices']);
         self::assertSame('Engineering', $view['space']->vars['choices'][0]->label);
+    }
+
+    public function testTheTrashFilterIsAFlatGetFormWithOpaquePeople(): void
+    {
+        $form = $this->factory->create(WikiTrashFilterType::class, null, ['deleted_by_choices' => ['k1' => 'Editor ab12', 'k2' => 'Editor cd34']]);
+        $form->submit(['deleted_by' => 'k2', 'per_page' => '50', 'sort' => 'title']);
+        $view = $form->createView();
+
+        self::assertSame('GET', $form->getConfig()->getMethod());
+        self::assertSame('', $form->getConfig()->getType()->getBlockPrefix());
+        self::assertTrue($form->isValid());
+        self::assertSame(['deleted_by' => 'k2', 'per_page' => 50], $form->getData());
+        self::assertSame('deleted_by', $view['deleted_by']->vars['full_name']);
+        self::assertSame('Editor cd34', $view['deleted_by']->vars['choices'][1]->label);
+        self::assertSame([10, 25, 50], array_map(static fn ($choice): int => $choice->data, $view['per_page']->vars['choices']));
+
+        $bad = $this->factory->create(WikiTrashFilterType::class, null, ['deleted_by_choices' => ['k1' => 'A']]);
+        $bad->submit(['deleted_by' => 'unknown', 'per_page' => '7']);
+        self::assertFalse($bad->isValid());
     }
 
     public function testSearchWithHiddenSpace(): void
