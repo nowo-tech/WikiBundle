@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Tests\Unit\Controller;
 use Closure;
 use DateTimeInterface;
 use Doctrine\ORM\EntityManager;
+use LogicException;
 use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\ShowPage;
 use Nowo\WikiBundle\Controller\WikiTrashController;
@@ -32,6 +33,8 @@ use Nowo\WikiBundle\Tests\Support\WikiControllerContainerBuilder;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
+use Nowo\WikiBundle\User\WikiUserDirectoryInterface;
+use Nowo\WikiBundle\User\WikiUsers;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -43,11 +46,14 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Throwable;
 
 use function array_column;
+use function array_map;
+use function sort;
 
 /**
  * 1.14 (T065): Delete, the trash list, Restore and the two-step Purge check the user, the rights and the token.
@@ -169,6 +175,60 @@ final class WikiTrashControllerTest extends TestCase
         self::assertNull($this->twig->context['page']->filters);
     }
 
+    public function testWithRealNamesShownPeopleAreOfferedByNameAndMeToo(): void
+    {
+        $this->trash->delete($this->ops, new TestUser('u-1'));
+        $this->trash->delete($this->vault, new TestUser('user-1'));
+        $directory = new class implements WikiUserDirectoryInterface {
+            public function find(string $id): ?object
+            {
+                return new class($id) implements UserInterface {
+                    public function __construct(private readonly string $id)
+                    {
+                    }
+
+                    public function getId(): string
+                    {
+                        return $this->id;
+                    }
+
+                    public function getDisplayName(): string
+                    {
+                        return 'Ann Lee';
+                    }
+
+                    public function getUserIdentifier(): string
+                    {
+                        return 'q7@wiki.local';
+                    }
+
+                    /** @return list<string> */
+                    public function getRoles(): array
+                    {
+                        return [];
+                    }
+
+                    public function eraseCredentials(): void
+                    {
+                    }
+                };
+            }
+        };
+        $label = new WikiAuthorLabel('test-secret', true, null, new WikiUsers('id', $directory));
+        self::assertTrue($label->showsNames());
+        $this->controller(filters: true, label: $label, translator: true)->index(Request::create('/'), 'eng');
+
+        $choices = $this->twig->context['page']->filters->children['deleted_by']->vars['choices'];
+        $labels  = array_map(static fn ($c): string => $c->label, $choices);
+        sort($labels);
+        self::assertSame(['Ann Lee', 'translated wiki.trash.filter.me'], $labels);
+    }
+
+    public function testTheFilterKeyNeedsASecret(): void
+    {
+        $this->assertThrows(LogicException::class, static fn (): string => (new WikiAuthorLabel(''))->filterKey('s', 'u'));
+    }
+
     public function testAnUnusableStoredIdIsNoPerson(): void
     {
         $this->trash->delete($this->vault, new TestUser(' padded '));
@@ -189,19 +249,26 @@ final class WikiTrashControllerTest extends TestCase
         self::assertFalse($page->table->clientSort);
         self::assertCount(3, $this->twig->context['items']);
         self::assertSame(25, $page->pagination?->perPage);
+        // ZIG-2: names hidden (the default): only "Deleted by me", never a grouping of other people across pages.
         $people = $page->filters->children['deleted_by']->vars['choices'];
-        self::assertCount(2, $people);
+        self::assertCount(1, $people);
+        self::assertSame('wiki.trash.filter.me', $people[0]->label);
         $key = $people[0]->value;
+        // ZIG-1: a keyed key, not a recomputable hash of space and user id, and not the same in another space.
+        self::assertNotSame(substr(hash('sha256', $this->space->getId() . '|user-1'), 0, 16), $key);
+        self::assertSame($key, (new WikiAuthorLabel('test-secret'))->filterKey($this->space->getId(), 'user-1'));
+        self::assertNotSame($key, (new WikiAuthorLabel('test-secret'))->filterKey('other-space', 'user-1'));
+        self::assertNotSame($key, (new WikiAuthorLabel('other-secret'))->filterKey($this->space->getId(), 'user-1'));
 
-        // One person only; the key is opaque (never the stored id).
+        // The current user (user-1) deleted nothing here: the filter empties the list.
         $controller->index(Request::create('/', 'GET', ['deleted_by' => $key]), 'eng');
-        self::assertCount(1, $this->twig->context['items']);
-        self::assertNotContains($key, ['u-1', 'u-2']);
+        self::assertCount(0, $this->twig->context['items']);
 
         // An unknown key narrows nothing (the form is invalid); sort by title, page size 10.
         $controller->index(Request::create('/', 'GET', ['deleted_by' => 'nope', 'sort' => 'title', 'dir' => 'asc', 'per_page' => '10']), 'eng');
         self::assertSame(['Operations', 'Solo', 'Vault'], array_column($this->twig->context['items'], 'title'));
-        self::assertSame(25, $this->twig->context['page']->pagination?->perPage);
+        // ZIG-8: the page size is read even when the person is not valid.
+        self::assertSame(10, $this->twig->context['page']->pagination?->perPage);
 
         $controller->index(Request::create('/', 'GET', ['sort' => 'purge_on', 'dir' => 'desc', 'per_page' => '10', 'page' => '2']), 'eng');
         self::assertSame(10, $this->twig->context['page']->pagination?->perPage);
@@ -396,7 +463,7 @@ final class WikiTrashControllerTest extends TestCase
      * @param (Closure(WikiAction, WikiSpace, ?WikiPage): bool)|null $decide
      * @param array<string, array{path: string, name: string}>|null $routes
      */
-    private function controller(bool $enabled = true, bool $user = true, ?WikiTokenGuard $guard = null, ?Closure $decide = null, bool $canArchive = true, ?array $routes = null, bool $translator = false, ?WikiQuotaGate $quota = null, bool $filters = false, bool $authors = false): WikiTrashController
+    private function controller(bool $enabled = true, bool $user = true, ?WikiTokenGuard $guard = null, ?Closure $decide = null, bool $canArchive = true, ?array $routes = null, bool $translator = false, ?WikiQuotaGate $quota = null, bool $filters = false, bool $authors = false, bool $showNames = false, ?WikiAuthorLabel $label = null): WikiTrashController
     {
         $roles = $this->createStub(WikiAccessCheckerInterface::class);
         $roles->method('canArchive')->willReturn($canArchive);
@@ -427,7 +494,7 @@ final class WikiTrashControllerTest extends TestCase
                 }
             } : null,
             $quota,
-            $authors ? new WikiAuthorLabel('test-secret') : null,
+            $label ?? ($authors ? new WikiAuthorLabel('test-secret', $showNames) : null),
             $filters,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $user ? new TestUser() : null, ['twig' => $this->twig]);

@@ -90,6 +90,7 @@ wiki:
     filter:
       deleted_by: "Gelöscht von"
       everyone: "Alle"
+      me: "Von mir gelöscht"
       per_page: "Zeilen pro Seite"
     delete: "Löschen"
     delete_confirm_title: "Diese Seite in den Papierkorb verschieben?"

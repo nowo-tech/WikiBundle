@@ -90,6 +90,7 @@ wiki:
     filter:
       deleted_by: "Removida por"
       everyone: "Todos"
+      me: "Removidas por mim"
       per_page: "Linhas por página"
     delete: "Eliminar"
     delete_confirm_title: "Mover esta página para o lixo?"

@@ -293,8 +293,8 @@ nowo_wiki:
 | `trash.enabled` | `false` | *Delete* moves a page and its sub-pages to the trash (restore together, purge for good) |
 | `trash.retention_days` | 30 | Age at which `wiki:trash:purge` removes a deletion (2.4: the default of the resolver) |
 | `trash.retention_resolver` | null | 2.4: service id implementing `Nowo\WikiBundle\Trash\WikiTrashRetentionInterface::retentionDays(WikiSpaceSnapshot $space): int` — the days per space (per project, organisation or plan). Asked for every space on every run of the purge and on the trash page ("Deleted for good on …"), never memoised across requests (FrankenPHP worker mode); answers are clamped to 1 – 3650. Null: `retention_days` for every space |
-| `trash.filters` | `false` | 2.6, opt-in: a GET filter above the space trash (who deleted it, rows per page 10 / 25 / 50) and server-side sort and paging; off: the whole list, sorted in the browser |
-| `web_ui.date_formatter` | null | 2.6: service id implementing `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string` (kinds `datetime`, `date`) for every date of the trash and the version history; null: `Y-m-d H:i` / `Y-m-d` |
+| `trash.filters` | `false` | 2.6, opt-in: a GET filter above the space trash (who deleted it, rows per page 10 / 25 / 50) and server-side sort and paging; people are listed by name only with `history.show_names` (real names), else the filter offers *Everyone* / *Deleted by me* only; off: the whole list, sorted in the browser |
+| `web_ui.date_formatter` | null | 2.6: service id implementing `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string` (kinds `datetime`, `date`) for every date of the trash and the version history and the "Updated" date of the page meta line; null: `Y-m-d H:i` / `Y-m-d` |
 | `routes.page_delete` | `…/pages/{pageSlug}/delete` | *Delete* (POST + CSRF, behind a confirm) |
 | `routes.space_trash` | `…/spaces/{spaceSlug}/trash` | The trash list |
 | `routes.trash_restore` | `…/trash/{batchId}/restore` | *Restore* (POST + CSRF) |

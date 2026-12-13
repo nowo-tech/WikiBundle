@@ -168,13 +168,13 @@ composer update nowo-tech/wiki-bundle
 php bin/console cache:clear
 ```
 
-Additive, no schema change. The space trash (`trash.enabled`) is now a list page like the host's Trash, and the trash and
+**Additive, except trash-template overrides** (action item: see "If you override `manage/trash.html.twig`" below). No schema change. The space trash (`trash.enabled`) is now a list page like the host's Trash, and the trash and
 the history print their dates through an optional host formatter.
 
 - **Nothing to do** if you do not override the trash template: the page gets columns (Item with the parent trail, Pages,
   Deleted by, Deleted, Deleted for good on), sortable headers, a phone card per row and icon row actions drawn by the
   host's `row_actions_display`. Run `assets:install` so the new `wiki.css` rules (phone card actions) reach `public/`.
-- **If you override `manage/trash.html.twig`** (or `web_ui.templates.trash`): `page` is now a UiKit `ListPage`, not a
+- **Action item: if you override `manage/trash.html.twig`** (or `web_ui.templates.trash`): `page` is now a UiKit `ListPage`, not a
   `ShowPage`. Extend `@NowoUiKit/page/list.html.twig` and fill `nowo_ui_list_row` (copy the bundle's template); the old
   show-scaffold override still receives every previous `items` key (`title`, `deleted`, `pages`, `purge_on`, `actions`),
   but its `nowo_ui_show_sections` block is no longer called. `purge_on` is now the date only; `items` also holds `id`,
@@ -183,10 +183,10 @@ the history print their dates through an optional host formatter.
   optional arguments (filters, pagination, sorting) and returns a `ListPage`; `index()` takes the `Request` first.
 - **Dates in the host's format** (optional): set `nowo_wiki.web_ui.date_formatter` to a service implementing
   `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string` (`$kind` is
-  `datetime` or `date`; the result is plain text, escaped by the templates; keep no state in it: worker mode). Without
+  `datetime` or `date`; it also formats the "Updated" date of the page meta line; the result is plain text, escaped by the templates; keep no state in it: worker mode). Without
   it the format is the old `Y-m-d H:i` (`Y-m-d` for the retention date).
 - **Filters** (optional): `nowo_wiki.trash.filters: true` adds the who-deleted-it and rows-per-page filter and sorts and
-  pages the trash on the server (query `deleted_by`, `per_page`, `sort`, `dir`, `page`).
+  pages the trash on the server; the person filter lists names only with `history.show_names` (else *Everyone* / *Deleted by me*) (query `deleted_by`, `per_page`, `sort`, `dir`, `page`).
 - **History on phones**: the actions of a revision sit in the card's title line; no markup change for hosts that do not
   override `page_history.html.twig`. If you override it, add `data-nowo-ui-phone="primary"` to the revision cell and
   use `<time datetime="{{ row.created_at|date('c') }}">` for the date.

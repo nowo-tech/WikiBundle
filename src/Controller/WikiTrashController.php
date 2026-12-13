@@ -26,6 +26,7 @@ use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
+use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormView;
@@ -46,13 +47,11 @@ use function array_unshift;
 use function array_values;
 use function asort;
 use function count;
-use function hash;
 use function implode;
 use function in_array;
 use function is_string;
 use function max;
 use function preg_match;
-use function substr;
 
 /**
  * The trash of a space (1.14, T065, `trash.enabled`): Delete on a page (POST + CSRF behind a confirm), the trash list
@@ -170,7 +169,9 @@ final class WikiTrashController extends AbstractController
                 'batch'      => $root->getBatchId(),
                 'person'     => $person['key'],
             ];
-            if ($person['key'] !== '') {
+            // ZIG-2: a person is offered by name only when the name is a real one; an opaque "Editor xxxx" differs per page,
+            // so listing it would let the filter group a person's deletions across pages.
+            if ($person['key'] !== '' && $person['named']) {
                 $deletedBy[$person['key']] ??= $person['label'];
             }
         }
@@ -180,13 +181,20 @@ final class WikiTrashController extends AbstractController
             return $this->renderWikiPage('trash', $this->view($space, $rows, $retention));
         }
         asort($deletedBy);
+        // Names hidden: only "Deleted by me" (the key of the current user), never a grouping of other people.
+        $mine = WikiUserId::of($user);
+        if ($this->authors instanceof WikiAuthorLabel && $mine !== null && WikiStoredUserRef::isValid($mine)) {
+            $meKey             = $this->authors->filterKey($space->getId(), $mine);
+            $deletedBy[$meKey] = $this->translator instanceof TranslatorInterface ? $this->translator->trans('wiki.trash.filter.me', [], WikiPages::DOMAIN) : 'wiki.trash.filter.me';
+        }
         $form = $this->container->get('form.factory')->createNamed('', WikiTrashFilterType::class, null, ['deleted_by_choices' => $deletedBy]);
         $form->handleRequest($request);
-        $who = $form->isSubmitted() && $form->isValid() ? $form->get('deleted_by')->getData() : null;
+        // ZIG-8: each filter is read on its own, so a bad person does not drop the page size.
+        $who = $form->isSubmitted() && $form->get('deleted_by')->isValid() ? $form->get('deleted_by')->getData() : null;
         if (is_string($who) && $who !== '') {
             $rows = array_values(array_filter($rows, static fn (array $row): bool => $row['person'] === $who));
         }
-        $size = $form->isSubmitted() && $form->isValid() ? $form->get('per_page')->getData() : null;
+        $size = $form->isSubmitted() && $form->get('per_page')->isValid() ? $form->get('per_page')->getData() : null;
         $size = in_array($size, WikiTrashFilterType::PER_PAGE, true) ? (int) $size : self::DEFAULT_PER_PAGE;
         $sort = SortRequest::fromRequest($request, ['title' => 'asc', 'pages' => 'desc', 'deleted_by' => 'asc', 'deleted' => 'desc', 'purge_on' => 'asc'], 'deleted', 'desc');
         $rows = $sort->sortRows($rows, [
@@ -212,18 +220,20 @@ final class WikiTrashController extends AbstractController
 
     /**
      * 2.6: who deleted a batch, as the history names an author (the same opaque per-page label, or the real name with
-     * `history.show_names`), and an opaque key of the space for the filter. Empty when not recorded.
+     * `history.show_names`), whether that is a real name, and a keyed opaque key of the space for the filter (ZIG-1).
+     * Empty when not recorded.
      *
-     * @return array{label: string, key: string}
+     * @return array{label: string, key: string, named: bool}
      */
     private function personOf(WikiTrashEntry $root, WikiSpace $space): array
     {
         $id = $root->getDeletedBy();
         if ($id === null || !$this->authors instanceof WikiAuthorLabel || !WikiStoredUserRef::isValid($id)) {
-            return ['label' => '', 'key' => ''];
+            return ['label' => '', 'key' => '', 'named' => false];
         }
+        $author = $this->authors->present(new WikiStoredUserRef($id), $root->getPage());
 
-        return ['label' => $this->authors->label(new WikiStoredUserRef($id), $root->getPage()), 'key' => substr(hash('sha256', $space->getId() . '|' . $id), 0, 16)];
+        return ['label' => $author['name'], 'key' => $this->authors->filterKey($space->getId(), $id), 'named' => $author['named']];
     }
 
     /**

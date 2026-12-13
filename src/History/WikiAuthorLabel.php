@@ -44,6 +44,34 @@ final readonly class WikiAuthorLabel
     ) {
     }
 
+    /**
+     * 2.6: whether real display names may be shown (`history.show_names`); off, every author is an opaque per-page label.
+     */
+    public function showsNames(): bool
+    {
+        return $this->showNames;
+    }
+
+    /**
+     * 2.6: the opaque key a list filter uses for one person inside one scope (a space): an HMAC under a subkey of
+     * `kernel.secret`, so it cannot be recomputed from the ids, nor matched across scopes or against another key.
+     *
+     * @param string $scope the id of the scope (the space)
+     * @param string $id the stored user id
+     *
+     * @throws LogicException without a `kernel.secret`
+     *
+     * @return string 16 hex characters
+     */
+    public function filterKey(string $scope, string $id): string
+    {
+        if ($this->secret === '') {
+            throw new LogicException('nowo_wiki needs a non-empty kernel.secret to derive the filter keys.');
+        }
+
+        return substr(hash_hmac('sha256', $scope . '|' . $id, hash_hmac('sha256', 'nowo_wiki_filter_key', $this->secret)), 0, 16);
+    }
+
     public function label(object $author, WikiPage $page): string
     {
         $author = $this->users?->resolve($author) ?? $author;

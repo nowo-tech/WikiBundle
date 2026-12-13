@@ -342,6 +342,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<a id="added-unreleased"></a>
+
 ### Added
 
 - **The space trash is a list page like the host's Trash** (Beacon UX audit of v1.200, finding 18). `manage/trash.html.twig`
@@ -352,18 +354,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host's `row_actions_display` says). *Deleted by* shows the label the history gives that person (the opaque per-page
   "Editor xxxx", or the real name with `history.show_names`), empty when the deletion records nobody.
 - **`trash.filters`** (opt-in, default `false`): a GET filter (who deleted it, rows per page 10 / 25 / 50) above the trash;
-  with it the trash is sorted (`sort`, `dir`) and paged on the server. The person is an opaque key of the space, never
-  the stored user id.
+  with it the trash is sorted (`sort`, `dir`) and paged on the server. The person is a keyed (HMAC) opaque key of the space,
+  never the stored user id. People are offered by name only with `history.show_names` and a real name; otherwise the
+  filter offers *Everyone* and *Deleted by me* only, so it cannot group someone's deletions across pages.
 - **`web_ui.date_formatter`**: a service implementing the new `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string`
   (kinds `datetime` and `date`) that prints every date of the trash and the version history in the host's own format,
   locale and time zone. Default `WikiDefaultDateFormatter`: `Y-m-d H:i` / `Y-m-d`, as before. The rows also keep the
-  instants (`deleted_at`, `purge_on_at`, `created_at`) and the templates print `<time datetime>`.
+  instants (`deleted_at`, `purge_on_at`, `created_at`) and the templates print `<time datetime>`. The formatter also prints the
+  "Updated" date of the page meta line.
 - **History rows on phones**: the revision cell is the card title (`data-nowo-ui-phone="primary"`) and `wiki.css` lifts
   the row actions into that title line, so a card no longer ends with a row holding only icons.
+
+<a id="security-unreleased"></a>
 
 ### Security
 
 - `league/commonmark` floor raised to `^2.10.9` (PKSA-2bmm-q557-5vc9, PKSA-m1cp-gj4q-vmzp, PKSA-r8hh-2rbv-9n38); the lock moves to 2.10.12.
+
+<a id="changed-unreleased"></a>
 
 ### Changed
 
@@ -371,6 +379,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `['page' => ListPage, 'items' => …]`; every previous item key stays, `purge_on` is now the date only). See
   [UPGRADING](UPGRADING.md#to-260) if you override `manage/trash.html.twig` or `web_ui.templates.trash`.
 - `WikiTrashController::index()` takes the `Request` as first argument.
+
+<a id="fixed-unreleased"></a>
 
 ### Fixed
 

@@ -1631,21 +1631,29 @@ a.nowo-wiki-page-nav__link:focus-visible {
 }
 
 @container nowo-ui-table (max-width: 39.99rem) {
-  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr {
-    position: relative;
+  /* Title row: the title cell and the row actions side by side (the actions column sizes to its content, text or icons),
+     every other cell below on its own line. */
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0.5rem;
   }
 
-  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr > td.nowo-ui-table__actions {
-    position: absolute;
-    inset-block-start: 0.25rem;
-    inset-inline-end: 0.5rem;
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td {
+    grid-column: 1 / -1;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td[data-nowo-ui-phone='primary'] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr:has(> td[data-nowo-ui-phone]) > td.nowo-ui-table__actions {
+    grid-column: 2;
+    grid-row: 1;
     display: flex;
     width: auto;
     padding: 0;
-  }
-
-  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr > td[data-nowo-ui-phone='primary'] {
-    min-height: 2.25rem;
-    padding-inline-end: 6.5rem;
   }
 }

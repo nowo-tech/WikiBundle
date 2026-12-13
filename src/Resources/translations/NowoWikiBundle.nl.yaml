@@ -90,6 +90,7 @@ wiki:
     filter:
       deleted_by: "Verwijderd door"
       everyone: "Iedereen"
+      me: "Door mij verwijderd"
       per_page: "Rijen per pagina"
     delete: "Verwijderen"
     delete_confirm_title: "Deze pagina naar de prullenbak verplaatsen?"

@@ -90,6 +90,7 @@ wiki:
     filter:
       deleted_by: "Supprimée par"
       everyone: "Tout le monde"
+      me: "Supprimées par moi"
       per_page: "Lignes par page"
     delete: "Supprimer"
     delete_confirm_title: "Mettre cette page à la corbeille ?"

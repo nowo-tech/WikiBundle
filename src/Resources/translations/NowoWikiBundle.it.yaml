@@ -90,6 +90,7 @@ wiki:
     filter:
       deleted_by: "Eliminata da"
       everyone: "Tutti"
+      me: "Eliminate da me"
       per_page: "Righe per pagina"
     delete: "Elimina"
     delete_confirm_title: "Spostare questa pagina nel cestino?"
