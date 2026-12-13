@@ -180,7 +180,7 @@ final class WikiTrashControllerTest extends TestCase
         $this->trash->delete($this->ops, new TestUser('u-1'));
         $this->trash->delete($this->vault, new TestUser('user-1'));
         $directory = new class implements WikiUserDirectoryInterface {
-            public function find(string $id): ?object
+            public function find(string $id): object
             {
                 return new class($id) implements UserInterface {
                     public function __construct(private readonly string $id)
@@ -216,7 +216,7 @@ final class WikiTrashControllerTest extends TestCase
         };
         $label = new WikiAuthorLabel('test-secret', true, null, new WikiUsers('id', $directory));
         self::assertTrue($label->showsNames());
-        $this->controller(filters: true, label: $label, translator: true)->index(Request::create('/'), 'eng');
+        $this->controller(translator: true, filters: true, label: $label)->index(Request::create('/'), 'eng');
 
         $choices = $this->twig->context['page']->filters->children['deleted_by']->vars['choices'];
         $labels  = array_map(static fn ($c): string => $c->label, $choices);

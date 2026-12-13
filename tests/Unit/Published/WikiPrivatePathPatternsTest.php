@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Unit\Published;
 
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Published\WikiPrivatePathPatterns;
 use Nowo\WikiBundle\Published\WikiPrivatePathsException;
 use PHPUnit\Framework\TestCase;
@@ -30,10 +31,10 @@ final class WikiPrivatePathPatternsTest extends TestCase
     public function testMountsOfPrivateRoutesOnly(): void
     {
         $routes = new RouteCollection();
-        $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::pageView']));
-        $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}', ['_controller' => WikiManageController::class . '::pageView']));
+        $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => WikiManageController::class . '::space']));
         $routes->add('api', new Route('/api/wiki/v1/pages/{id}', ['_controller' => 'Nowo\WikiBundle\Api\Controller\WikiApiPagesController::get']));
-        $routes->add('locale', new Route('/{_locale}/kb-wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $routes->add('locale', new Route('/{_locale}/kb-wiki/spaces/{spaceSlug}', ['_controller' => WikiManageController::class . '::space']));
         $routes->add('host', new Route('/tools/other', ['_controller' => 'App\Controller\Other::index']));
         $routes->add('closure', new Route('/tools/closure', ['_controller' => [self::class, 'x']]));
 
@@ -66,7 +67,7 @@ final class WikiPrivatePathPatternsTest extends TestCase
     public function testARouteWithoutFixedTextIsRefused(): void
     {
         $routes = new RouteCollection();
-        $routes->add('root', new Route('/{_locale}/{spaceSlug}/x', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::x']));
+        $routes->add('root', new Route('/{_locale}/{spaceSlug}/x', ['_controller' => WikiManageController::class . '::x']));
         $this->expectException(WikiPrivatePathsException::class);
         $this->expectExceptionMessage('"root"');
         WikiPrivatePathPatterns::compute($routes);
@@ -83,7 +84,7 @@ final class WikiPrivatePathPatternsTest extends TestCase
     public function testLongTokensRunInLinearTime(): void
     {
         $routes = new RouteCollection();
-        $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $routes->add('page', new Route('/tools/wiki/spaces/{spaceSlug}', ['_controller' => WikiManageController::class . '::space']));
         $regex = WikiPrivatePathPatterns::compute($routes)['regex'];
         self::assertNotNull($regex);
         foreach ([str_repeat('a', 1_000_000), str_repeat('a.', 500_000), str_repeat('a-', 500_000) . '/tools/wiki/spaces/x', str_repeat('a.', 500_000) . '/tools/wiki/spaces/x', 'https://' . str_repeat('a.', 500_000) . ':8080/x'] as $text) {
@@ -97,7 +98,7 @@ final class WikiPrivatePathPatternsTest extends TestCase
     public function testLongEncodedSlashRunsRunInLinearTime(): void
     {
         $routes = new RouteCollection();
-        $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => 'Nowo\WikiBundle\Controller\WikiManageController::space']));
+        $routes->add('tenant', new Route('/projects/{project}/wiki/spaces/{spaceSlug}', ['_controller' => WikiManageController::class . '::space']));
         $regex = WikiPrivatePathPatterns::compute($routes)['regex'];
         self::assertNotNull($regex);
         foreach (['/projects/' . str_repeat('%2F', 300_000), '/projects/' . str_repeat('%2f', 300_000) . 'x/wiki/spaces', '/projects/a' . str_repeat('%2F', 300_000) . '/wiki/spaces/x'] as $text) {

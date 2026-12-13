@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Nowo\TransactionDoctrine\ConflictCode;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseContext;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureConflictFormatter;
@@ -49,7 +50,7 @@ final class WikiStorageFailureConflictFormatterTest extends TestCase
         self::assertSame(['err' => 'Retry later.', 'ECODE' => 'CONFLICT_001'], json_decode((string) $response?->getContent(), true));
 
         // The internal JSON endpoints keep their shape.
-        $internal = new Request(attributes: ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::editPage']);
+        $internal = new Request(attributes: ['_controller' => WikiManageController::class . '::editPage']);
         $internal->headers->set('Accept', 'application/json');
         $provider->id = 'req-9';
         self::assertSame('{"error":"unavailable","code":"CONFLICT_001"}', $formatter->format($internal, $this->context(409))?->getContent());
@@ -68,7 +69,7 @@ final class WikiStorageFailureConflictFormatterTest extends TestCase
 
     public function testAnInternalJsonEndpointGetsTheErrorShapeWithThePolicyStatus(): void
     {
-        $request = new Request(attributes: ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::editPage']);
+        $request = new Request(attributes: ['_controller' => WikiManageController::class . '::editPage']);
         $request->headers->set('Accept', 'application/json');
         $response = (new WikiStorageFailureConflictFormatter())->format($request, $this->context(503));
 
@@ -94,7 +95,7 @@ final class WikiStorageFailureConflictFormatterTest extends TestCase
     {
         $formatter = new WikiStorageFailureConflictFormatter();
 
-        $page = new Request(attributes: ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::editPage']);
+        $page = new Request(attributes: ['_controller' => WikiManageController::class . '::editPage']);
         self::assertNull($formatter->format($page, $this->context(409)));
 
         $other = new Request(attributes: ['_controller' => 'App\\Controller\\HomeController::index']);

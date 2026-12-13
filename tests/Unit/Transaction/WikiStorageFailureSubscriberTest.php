@@ -17,7 +17,9 @@ use Nowo\TransactionDoctrine\TransientFailureKind;
 use Nowo\TransactionDoctrine\WriteUnit\CommitLedger;
 use Nowo\TransactionDoctrine\WriteUnit\CommitMark;
 use Nowo\TransactionDoctrine\WriteUnit\ConcurrencyConflict;
+use Nowo\WikiBundle\Api\Controller\WikiApiWriteController;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Doctrine\WikiFlusher;
 use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
@@ -320,12 +322,12 @@ final class WikiStorageFailureSubscriberTest extends TestCase
 
     private function apiRequest(): Request
     {
-        return new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true, '_controller' => 'Nowo\\WikiBundle\\Api\\Controller\\WikiApiWriteController::create']);
+        return new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true, '_controller' => WikiApiWriteController::class . '::create']);
     }
 
     private function wikiRequest(): Request
     {
-        return new Request(attributes: ['_controller' => 'Nowo\\WikiBundle\\Controller\\WikiManageController::editPage']);
+        return new Request(attributes: ['_controller' => WikiManageController::class . '::editPage']);
     }
 
     private function event(Request $request, Throwable $failure): ExceptionEvent
