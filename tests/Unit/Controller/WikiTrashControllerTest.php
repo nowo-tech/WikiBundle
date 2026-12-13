@@ -224,6 +224,15 @@ final class WikiTrashControllerTest extends TestCase
         self::assertSame(['Ann Lee', 'translated wiki.trash.filter.me'], $labels);
     }
 
+    public function testWithoutFiltersAnEmptySecretStillRendersTheTrash(): void
+    {
+        $this->trash->delete($this->ops, new TestUser('u-1'));
+        $this->controller(label: new WikiAuthorLabel(''))->index(Request::create('/'), 'eng');
+
+        self::assertSame(['Operations'], array_column($this->twig->context['items'], 'title'));
+        self::assertSame('', $this->twig->context['items'][0]['deleted_by']);
+    }
+
     public function testTheFilterKeyNeedsASecret(): void
     {
         $this->assertThrows(LogicException::class, static fn (): string => (new WikiAuthorLabel(''))->filterKey('s', 'u'));

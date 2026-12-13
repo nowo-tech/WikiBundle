@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Controller;
 
 use DateTimeInterface;
+use LogicException;
 use Nowo\UiKitBundle\Listing\SortRequest;
 use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\Pagination;
@@ -231,9 +232,15 @@ final class WikiTrashController extends AbstractController
         if ($id === null || !$this->authors instanceof WikiAuthorLabel || !WikiStoredUserRef::isValid($id)) {
             return ['label' => '', 'key' => '', 'named' => false];
         }
-        $author = $this->authors->present(new WikiStoredUserRef($id), $root->getPage());
+        // ZIG-9: the filter key (and so the secret it needs) only with trash.filters; a host without a kernel.secret still
+        // gets its trash, with an empty "Deleted by" cell.
+        try {
+            $author = $this->authors->present(new WikiStoredUserRef($id), $root->getPage());
+        } catch (LogicException) {
+            return ['label' => '', 'key' => '', 'named' => false];
+        }
 
-        return ['label' => $author['name'], 'key' => $this->authors->filterKey($space->getId(), $id), 'named' => $author['named']];
+        return ['label' => $author['name'], 'key' => $this->filters ? $this->authors->filterKey($space->getId(), $id) : '', 'named' => $author['named']];
     }
 
     /**
