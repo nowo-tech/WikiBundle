@@ -80,6 +80,17 @@ wiki:
     row: "Supprimée le %date% · %count% page(s)"
     # 2.4: when the retention of the space purges the deletion.
     purge_on: "Supprimée définitivement le %date%"
+    # 2.6: columns and filter of the trash list
+    column:
+      item: "Élément"
+      pages: "Pages"
+      deleted_by: "Supprimée par"
+      deleted: "Supprimée"
+      purge_on: "Supprimée définitivement le"
+    filter:
+      deleted_by: "Supprimée par"
+      everyone: "Tout le monde"
+      per_page: "Lignes par page"
     delete: "Supprimer"
     delete_confirm_title: "Mettre cette page à la corbeille ?"
     delete_confirm_message: "« %title% » et ses sous-pages vont à la corbeille. Vous pourrez les restaurer depuis celle-ci."

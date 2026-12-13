@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Unit\Controller;
 
 use Closure;
+use DateTimeInterface;
 use Doctrine\ORM\EntityManager;
+use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\ShowPage;
 use Nowo\WikiBundle\Controller\WikiTrashController;
 use Nowo\WikiBundle\Entity\WikiPage;
@@ -14,6 +16,7 @@ use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiQuotaCheckEvent;
+use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository;
@@ -32,6 +35,7 @@ use Nowo\WikiBundle\Ui\WikiPages;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -128,18 +132,81 @@ final class WikiTrashControllerTest extends TestCase
         $this->trash->delete($this->plan);
         $controller = $this->controller(decide: fn (WikiAction $a, WikiSpace $s, ?WikiPage $p): bool => $p !== $this->vault);
 
-        $controller->index('eng');
+        $controller->index(Request::create('/'), 'eng');
 
-        self::assertInstanceOf(ShowPage::class, $this->twig->context['page']);
+        self::assertInstanceOf(ListPage::class, $this->twig->context['page']);
         self::assertSame(['Operations'], array_column($this->twig->context['items'], 'title'));
         self::assertSame(2, $this->twig->context['items'][0]['pages']);
         self::assertSame(['wiki-trash-restore', 'wiki-trash-purge'], array_map(static fn ($a) => $a->attributes['data-testid'], $this->twig->context['items'][0]['actions']));
 
         // Without Purge: Restore only.
-        $this->controller(decide: static fn (WikiAction $a): bool => $a !== WikiAction::Purge)->index('eng');
+        $this->controller(decide: static fn (WikiAction $a): bool => $a !== WikiAction::Purge)->index(Request::create('/'), 'eng');
         self::assertCount(1, $this->twig->context['items'][0]['actions']);
 
-        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(decide: static fn (WikiAction $a): bool => $a !== WikiAction::Delete)->index('eng'));
+        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(decide: static fn (WikiAction $a): bool => $a !== WikiAction::Delete)->index(Request::create('/'), 'eng'));
+    }
+
+    public function testTheListRowsCarryThePathThePersonAndTheInstants(): void
+    {
+        $this->trash->delete($this->run, new TestUser('u-7'));
+        $this->trash->delete($this->vault);
+
+        // Without the author label (the port is off): the person stays empty.
+        $this->controller()->index(Request::create('/'), 'eng');
+        self::assertSame(['', ''], array_column($this->twig->context['items'], 'deleted_by'));
+
+        $this->controller(authors: true)->index(Request::create('/'), 'eng');
+        $items = array_column($this->twig->context['items'], null, 'title');
+        self::assertSame('Operations', $items['Runbooks']['path']);
+        self::assertSame('', $items['Vault']['path']);
+        self::assertMatchesRegularExpression('/^Editor [0-9a-f]{4}$/', $items['Runbooks']['deleted_by']);
+        self::assertSame('', $items['Vault']['deleted_by']);
+        self::assertInstanceOf(DateTimeInterface::class, $items['Runbooks']['deleted_at']);
+        self::assertSame($items['Runbooks']['deleted_at']->getTimestamp(), $items['Runbooks']['deleted_ts']);
+        self::assertNotNull($items['Runbooks']['purge_on_at']);
+        // No filters: the browser sorts the whole list.
+        self::assertTrue($this->twig->context['page']->table->clientSort);
+        self::assertNull($this->twig->context['page']->filters);
+    }
+
+    public function testAnUnusableStoredIdIsNoPerson(): void
+    {
+        $this->trash->delete($this->vault, new TestUser(' padded '));
+        $this->controller(authors: true)->index(Request::create('/'), 'eng');
+        self::assertSame('', $this->twig->context['items'][0]['deleted_by']);
+    }
+
+    public function testTheFiltersNarrowSortAndPageTheTrashOnTheServer(): void
+    {
+        $this->trash->delete($this->ops, new TestUser('u-1'));
+        $this->trash->delete($this->vault, new TestUser('u-2'));
+        $this->trash->delete($this->page('solo', 'Solo'));
+        $controller = $this->controller(filters: true, authors: true);
+
+        $controller->index(Request::create('/'), 'eng');
+        $page = $this->twig->context['page'];
+        self::assertInstanceOf(FormView::class, $page->filters);
+        self::assertFalse($page->table->clientSort);
+        self::assertCount(3, $this->twig->context['items']);
+        self::assertSame(25, $page->pagination?->perPage);
+        $people = $page->filters->children['deleted_by']->vars['choices'];
+        self::assertCount(2, $people);
+        $key = $people[0]->value;
+
+        // One person only; the key is opaque (never the stored id).
+        $controller->index(Request::create('/', 'GET', ['deleted_by' => $key]), 'eng');
+        self::assertCount(1, $this->twig->context['items']);
+        self::assertNotContains($key, ['u-1', 'u-2']);
+
+        // An unknown key narrows nothing (the form is invalid); sort by title, page size 10.
+        $controller->index(Request::create('/', 'GET', ['deleted_by' => 'nope', 'sort' => 'title', 'dir' => 'asc', 'per_page' => '10']), 'eng');
+        self::assertSame(['Operations', 'Solo', 'Vault'], array_column($this->twig->context['items'], 'title'));
+        self::assertSame(25, $this->twig->context['page']->pagination?->perPage);
+
+        $controller->index(Request::create('/', 'GET', ['sort' => 'purge_on', 'dir' => 'desc', 'per_page' => '10', 'page' => '2']), 'eng');
+        self::assertSame(10, $this->twig->context['page']->pagination?->perPage);
+        self::assertSame(1, $this->twig->context['page']->pagination?->page);
+        self::assertCount(3, $this->twig->context['items']);
     }
 
     public function testRestoreBringsTheDeletionBackAndShowsThePage(): void
@@ -214,7 +281,7 @@ final class WikiTrashControllerTest extends TestCase
         // Plan (under Vault) is hidden from this user, who is not a space manager.
         $decide = fn (WikiAction $a, WikiSpace $s, ?WikiPage $p): bool => $p !== $this->plan && $a !== WikiAction::Manage;
 
-        $this->controller(decide: $decide)->index('eng');
+        $this->controller(decide: $decide)->index(Request::create('/'), 'eng');
         self::assertSame(1, $this->twig->context['items'][0]['pages']);
 
         foreach (['GET', 'POST'] as $method) {
@@ -234,10 +301,10 @@ final class WikiTrashControllerTest extends TestCase
 
     public function testWithoutTheTrashOrAUserNothingIsReachable(): void
     {
-        $this->assertThrows(NotFoundHttpException::class, fn (): Response => $this->controller(enabled: false)->index('eng'));
-        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(user: false)->index('eng'));
-        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(guard: new WikiTokenGuard(new RequestStack([new Request()])))->index('eng'));
-        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(canArchive: false)->index('eng'));
+        $this->assertThrows(NotFoundHttpException::class, fn (): Response => $this->controller(enabled: false)->index(Request::create('/'), 'eng'));
+        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(user: false)->index(Request::create('/'), 'eng'));
+        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(guard: new WikiTokenGuard(new RequestStack([new Request()])))->index(Request::create('/'), 'eng'));
+        $this->assertThrows(AccessDeniedHttpException::class, fn (): Response => $this->controller(canArchive: false)->index(Request::create('/'), 'eng'));
     }
 
     public function testFlashesAreTranslatedWithATranslator(): void
@@ -329,7 +396,7 @@ final class WikiTrashControllerTest extends TestCase
      * @param (Closure(WikiAction, WikiSpace, ?WikiPage): bool)|null $decide
      * @param array<string, array{path: string, name: string}>|null $routes
      */
-    private function controller(bool $enabled = true, bool $user = true, ?WikiTokenGuard $guard = null, ?Closure $decide = null, bool $canArchive = true, ?array $routes = null, bool $translator = false, ?WikiQuotaGate $quota = null): WikiTrashController
+    private function controller(bool $enabled = true, bool $user = true, ?WikiTokenGuard $guard = null, ?Closure $decide = null, bool $canArchive = true, ?array $routes = null, bool $translator = false, ?WikiQuotaGate $quota = null, bool $filters = false, bool $authors = false): WikiTrashController
     {
         $roles = $this->createStub(WikiAccessCheckerInterface::class);
         $roles->method('canArchive')->willReturn($canArchive);
@@ -360,6 +427,8 @@ final class WikiTrashControllerTest extends TestCase
                 }
             } : null,
             $quota,
+            $authors ? new WikiAuthorLabel('test-secret') : null,
+            $filters,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $user ? new TestUser() : null, ['twig' => $this->twig]);
         $this->container->set('router', PageFixtures::urlGenerator());

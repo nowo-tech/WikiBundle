@@ -80,6 +80,17 @@ wiki:
     row: "Eliminada el %date% · %count% página(s)"
     # 2.4: when the retention of the space purges the deletion.
     purge_on: "Se borra definitivamente el %date%"
+    # 2.6: columns and filter of the trash list
+    column:
+      item: "Elemento"
+      pages: "Páginas"
+      deleted_by: "Eliminada por"
+      deleted: "Eliminada"
+      purge_on: "Se borra definitivamente el"
+    filter:
+      deleted_by: "Eliminada por"
+      everyone: "Todos"
+      per_page: "Filas por página"
     delete: "Eliminar"
     delete_confirm_title: "¿Mover esta página a la papelera?"
     delete_confirm_message: "«%title%» y sus subpáginas irán a la papelera. Podrás restaurarlas desde allí."

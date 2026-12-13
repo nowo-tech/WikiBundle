@@ -445,6 +445,7 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('retention_days')->info('Days a deletion stays in the trash; wiki:trash:purge removes older ones (D-W4). 2.4: the default of the retention resolver.')->min(1)->max(3650)->defaultValue(30)->end()
+                        ->booleanNode('filters')->info('2.6: a GET filter on the space trash (who deleted it, page size); with it the trash is sorted and paged on the server. Off (default): the whole list, sorted in the browser.')->defaultFalse()->end()
                         ->scalarNode('retention_resolver')->info('2.4: service id implementing Nowo\\WikiBundle\\Trash\\WikiTrashRetentionInterface: the retention in days per space (per project / organisation / plan of the host), asked on every run of the purge and on the trash page, never memoised. Null: retention_days for every space.')->defaultNull()->end()
                     ->end()
                 ->end()
@@ -1209,6 +1210,10 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('layout_template')
                     ->info('Layout the pages extend. null = nowo_ui_kit.layouts.admin. It must render the UiKit canonical blocks (2.0: a pre-1.10 layout is no longer wrapped in a bridge).')
+                    ->defaultNull()
+                ->end()
+                ->scalarNode('date_formatter')
+                    ->info('2.6: service id implementing Nowo\\WikiBundle\\Ui\\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string (kinds "datetime" and "date"): how the trash and the version history print their dates (the host\'s own format, locale and time zone). Null: Y-m-d H:i / Y-m-d.')
                     ->defaultNull()
                 ->end()
             ->end();

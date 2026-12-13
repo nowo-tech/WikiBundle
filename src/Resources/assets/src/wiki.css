@@ -1615,3 +1615,37 @@ a.nowo-wiki-page-nav__link:focus-visible {
 .nowo-wiki-diff__rendered {
   overflow-wrap: anywhere;
 }
+
+/* 2.6 — trash and version history on phones. The list's phone card shows the title (revision / item) first; its row
+   actions sit in that title line instead of a last row of bare icons. The parent trail of a trashed page is a muted
+   line under its title. */
+.nowo-wiki-trash__title {
+  display: block;
+  font-weight: 600;
+}
+
+.nowo-wiki-trash__path {
+  display: block;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@container nowo-ui-table (max-width: 39.99rem) {
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr {
+    position: relative;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr > td.nowo-ui-table__actions {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.5rem;
+    display: flex;
+    width: auto;
+    padding: 0;
+  }
+
+  :is(.nowo-wiki-history, .nowo-wiki-trash) .nowo-ui-table--cards > tbody > tr > td[data-nowo-ui-phone='primary'] {
+    min-height: 2.25rem;
+    padding-inline-end: 6.5rem;
+  }
+}

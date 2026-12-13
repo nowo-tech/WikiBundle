@@ -285,6 +285,7 @@ nowo_wiki:
         enabled: true          # literal boolean; off = no Delete action, no trash routes, no trash table
         retention_days: 30     # wiki:trash:purge deletes older deletions for good (D-W4)
         retention_resolver: ~  # 2.4: service id of a WikiTrashRetentionInterface (retention per space)
+        filters: false         # 2.6: who-deleted-it + page-size filter on the space trash (server-side sort and paging)
 ```
 
 | Key | Default | Meaning |
@@ -292,6 +293,8 @@ nowo_wiki:
 | `trash.enabled` | `false` | *Delete* moves a page and its sub-pages to the trash (restore together, purge for good) |
 | `trash.retention_days` | 30 | Age at which `wiki:trash:purge` removes a deletion (2.4: the default of the resolver) |
 | `trash.retention_resolver` | null | 2.4: service id implementing `Nowo\WikiBundle\Trash\WikiTrashRetentionInterface::retentionDays(WikiSpaceSnapshot $space): int` — the days per space (per project, organisation or plan). Asked for every space on every run of the purge and on the trash page ("Deleted for good on …"), never memoised across requests (FrankenPHP worker mode); answers are clamped to 1 – 3650. Null: `retention_days` for every space |
+| `trash.filters` | `false` | 2.6, opt-in: a GET filter above the space trash (who deleted it, rows per page 10 / 25 / 50) and server-side sort and paging; off: the whole list, sorted in the browser |
+| `web_ui.date_formatter` | null | 2.6: service id implementing `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string` (kinds `datetime`, `date`) for every date of the trash and the version history; null: `Y-m-d H:i` / `Y-m-d` |
 | `routes.page_delete` | `…/pages/{pageSlug}/delete` | *Delete* (POST + CSRF, behind a confirm) |
 | `routes.space_trash` | `…/spaces/{spaceSlug}/trash` | The trash list |
 | `routes.trash_restore` | `…/trash/{batchId}/restore` | *Restore* (POST + CSRF) |
@@ -398,7 +401,7 @@ nowo_wiki:
 | `history.session_minutes` | 30 | Gap (1–1440 minutes) that ends a session of saves by one author |
 | `history.show_names` | `false` | Show safe display names (`getDisplayName()` / `getName()`, the co-editing rule) instead of opaque labels |
 | `history.show_actor_labels` | `null` (= `show_names`) | Spec 234 (audit PQ-M1): show a write's actor label (token name) in the history and the API `token_name`, only beside an author shown under a real name and only when it passes the same safe-name rule; never beside an opaque "Editor xxxx". The author always sees their own labels |
-| `history.write_channel_icons.<web\|app\|api\|mcp\|cli>` | `tabler:world`, `tabler:device-desktop`, `tabler:api`, `tabler:robot`, `tabler:terminal-2` | 2.5.0: `[prefix:]name` icon drawn (decorative, `aria-hidden`) before the "via <channel>" text of a history row; `null` or `""` = no icon. The row's span carries `data-channel` for the five known channels only; an unknown stored channel is text only Icon set: `tabler-icons` draws `tabler:` names; `ux_icon` needs the `tabler` set to resolve (or `ux_icons.ignore_not_found`, or `null` icons) else the history page throws `IconNotFoundException`; `bootstrap-icons` draws nothing for `tabler:` defaults, so use `bi:` names. |
+| `history.write_channel_icons.<web\|app\|api\|mcp\|cli>` | `tabler:world`, `tabler:device-desktop`, `tabler:api`, `tabler:robot`, `tabler:terminal-2` | 2.5.0: `[prefix:]name` icon drawn (decorative, `aria-hidden`) before the "via <channel>" text of a history row; `null` or `""` = no icon. The row's span carries `data-channel` for the five known channels only; an unknown stored channel is text only. Icon set: `tabler-icons` draws `tabler:` names; `ux_icon` needs the `tabler` set to resolve (or `ux_icons.ignore_not_found`, or `null` icons) else the history page throws `IconNotFoundException`; `bootstrap-icons` draws nothing for `tabler:` defaults, so use `bi:` names. |
 | `history.retention_days` | 30 | Age at which `wiki:history:thin` thins revisions |
 | `history.rendered_diff` | `false` | 1.45, needs `editor.type: milkdown`: *Compare* shows the editor's rendered diff of two Markdown revisions (blocks matched, a changed paragraph diffed word by word), rendered for the viewer and sanitized; HTML revisions keep the line diff. Literal boolean |
 | `routes.page_version_save` | `…/pages/{pageSlug}/versions/new` | *Save version* (GET form, POST + CSRF) |

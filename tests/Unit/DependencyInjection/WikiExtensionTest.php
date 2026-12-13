@@ -72,6 +72,8 @@ use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\SessionWikiTreeStateStore;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
+use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
+use Nowo\WikiBundle\Ui\WikiDefaultDateFormatter;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
 use PHPUnit\Framework\TestCase;
@@ -898,6 +900,25 @@ final class WikiExtensionTest extends TestCase
         self::assertSame('always', WikiExtension::layout(['children' => 'always'])['children']);
         self::assertFalse(WikiExtension::layout(['breadcrumb_current_label' => '%env(bool:X)%'])['breadcrumb_current_label']);
         self::assertFalse(WikiExtension::layout(['read_view' => ['seamless_swap' => '%env(bool:X)%']])['seamless_swap']);
+    }
+
+    /**
+     * 2.6: web_ui.date_formatter (the host's service, else the default) and trash.filters.
+     */
+    public function testThe26TrashAndDateOptions(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new WikiExtension())->load([['user_class' => 'App\\Entity\\User']], $container);
+        self::assertSame(WikiDefaultDateFormatter::class, (string) $container->getAlias(WikiDateFormatterInterface::class));
+        self::assertSame(WikiDateFormatterInterface::class, (string) $container->getDefinition(WikiPageFactory::class)->getArgument('$dateFormatter'));
+        self::assertFalse($container->getParameter('nowo_wiki.trash.filters'));
+
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new WikiExtension())->load([['user_class' => 'App\\Entity\\User', 'trash' => ['enabled' => true, 'filters' => true], 'web_ui' => ['date_formatter' => 'app.wiki_dates']]], $container);
+        self::assertSame('app.wiki_dates', (string) $container->getAlias(WikiDateFormatterInterface::class));
+        self::assertTrue($container->getParameter('nowo_wiki.trash.filters'));
     }
 
     /**

@@ -73,6 +73,7 @@ final class TranslationCatalogueTest extends TestCase
             'wiki_page_form.icon.placeholder',
         ],
         'fr' => [
+            'wiki.trash.column.pages',
             'wiki.ai.sources_title',
             'wiki.export.readme.pages',
             'wiki.focus.tree',
@@ -130,6 +131,7 @@ final class TranslationCatalogueTest extends TestCase
             'wiki_page_form.icon.placeholder',
         ],
         'pt' => [
+            'wiki.trash.column.item',
             'wiki.diff.range',
             'wiki.history.provenance',
             'wiki.history.provenance_channel.api',

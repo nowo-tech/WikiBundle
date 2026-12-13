@@ -10,6 +10,8 @@
   1.30: history_tabs (web_ui.page_header.tabs: toolbar) adds Back to page / Edit / History as header icon buttons.
   Spec 234: rows also hold author_badges (WikiMemberBadge list, rendered by manage/_member_label_suffix.html.twig,
   block member_label_suffix), author_channel and author_actor_label ('' when not recorded): shown after the name.
+  2.6: the revision cell is the phone card's title (data-nowo-ui-phone=primary) and wiki.css lifts the row actions into
+  that title line on phones (no card ends with a row holding only icons).
   Blocks filled: nowo_ui_styles, nowo_ui_page_header (1.30), nowo_ui_list_row (the current revision gets a badge).
 #}
 {% extends '@NowoUiKit/page/list.html.twig' %}
@@ -42,7 +44,7 @@
 
 {% block nowo_ui_list_row %}
     {% set _cell = nowo_ui_class('table_cell', page.bundle) %}
-    <td class="{{ _cell }}" data-label="{{ 'wiki.history.revision'|trans }}" data-required="1" data-wiki-revision="{{ row.id }}">
+    <td class="{{ _cell }}" data-label="{{ 'wiki.history.revision'|trans }}" data-required="1" data-nowo-ui-phone="primary" data-wiki-revision="{{ row.id }}">
         {{ row.number }}
         {% if row.current %}<span class="{{ nowo_ui_class('badge_success', page.bundle) }}">{{ 'wiki.history.current'|trans }}</span>{% endif %}
     </td>
@@ -67,7 +69,8 @@
             </span>{% endif -%}
         </td>
     {% endif %}
-    <td class="{{ _cell }}" data-label="{{ 'wiki.history.created'|trans }}">{{ row.created }}</td>
+    {#- 2.6: the date text is the host's (web_ui.date_formatter); <time> carries the instant -#}
+    <td class="{{ _cell }}" data-label="{{ 'wiki.history.created'|trans }}">{% if row.created_at is defined %}<time datetime="{{ row.created_at|date('c') }}">{{ row.created }}</time>{% else %}{{ row.created }}{% endif %}</td>
     {% if row.session is defined %}
         <td class="{{ _cell }}" data-label="{{ 'wiki.history.session_column'|trans }}">{{ row.session }}</td>
     {% endif %}

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added](#added-unreleased)
+  - [Changed](#changed-unreleased)
+  - [Fixed](#fixed-unreleased)
 - [[2.5.0] - 2026-12-03](#250---2026-12-03)
   - [Added (2.5.0)](#added-250)
 - [[2.4.0] - 2026-12-02](#240---2026-12-02)
@@ -337,6 +340,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-11)
 
 ## [Unreleased]
+
+### Added
+
+- **The space trash is a list page like the host's Trash** (Beacon UX audit of v1.200, finding 18). `manage/trash.html.twig`
+  now extends the UiKit list scaffold: columns *Item* (title and the parent trail as a muted line), *Pages*
+  (right-aligned), *Deleted by*, *Deleted* and *Deleted for good on* (empty when no retention date), every column sortable
+  in the browser (`data-sortable`, newest first), a phone card per row (`data-nowo-ui-phone`), the empty state through
+  UiKit `empty`, and the row actions through UiKit `row_actions` (*Restore* first, *Delete for good* last, drawn as the
+  host's `row_actions_display` says). *Deleted by* shows the label the history gives that person (the opaque per-page
+  "Editor xxxx", or the real name with `history.show_names`), empty when the deletion records nobody.
+- **`trash.filters`** (opt-in, default `false`): a GET filter (who deleted it, rows per page 10 / 25 / 50) above the trash;
+  with it the trash is sorted (`sort`, `dir`) and paged on the server. The person is an opaque key of the space, never
+  the stored user id.
+- **`web_ui.date_formatter`**: a service implementing the new `Nowo\WikiBundle\Ui\WikiDateFormatterInterface::format(DateTimeInterface $at, string $kind): string`
+  (kinds `datetime` and `date`) that prints every date of the trash and the version history in the host's own format,
+  locale and time zone. Default `WikiDefaultDateFormatter`: `Y-m-d H:i` / `Y-m-d`, as before. The rows also keep the
+  instants (`deleted_at`, `purge_on_at`, `created_at`) and the templates print `<time datetime>`.
+- **History rows on phones**: the revision cell is the card title (`data-nowo-ui-phone="primary"`) and `wiki.css` lifts
+  the row actions into that title line, so a card no longer ends with a row holding only icons.
+
+### Changed
+
+- The trash page's view model is a UiKit `ListPage` instead of a `ShowPage` (`WikiPageFactory::trash()` returns
+  `['page' => ListPage, 'items' => …]`; every previous item key stays, `purge_on` is now the date only). See
+  [UPGRADING](UPGRADING.md#to-260) if you override `manage/trash.html.twig` or `web_ui.templates.trash`.
+- `WikiTrashController::index()` takes the `Request` as first argument.
+
+### Fixed
+
+- `docs/CONFIGURATION.md`: the `history.write_channel_icons` row lacked the ". " before "Icon set".
 
 ## [2.5.0] - 2026-12-03
 
