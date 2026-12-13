@@ -38,7 +38,7 @@
         "doctrine/dbal": "^3.8.2 || ^4.0",
         "doctrine/doctrine-bundle": "^2.10 || ^3.0",
         "doctrine/orm": "^3.7",
-        "league/commonmark": "^2.7",
+        "league/commonmark": "^2.10.9",
         "league/html-to-markdown": "^5.1",
         "nowo-tech/correlation-contract": "^0.1",
         "nowo-tech/form-kit-bundle": "^2.0",

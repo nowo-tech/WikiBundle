@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [[Unreleased]](#unreleased)
   - [Added](#added-unreleased)
+  - [Security](#security-unreleased)
   - [Changed](#changed-unreleased)
   - [Fixed](#fixed-unreleased)
 - [[2.5.0] - 2026-12-03](#250---2026-12-03)
@@ -359,6 +360,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instants (`deleted_at`, `purge_on_at`, `created_at`) and the templates print `<time datetime>`.
 - **History rows on phones**: the revision cell is the card title (`data-nowo-ui-phone="primary"`) and `wiki.css` lifts
   the row actions into that title line, so a card no longer ends with a row holding only icons.
+
+### Security
+
+- `league/commonmark` floor raised to `^2.10.9` (PKSA-2bmm-q557-5vc9, PKSA-m1cp-gj4q-vmzp, PKSA-r8hh-2rbv-9n38); the lock moves to 2.10.12.
 
 ### Changed
 
