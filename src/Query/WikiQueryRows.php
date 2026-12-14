@@ -12,6 +12,7 @@ use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\ValueObject\WikiPageSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 
+use function in_array;
 use function is_numeric;
 use function is_scalar;
 
@@ -26,11 +27,14 @@ final class WikiQueryRows
     /** The space columns (alias `s`). */
     public const SPACE_FIELDS = ['s.id AS id', 's.slug AS slug', 's.name AS name', 's.ownerScopeType AS ownerScopeType', 's.ownerScopeId AS ownerScopeId', 's.createdAt AS createdAt', 's.updatedAt AS updatedAt', 's.icon AS icon', 's.archivedAt AS archivedAt', 's.version AS version'];
 
+    /** 2.7 (`creator_only.enabled`): the creator-only columns of a space (alias `s`). */
+    public const CREATOR_FIELDS = ['s.creatorId AS creatorId', 's.creatorOnly AS creatorOnly'];
+
     /** The page columns (alias `p`). */
     public const PAGE_FIELDS = ['p.id AS id', 'IDENTITY(p.space) AS spaceId', 'p.slug AS slug', 'p.title AS title', 'IDENTITY(p.parent) AS parentId', 'p.position AS position', 'IDENTITY(p.currentRevision) AS currentRevisionId', 'p.archivedAt AS archivedAt', 'p.createdAt AS createdAt', 'p.updatedAt AS updatedAt', 'p.icon AS icon'];
 
     /**
-     * @param array<string, mixed> $row a row of {@see self::SPACE_FIELDS}
+     * @param array<string, mixed> $row a row of {@see self::SPACE_FIELDS} (2.7: and of {@see self::CREATOR_FIELDS})
      */
     public static function space(array $row): WikiSpaceSnapshot
     {
@@ -47,6 +51,9 @@ final class WikiQueryRows
             self::stringOrNull($row['icon']),
             self::dateOrNull($row['archivedAt']),
             self::int($row['version']),
+            // 2.7: read only with `creator_only.enabled` (WikiSpaceQuery adds the columns then).
+            creatorId: self::stringOrNull($row['creatorId'] ?? null),
+            creatorOnly: in_array($row['creatorOnly'] ?? false, [true, 1, '1'], true),
         );
     }
 

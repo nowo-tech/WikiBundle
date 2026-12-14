@@ -42,6 +42,8 @@ final class WikiSnapshots
             $space->getVersion(),
             $space->getPublishedAt(),
             $space->getTrashedAt(),
+            $space->getCreatorId(),
+            $space->isCreatorOnly(),
         );
     }
 

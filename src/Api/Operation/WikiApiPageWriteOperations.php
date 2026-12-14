@@ -408,7 +408,7 @@ final readonly class WikiApiPageWriteOperations
             }
         }
         $entries = [];
-        foreach ($trash->entriesOf([$space->getId()], 0, WikiTrashService::MAX_ENTRIES) as $batch) {
+        foreach ($trash->entriesOf([$space->getId()], 0, WikiTrashService::MAX_ENTRIES, $principal->userRef()) as $batch) {
             if (isset($pages[(string) $batch->rootPageId])) {
                 $entries[] = new WikiApiTrashEntry($wiki->slug, $batch);
             }

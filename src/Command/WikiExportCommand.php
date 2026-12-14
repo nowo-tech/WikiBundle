@@ -10,6 +10,7 @@ use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -37,12 +38,14 @@ final class WikiExportCommand extends Command
      * @param WikiDocumentExporter $documentExporter exporter that writes the Markdown tree
      * @param WikiArchiveHelper $archiveHelper ZIP and temporary directory helper
      * @param bool $enabled whether import/export is enabled in configuration
+     * @param WikiSpaceAccessEvents|null $accessEvents 2.7: the `exported` access change event
      */
     public function __construct(
         private readonly WikiSpaceRepositoryInterface $spaceRepository,
         private readonly WikiDocumentExporter $documentExporter,
         private readonly WikiArchiveHelper $archiveHelper,
         private readonly bool $enabled,
+        private readonly ?WikiSpaceAccessEvents $accessEvents = null,
     ) {
         parent::__construct();
     }
@@ -83,8 +86,9 @@ final class WikiExportCommand extends Command
         $asZip     = (bool) $input->getOption('zip');
 
         $space = $this->spaceRepository->findFirstBySlug($spaceSlug);
-        // 2.4: a space in the trash is not exported (restore it first).
-        if (!$space instanceof WikiSpace || $space->isTrashed()) {
+        // 2.4: a space in the trash is not exported (restore it first). 2.7: nor a creator-only space, which only its
+        // creator exports (through the wiki): the console acts as nobody.
+        if (!$space instanceof WikiSpace || $space->isTrashed() || $space->isCreatorOnly()) {
             $io->error(sprintf('Space "%s" not found.', $spaceSlug));
 
             return Command::FAILURE;
@@ -129,6 +133,7 @@ final class WikiExportCommand extends Command
             }
         }
 
+        $this->accessEvents?->recordExport($space, null, $format->value, $report->pagesExported);
         $io->success(sprintf(
             'Exported %d pages to %s (%s format).',
             $report->pagesExported,

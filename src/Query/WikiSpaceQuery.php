@@ -9,7 +9,9 @@ use Nowo\WikiBundle\Entity\WikiAttachment;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
 use function array_flip;
 use function in_array;
@@ -26,10 +28,15 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
     /**
      * @param WikiTransactionRunner $runner gives the wiki's entity manager
      * @param bool $trashEnabled 2.4: `trash.enabled` (the trash columns of the spaces table exist only then)
+     * @param bool $creatorOnlyEnabled 2.7: `creator_only.enabled` (the creator-only columns exist only then): the
+     *                                 snapshots carry them and {@see WikiSpaceCriteria::$visibleTo} applies
+     * @param WikiCreatorOnlyViewer $creatorOnlyViewer audit ZJO-1: the viewer's id, its class checked (none: nobody)
      */
     public function __construct(
         private WikiTransactionRunner $runner,
         private bool $trashEnabled = false,
+        private bool $creatorOnlyEnabled = false,
+        private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
     ) {
     }
 
@@ -40,7 +47,7 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
             return [];
         }
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->sorted($this->filtered($criteria)->select(...WikiQueryRows::SPACE_FIELDS), $criteria->sort)
+        $rows = $this->sorted($this->filtered($criteria)->select(...$this->fields()), $criteria->sort)
             ->addOrderBy('s.id', 'ASC')
             ->setFirstResult($offset)
             ->setMaxResults($limit)
@@ -50,7 +57,7 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
         $spaces = [];
         foreach ($rows as $row) {
             $space = WikiQueryRows::space($row);
-            if ($this->matches($criteria, $space->id, $space->ownerScopeId)) {
+            if ($this->matches($criteria, $space->id, $space->ownerScopeId) && $this->visible($criteria, $space->creatorOnly, $space->creatorId)) {
                 $spaces[] = $space;
             }
         }
@@ -64,14 +71,15 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
             return 0;
         }
         // Ids and owners only, each re-checked byte for byte, so a folding collation never adds one.
-        /** @var list<array{id: mixed, owner: mixed}> $rows */
+        /** @var list<array<string, mixed>> $rows */
         $rows = $this->filtered($criteria)
-            ->select('s.id AS id', 's.ownerScopeId AS owner')
+            ->select('s.id AS id', 's.ownerScopeId AS owner', ...($this->creatorOnlyEnabled ? WikiQueryRows::CREATOR_FIELDS : []))
             ->getQuery()
             ->getArrayResult();
         $count = 0;
         foreach ($rows as $row) {
-            if ($this->matches($criteria, WikiQueryRows::string($row['id']), WikiQueryRows::string($row['owner']))) {
+            $creatorOnly = in_array($row['creatorOnly'] ?? false, [true, 1, '1'], true);
+            if ($this->matches($criteria, WikiQueryRows::string($row['id']), WikiQueryRows::string($row['owner'])) && $this->visible($criteria, $creatorOnly, WikiQueryRows::stringOrNull($row['creatorId'] ?? null))) {
                 ++$count;
             }
         }
@@ -86,7 +94,7 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
         foreach (WikiQueryIds::chunks($spaceIds) as $chunk) {
             /** @var list<array<string, mixed>> $rows */
             $rows = $this->live($this->runner->manager()->createQueryBuilder()
-                ->select(...WikiQueryRows::SPACE_FIELDS)
+                ->select(...$this->fields())
                 ->from(WikiSpace::class, 's')
                 ->where('s.id IN (:ids)')
                 ->setParameter('ids', $chunk))
@@ -188,6 +196,16 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
         if ($criteria->spaceIds !== null) {
             $builder->andWhere('s.id IN (:ids)')->setParameter('ids', $criteria->spaceIds);
         }
+        // 2.7: the creator-only spaces of anyone but the person (re-checked byte for byte in PHP: a folding collation
+        // could match a look-alike creator id).
+        if ($this->creatorOnlyEnabled && $criteria->visibleTo instanceof WikiUserRef) {
+            $viewerId = $this->creatorOnlyViewer->idOf($criteria->visibleTo);
+            if ($viewerId === null) {
+                $builder->andWhere('s.creatorOnly = false');
+            } else {
+                $builder->andWhere('(s.creatorOnly = false OR s.creatorId = :visibleTo)')->setParameter('visibleTo', $viewerId);
+            }
+        }
         match ($criteria->archived) {
             WikiArchiveFilter::Active   => $builder->andWhere('s.archivedAt IS NULL'),
             WikiArchiveFilter::Archived => $builder->andWhere('s.archivedAt IS NOT NULL'),
@@ -234,6 +252,27 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
             ->setParameter('owners', $owners)
             ->groupBy('s.id')
             ->addGroupBy('s.ownerScopeId');
+    }
+
+    /**
+     * 2.7: the space columns read, the creator-only ones with the option.
+     *
+     * @return list<string>
+     */
+    private function fields(): array
+    {
+        return $this->creatorOnlyEnabled ? [...WikiQueryRows::SPACE_FIELDS, ...WikiQueryRows::CREATOR_FIELDS] : WikiQueryRows::SPACE_FIELDS;
+    }
+
+    /** 2.7: whether the creator-only rule of the criteria lets the row through, byte for byte. */
+    private function visible(WikiSpaceCriteria $criteria, bool $creatorOnly, ?string $creatorId): bool
+    {
+        if (!$creatorOnly || !$criteria->visibleTo instanceof WikiUserRef) {
+            return true;
+        }
+        $viewerId = $this->creatorOnlyViewer->idOf($criteria->visibleTo);
+
+        return $viewerId !== null && $viewerId === $creatorId;
     }
 
     /** Whether a row read back is exactly one the criteria asked for. */

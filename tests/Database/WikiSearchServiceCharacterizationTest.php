@@ -75,8 +75,6 @@ final class WikiSearchServiceCharacterizationTest extends TestCase
         $this->em->clear();
 
         $search = new WikiSearchService($this->em);
-        // `ackup`: LIKE is case-insensitive on SQLite and MySQL (default collation) but not on PostgreSQL, so the
-        // pinned queries avoid case; the PostgreSQL difference is a known UI limitation outside this work.
         self::assertSame(['Backup policy', 'Disks'], $this->titles($search->search($this->reload($this->space), 'ackup')));
         self::assertSame([], $this->titles($search->search($this->reload($this->space), '**backup**')));
         self::assertSame(['Rates'], $this->titles($search->search($this->reload($this->space), '100%')));
@@ -87,6 +85,27 @@ final class WikiSearchServiceCharacterizationTest extends TestCase
             $this->titles($search->searchAcrossSpaces([$this->reload($this->space), $this->reload($this->other)], 'ackup')),
         );
         self::assertCount(1, $search->search($this->reload($this->space), 'ackup', 1));
+    }
+
+    public function testTheMatchIgnoresCaseOnEveryDatabase(): void
+    {
+        $this->pages->create($this->space, 'Backup policy', 'Weekly RESTORE drill.', $this->user, null, null, WikiPageRevision::FORMAT_MARKDOWN);
+        $this->pages->create($this->space, 'Ñandú notes', 'Ünïcode body.', $this->user, null, null, WikiPageRevision::FORMAT_MARKDOWN);
+        $page = $this->pages->create($this->space, 'Legacy', 'Old **Markdown** SOURCE.', $this->user, null, null, WikiPageRevision::FORMAT_MARKDOWN);
+        $this->em->getConnection()->executeStatement('UPDATE wiki_page_revisions SET content_text = NULL WHERE page_id = ?', [$page->getId()]);
+        $this->em->clear();
+
+        // 2.7: titles, plain text and the source of revisions not backfilled, whatever the case (PostgreSQL included).
+        $search = new WikiSearchService($this->em);
+        foreach (['backup', 'BACKUP', 'BaCkUp'] as $query) {
+            self::assertSame(['Backup policy'], $this->titles($search->search($this->reload($this->space), $query)), $query);
+        }
+        self::assertSame(['Backup policy'], $this->titles($search->search($this->reload($this->space), 'restore drill')));
+        self::assertSame(['Legacy'], $this->titles($search->searchAcrossSpaces([$this->reload($this->space)], 'markdown** source')));
+        // Non-ASCII text typed as stored matches everywhere (SQLite's LOWER() folds ASCII only).
+        self::assertSame(['Ñandú notes'], $this->titles($search->search($this->reload($this->space), 'Ñandú')));
+        self::assertSame(['Ñandú notes'], $this->titles($search->search($this->reload($this->space), 'NOTES')));
+        self::assertSame('Weekly RESTORE drill.', $search->search($this->reload($this->space), 'restore')[0]['excerpt']);
     }
 
     public function testExcerptsComeFromThePlainText(): void

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.7.0)](#added-270)
+  - [Security (2.7.0, pre-tag audit ZJO)](#security-270-pre-tag-audit-zjo)
+  - [Fixed (2.7.0)](#fixed-270)
 - [[2.6.0] - 2026-12-13](#260---2026-12-13)
   - [Added](#added)
   - [Security](#security)
@@ -342,6 +345,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.7.0)
+
+- **Creator-only spaces (WK-CREATOR-ONLY, opt-in `creator_only.enabled`).** A space can be closed to everyone but the
+  person who created it: managers, organisation / project / instance administrators and API, MCP or console callers
+  acting as someone else meet a space that does not exist (404, not listed, not counted, no search hit, no link-picker
+  candidate, no trash entry, no favourite / recent / backlink, no export). The rule runs before the host's checker and
+  the `nowo_wiki.space.access_check` listeners, which can only narrow what the creator may do.
+  - `WikiSpace` records its creator (`creator_id`, the `WikiUserRef` id, compared byte for byte) through
+    `WikiNewSpace::$creatorId`; `WikiNewSpace::$creatorOnly` creates a space closed.
+  - `WikiSpaceAccessModeInterface::enableCreatorOnly()` / `disableCreatorOnly()` / `canChange()`: the creator only
+    (with `View` and `Manage`), under the space lock, optimistic version. A creator-only space cannot be published
+    (`WikiSpaceStateException::CREATOR_ONLY`); turning the mode on takes a publication back.
+  - Host ports: `WikiSpaceCreatorOnlyPolicyInterface` (`isVisibleTo()`, `visibleSpaceIds()`) and the
+    `NOWO_WIKI_SPACE_VISIBLE` voter (`WikiCreatorOnlyVoter`) for the host's own surfaces;
+    `WikiSpaceSnapshot::$creatorId` / `$creatorOnly` / `isVisibleToViewerId()`; `WikiSpaceCriteria::$visibleTo` for
+    `WikiSpaceQuery`; `WikiTrashService::entriesOf(..., viewer: …)`.
+  - No automatic hand-over: `wiki:space:recover-owner <space> <user> --reason=… [--confirm=<space>]`, the audited
+    operator recovery (explicit confirmation, `owner_recovered` event, warning log).
+  - Console `wiki:export` / `wiki:import` refuse a creator-only space as not found.
+- **Access events.** `nowo_wiki.space.access_changed` (`WikiSpaceAccessChangedEvent`: change, space id, actor, values
+  before and after) for every access-affecting change of a space: grants added / removed / changed (reported by the
+  host through `WikiSpaceAccessEventsInterface::recordGrantChange()`), mode on / off, owner recovered, rename, archive,
+  unarchive, trash, restore, delete, publish, unpublish, import and export. Dispatched after commit and logged with ids
+  only. See [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
+- Schema (only with `creator_only.enabled`): `wiki_spaces.creator_id`, `wiki_spaces.creator_only`; SQL in
+  [UPGRADING › To 2.7.0](UPGRADING.md#to-270).
+
+### Security (2.7.0, pre-tag audit ZJO)
+
+- **ZJO-1:** a viewer of another user class with the creator's id (Admin #7 next to User #7) is no longer the creator:
+  every creator-only comparison (checker, reach, voter, policy, API guard, lifecycle, mode, trash entries, space query)
+  takes the id from the new `Security\WikiCreatorOnlyViewer`, which only counts classes `WikiUserClassPolicy` accepts.
+  `WikiSpaceSnapshot::isVisibleTo(?WikiUserRef)` became `isVisibleToViewerId(?string)`;
+  `WikiSpaceCreatorOnlyPolicyInterface::isSnapshotVisibleTo()` added (both unreleased before 2.7.0).
+- **ZJO-2:** turning the mode on for a published space dispatches `nowo_wiki.space.unpublished` and the `unpublished`
+  access change.
+- **ZJO-4:** the `owner_recovered` warning logs `creator_id_before`, `creator_id_after` and the reason; the reason is at
+  most 500 characters (command exit 2 above); host grant values are bounded (32 per side, names 1-64 bytes, strings
+  up to 1024 bytes).
+- Docs: slug-taken oracle, short trash pages, public cache, Mercure cookie, option turned off, host-trusted services
+  (ZJO-3, -5, -6, -7); owner decisions in SPACE-ACCESS-CONTRACT.
+
+### Fixed (2.7.0)
+
+- The web UI search (`WikiSearchService::search()` / `searchAcrossSpaces()`) is case-insensitive on PostgreSQL too,
+  like the API search: titles, plain text and the source of revisions not backfilled are compared lower-cased on both
+  sides (it already was on SQLite and MySQL / MariaDB with their default collations).
 
 ## [2.6.0] - 2026-12-13
 

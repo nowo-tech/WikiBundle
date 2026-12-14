@@ -76,6 +76,8 @@ final readonly class WikiMetadataListener
      * @param bool $backlinksEnabled 1.45: false leaves the reference index table out of the generated schema
      * @param bool $publishedSpacesEnabled 2.3: false leaves the publication columns (`published_at` of spaces and pages,
      *                                     `publish_version` of pages) unmapped, so they are not part of the schema
+     * @param bool $creatorOnlyEnabled 2.7: false leaves the creator-only columns (`creator_id`, `creator_only` of spaces)
+     *                                 unmapped, so they are not part of the schema
      */
     public function __construct(
         private string $spacesTableName,
@@ -101,6 +103,7 @@ final readonly class WikiMetadataListener
         private bool $recentsEnabled = false,
         private bool $backlinksEnabled = false,
         private bool $publishedSpacesEnabled = false,
+        private bool $creatorOnlyEnabled = false,
     ) {
     }
 
@@ -165,6 +168,10 @@ final readonly class WikiMetadataListener
             // 2.4: the space trash columns exist only with the trash.
             if (!$this->trashEnabled) {
                 $this->unmap($metadata, ['trashedAt', 'trashedBy', 'trashBatchId', 'trashWasArchived', 'trashPageCount']);
+            }
+            // 2.7: the creator-only columns exist only with the option.
+            if (!$this->creatorOnlyEnabled) {
+                $this->unmap($metadata, ['creatorId', 'creatorOnly']);
             }
 
             return;

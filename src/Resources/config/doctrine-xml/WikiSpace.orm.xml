@@ -32,6 +32,12 @@
                 <option name="default">0</option>
             </options>
         </field>
+        <field name="creatorId" type="string" column="creator_id" length="128" nullable="true"/>
+        <field name="creatorOnly" type="boolean" column="creator_only">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
         <field name="slug" type="string" length="120"/>
         <field name="name" type="string" length="255"/>
         <field name="ownerScopeType" type="string" column="owner_scope_type" length="16" enum-type="Nowo\WikiBundle\Enum\WikiSpaceOwnerScope"/>

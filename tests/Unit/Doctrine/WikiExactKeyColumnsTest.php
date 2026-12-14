@@ -8,7 +8,9 @@ use Nowo\MigrationsKitContracts\Collation\ExactKeyColumn;
 use Nowo\WikiBundle\Doctrine\WikiExactKeyColumns;
 use PHPUnit\Framework\TestCase;
 
+use function array_filter;
 use function array_map;
+use function array_values;
 use function in_array;
 use function str_starts_with;
 
@@ -21,7 +23,7 @@ final class WikiExactKeyColumnsTest extends TestCase
     /** Everything on, with the default table names. */
     private function all(): WikiExactKeyColumns
     {
-        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true);
+        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true, creatorOnly: true);
     }
 
     public function testItDeclaresEveryKeyColumnOfTheWikiTables(): void
@@ -30,6 +32,7 @@ final class WikiExactKeyColumnsTest extends TestCase
 
         self::assertSame([
             'wiki_spaces.owner_scope_id',
+            'wiki_spaces.creator_id',
             'wiki_page_links.object_type',
             'wiki_page_links.object_id',
             'wiki_page_favourites.user_id',
@@ -66,6 +69,7 @@ final class WikiExactKeyColumnsTest extends TestCase
             favourites: true,
             recents: true,
             backlinks: true,
+            creatorOnly: true,
         ))->exactKeyColumns();
 
         foreach ($columns as $column) {
@@ -77,7 +81,7 @@ final class WikiExactKeyColumnsTest extends TestCase
     {
         // Default configuration: the space owner and the page links are exact whatever is switched off.
         foreach ((new WikiExactKeyColumns())->exactKeyColumns() as $column) {
-            if ($column->table === 'wiki_spaces' || ($column->table === 'wiki_page_links' && $column->column !== 'created_by_id')) {
+            if (($column->table === 'wiki_spaces' && $column->column === 'owner_scope_id') || ($column->table === 'wiki_page_links' && $column->column !== 'created_by_id')) {
                 self::assertTrue($column->active, $column->describe());
                 self::assertNull($column->condition);
             }
@@ -128,6 +132,20 @@ final class WikiExactKeyColumnsTest extends TestCase
                 self::assertTrue($column->active, $column->describe());
             }
         }
+    }
+
+    public function testTheCreatorColumnIsGatedOnCreatorOnly(): void
+    {
+        // 2.7: the creator of a space exists only with creator_only.enabled.
+        $creator = static fn (WikiExactKeyColumns $declaration): ExactKeyColumn => array_values(array_filter($declaration->exactKeyColumns(), static fn (ExactKeyColumn $column): bool => $column->column === 'creator_id'))[0];
+
+        $off = $creator(new WikiExactKeyColumns());
+        self::assertFalse($off->active);
+        self::assertSame(WikiExactKeyColumns::CREATOR_ONLY_CONDITION, $off->condition);
+        $on = $creator(new WikiExactKeyColumns(creatorOnly: true));
+        self::assertTrue($on->active);
+        self::assertNull($on->condition);
+        self::assertSame('wiki_spaces', $on->table);
     }
 
     public function testItIsSafeToCallMoreThanOnce(): void

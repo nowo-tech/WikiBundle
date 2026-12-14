@@ -25,6 +25,7 @@
 - [Demo smoke (REQ-TEST-011)](#demo-smoke-req-test-011)
 - [Translations (REQ-I18N-001)](#translations-req-i18n-001)
 - [Events](#events)
+- [Creator-only spaces (2.7)](#creator-only-spaces-27)
 - [Links to host objects (1.9)](#links-to-host-objects-19)
 - [Attachments (1.9)](#attachments-19)
 - [Markdown pages (1.11)](#markdown-pages-111)
@@ -1798,7 +1799,50 @@ Dispatched after the change is flushed, except `nowo_wiki.quota.check` and the r
 - `nowo_wiki.trash.restore_check` — `WikiTrashRestoreCheckEvent` (2.4: `kind`, `space`, `batchId`, `title`, `pageCount`, `actor`, `refuse(reason)`): before a page batch or a space comes back from the trash
 - `nowo_wiki.page.files_purged` — `WikiPageFilesPurgedEvent` (`space`, `batchId`, `pageIds`, `files` = list of `PageFile\WikiPageFile`, `actor`; 1.20, `page_files.purge_event`): the files every revision of the purged pages referred to, for the host to delete from its storage (see [CONFIGURATION › Page files](CONFIGURATION.md#page-files-120))
 - `nowo_wiki.page.moved` — `WikiPageMovedEvent` (`page`, `fromParent`, `toParent`, `index`, `actor`, `movedAt`; 1.14, `tree.enabled`): the audit entry of a move
+- `nowo_wiki.space.access_changed` — `WikiSpaceAccessChangedEvent` (`change`, `spaceId`, `actor`, `before`, `after`, `space`, `at`; 2.7): every access-affecting change of a space — host grants, creator-only on / off, owner recovered, rename, archive, unarchive, trash, restore, delete, publish, unpublish, import, export ([Creator-only spaces](#creator-only-spaces-27), [SPACE-ACCESS-CONTRACT § 4](SPACE-ACCESS-CONTRACT.md#4-access-events))
 - `nowo_wiki.editor.options` — `WikiEditorOptionsEvent`: add TiptapEditorType options (e.g. the suggestion hook's candidate URLs) for the space and page being edited (1.9)
+
+## Creator-only spaces (2.7)
+
+With `creator_only.enabled` ([CONFIGURATION](CONFIGURATION.md#creator-only-spaces-27)) a space can be closed to
+everyone but its creator. Contract and full surface list: [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
+
+```php
+use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyVoter;
+use Nowo\WikiBundle\Service\WikiSpaceOperationsInterface;
+use Nowo\WikiBundle\Space\WikiSpaceAccessModeInterface;
+use Nowo\WikiBundle\ValueObject\WikiNewSpace;
+
+// Create: record the creator (and optionally create it closed).
+$me = WikiUserRefs::fromUser($user);
+$id = $spaceOperations->createSpaceFrom(new WikiNewSpace('hr', 'HR', $teamId, creatorId: $me->id));
+
+// "Who can access": only the creator sees and uses the control.
+if ($accessMode->canChange($id, $me)) {
+    $accessMode->enableCreatorOnly($id, $me, $expectedVersion);   // or disableCreatorOnly()
+}
+
+// The host's own surfaces (lists, counts, notifications, mentions, grants UI):
+if (!$this->isGranted(WikiCreatorOnlyVoter::VISIBLE, $id)) {
+    // leave the space out, as if it did not exist
+}
+```
+
+Report the grant changes of your restricted spaces so they reach the same event:
+
+```php
+use Nowo\WikiBundle\Event\WikiSpaceAccessChange;
+
+$accessEvents->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $spaceId, $me, [], ['subject' => 'user:42', 'level' => 'read']);
+```
+
+Listen to `nowo_wiki.space.access_changed` for your audit trail (filter `isCreatorOnly()` or your own restricted
+spaces). When a creator leaves, the operator names a new one:
+
+```bash
+php bin/console wiki:space:recover-owner <space-id> <user-id> --reason="Ana left the company"
+```
 
 ## Links to host objects (1.9)
 

@@ -157,7 +157,8 @@ final readonly class WikiSpaceCollationListener
     public static function fieldsOf(ClassMetadata $metadata): array
     {
         $fields = match ($metadata->getName()) {
-            WikiSpace::class => self::FIELDS,
+            // 2.7: the creator of a creator-only space too, when it is mapped (`creator_only.enabled`).
+            WikiSpace::class => isset($metadata->fieldMappings['creatorId']) ? [...self::FIELDS, 'creatorId'] : self::FIELDS,
             // 1.37: the host object a page is linked to (a task `ABC` is not the task `abc`).
             WikiPageLink::class => self::LINK_FIELDS,
             // 1.45: favourites and visits of one person; the index row's target page.

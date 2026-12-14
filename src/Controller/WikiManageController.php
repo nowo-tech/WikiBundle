@@ -79,6 +79,7 @@ use Nowo\WikiBundle\Service\WikiRevisionDiffService;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Service\WikiUnknownFormatException;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
@@ -257,6 +258,7 @@ final class WikiManageController extends AbstractController
         private readonly ?WikiRenderedRevisionDiff $renderedDiff = null,
         private readonly ?WikiReadableSpaces $readableSpaces = null,
         private readonly ?RemoteDialogResponder $remoteDialogs = null,
+        private readonly ?WikiSpaceAccessEvents $accessEvents = null,
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -1535,7 +1537,7 @@ final class WikiManageController extends AbstractController
 
         $zipPath = sys_get_temp_dir() . '/wiki-export-' . $space->getSlug() . '-' . bin2hex(random_bytes(4)) . '.zip';
         try {
-            $this->documentExporter->export($space, $workingDir, $format, fn (array $pages): array => $this->visiblePages($user, $space, $pages));
+            $report = $this->documentExporter->export($space, $workingDir, $format, fn (array $pages): array => $this->visiblePages($user, $space, $pages));
             $this->archiveHelper->createZipFromDirectory($workingDir, $zipPath);
         } catch (Throwable $exception) {
             // @codeCoverageIgnoreStart
@@ -1549,6 +1551,9 @@ final class WikiManageController extends AbstractController
             // @igor-ignore - HTTP handler delegates to services; no controller worker state.
             $this->archiveHelper->removeDirectory($workingDir);
         }
+
+        // 2.7: the export is an access change of the space (who holds a copy of it).
+        $this->accessEvents?->recordExport($space, $user, $format->value, $report->pagesExported);
 
         // Explicit Content-Type: BinaryFileResponse::prepare() would otherwise guess it via
         // symfony/mime, which is not a dependency of this bundle (500 when it is absent).
@@ -1648,6 +1653,7 @@ final class WikiManageController extends AbstractController
             }
         }
 
+        $this->accessEvents?->recordImport($space, $user, $format->value, $report->created, $report->updated, $report->skipped);
         $this->flash('success', 'wiki.import.success');
         $this->flash('info', new TranslatableMessage('wiki.import.report', [
             '%created%' => $report->created,

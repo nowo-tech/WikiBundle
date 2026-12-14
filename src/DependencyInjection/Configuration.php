@@ -176,6 +176,7 @@ final class Configuration implements ConfigurationInterface
         $this->addRecentsToPageFilesSections($root);
         $this->addCommentsSection($root);
         $this->addPublishedSpacesSection($root);
+        $this->addCreatorOnlySection($root);
         $this->addSanitizerToEditorSections($root);
         $this->addSecuritySection($root);
         $this->addSearchToSearchKitProviderSections($root);
@@ -457,6 +458,23 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('purge_event')->info('When the trash purges pages for good, dispatch nowo_wiki.page.files_purged (WikiPageFilesPurgedEvent) with the files every revision of those pages referred to, so the host deletes them from its storage. Needs trash.enabled.')->defaultFalse()->end()
                         ->integerNode('max_files')->info('Files listed at most per page (and per revision for the purge event).')->min(1)->max(1000)->defaultValue(200)->end()
                         ->integerNode('max_purge_files')->info('Distinct files one purge event carries at most; beyond it the event is truncated (truncated: true) and a warning is logged.')->min(1)->max(100000)->defaultValue(5000)->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * 2.7: adds the `creator_only` settings (WK-CREATOR-ONLY).
+     */
+    private function addCreatorOnlySection(ArrayNodeDefinition $rootNode): void
+    {
+        $rootNode
+            ->children()
+                ->arrayNode('creator_only')
+                    ->info('2.7: creator-only spaces. The bundle records who created a space (WikiNewSpace::$creatorId) and its creator may turn the space creator-only (WikiSpaceAccessModeInterface): then nobody else - managers, organisation / project / instance administrators, API, MCP or console callers acting as someone else - may read, change or even see it, on every surface of the bundle; the host enforces it on its own surfaces (WikiSpaceCreatorOnlyPolicyInterface, the NOWO_WIKI_SPACE_VISIBLE voter; a viewer counts as the creator only with the same id and a class user_class or accepted_user_classes accepts). Turning the option off again makes every creator-only space visible to whoever the host lets in. Recovery only through wiki:space:recover-owner. Off: no column (wiki_spaces.creator_id, creator_only) in the schema and no space can be creator-only.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->end()
                     ->end()
                 ->end()
             ->end();

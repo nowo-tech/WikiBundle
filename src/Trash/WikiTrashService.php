@@ -26,6 +26,7 @@ use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
@@ -34,6 +35,7 @@ use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\Uuid;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -106,6 +108,7 @@ final readonly class WikiTrashService
         private ?WikiTransactionRunner $runner = null,
         private ?WikiTrashRetentionInterface $retention = null,
         private ?WikiSpaceLifecycle $lifecycle = null,
+        private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
     ) {
     }
 
@@ -544,25 +547,37 @@ final readonly class WikiTrashService
      * to {@see self::MAX_ENTRIES_OFFSET}. Empty with a trash store that does not implement
      * {@see WikiTrashBatchReaderInterface}.
      *
+     * 2.7 (WK-CREATOR-ONLY): the batches of a creator-only space are listed for its creator only — pass the viewer;
+     * without one they are never listed. The rule is applied after the rows of the page are read (the batch reader
+     * port has no creator filter), so a page that held hidden batches comes back **shorter than `$limit`**, possibly
+     * empty, while later pages still have rows: page on with `$offset` until a call returns nothing for every offset
+     * the host shows, or prefer passing only the spaces the viewer may see ({@see
+     * \Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicyInterface::visibleSpaceIds()}), which avoids the gap.
+     *
      * @param list<string> $spaceIds the spaces (ids exactly as stored)
+     * @param WikiUserRef|null $viewer 2.7: the person the list is for (the creator-only rule)
      *
      * @return list<WikiTrashBatch>
      */
-    public function entriesOf(array $spaceIds, int $offset = 0, int $limit = 50): array
+    public function entriesOf(array $spaceIds, int $offset = 0, int $limit = 50, ?WikiUserRef $viewer = null): array
     {
         if (!$this->trash instanceof WikiTrashBatchReaderInterface || $spaceIds === []) {
             return [];
         }
-        $offset = max(0, min($offset, self::MAX_ENTRIES_OFFSET));
-        $limit  = max(1, min($limit, self::MAX_ENTRIES));
-        $read   = $offset + $limit;
-        $roots  = $this->trash->rootsOf($spaceIds, $read);
-        $sizes  = $this->trash->batchSizes(array_values(array_map(static fn (WikiTrashEntry $root): string => $root->getBatchId(), $roots)));
-        $days   = [];
-        $rows   = [];
+        $offset   = max(0, min($offset, self::MAX_ENTRIES_OFFSET));
+        $limit    = max(1, min($limit, self::MAX_ENTRIES));
+        $read     = $offset + $limit;
+        $roots    = $this->trash->rootsOf($spaceIds, $read);
+        $sizes    = $this->trash->batchSizes(array_values(array_map(static fn (WikiTrashEntry $root): string => $root->getBatchId(), $roots)));
+        $days     = [];
+        $rows     = [];
+        $viewerId = $this->creatorOnlyViewer->idOf($viewer);
         foreach ($roots as $root) {
-            $page   = $root->getPage();
-            $space  = $page->getSpace();
+            $page  = $root->getPage();
+            $space = $page->getSpace();
+            if ($space->isHiddenFrom($viewerId)) {
+                continue;
+            }
             $rows[] = new WikiTrashBatch(
                 WikiTrashKind::Page,
                 $root->getBatchId(),
@@ -577,6 +592,9 @@ final readonly class WikiTrashService
             );
         }
         foreach ($this->trash->trashedSpacesOf($spaceIds, $read) as $space) {
+            if ($space->isHiddenFrom($viewerId)) {
+                continue;
+            }
             $trashedAt = $space->getTrashedAt() ?? $space->getUpdatedAt();
             $rows[]    = new WikiTrashBatch(
                 WikiTrashKind::Space,
