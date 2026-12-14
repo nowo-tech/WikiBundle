@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Api;
 
 use Nowo\WikiBundle\Api\WikiApiLevel;
+use Nowo\WikiBundle\Api\WikiApiWhere;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
+use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
+use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyVoter;
 use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicyInterface;
@@ -15,11 +20,13 @@ use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Tests\Api\App\ApiTeamMembership;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
+use Nowo\WikiBundle\Tests\Stub\WikiForeignAdminUser;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 
 use function array_column;
+use function array_map;
 
 /**
  * 2.7 (WK-CREATOR-ONLY): Ana's creator-only space `vault`, every right of which the host also grants Bob (as a host
@@ -138,6 +145,54 @@ final class CreatorOnlyLeakWebTest extends ApiTestCase
         $this->client->request('GET', '/tools/wiki/spaces/eng/trash');
         self::assertStringNotContainsString(self::NAME, (string) $this->client->getResponse()->getContent());
         self::assertSame([], $this->json($this->call('GET', '/wikis/eng/trash', self::BOB))['batches']);
+    }
+
+    /**
+     * Audit ZJO-1: a back-office user of another class whose id is Ana's (an Admin #u-ana is not User #u-ana), granted
+     * everything by the host: through the API (its own firewall user and token), the services the web UI is built on,
+     * the host's ports and the voter, the space does not exist.
+     */
+    public function testAnotherUserClassWithTheCreatorsIdIsNotTheCreator(): void
+    {
+        ApiTestHost::$tokens['admin-ana']          = ['user' => 'u-ana', 'level' => WikiApiLevel::Full, 'where' => WikiApiWhere::everything(), 'foreign' => true];
+        ApiTestHost::$grants['foreign-u-ana']      = ['eng' => ApiTestHost::all(), 'vault' => ApiTestHost::all()];
+        ApiTeamMembership::$teams['foreign-u-ana'] = ['owner-1'];
+
+        $wikis = $this->json($this->call('GET', '/wikis', 'admin-ana'));
+        self::assertContains('eng', array_column($wikis['wikis'], 'slug'), 'the token works');
+        self::assertNotContains('vault', array_column($wikis['wikis'], 'slug'));
+        foreach (['/wikis/vault', '/wikis/vault/pages', '/wikis/vault/trash', '/search?q=Layoff&wiki=vault'] as $path) {
+            $response = $this->call('GET', $path, 'admin-ana');
+            $this->assertRefusal($response, 404, 'ACCESS_001');
+            self::assertStringNotContainsString(self::NAME, (string) $response->getContent(), $path);
+        }
+        self::assertSame(['Layoff rumours'], array_column(array_column($this->json($this->call('GET', '/search?q=Layoff', 'admin-ana'))['hits'], 'page'), 'title'));
+
+        // The web UI's reach and checker (what its lists, pages, search and picker ask), as wired by the bundle.
+        $admin   = new WikiForeignAdminUser('u-ana', 'foreign-u-ana');
+        $reach   = self::getContainer()->get(WikiSpaceAccessResolverInterface::class);
+        $checker = self::getContainer()->get(WikiSpaceAccessCheckerInterface::class);
+        self::assertInstanceOf(WikiSpaceAccessResolverInterface::class, $reach);
+        self::assertInstanceOf(WikiSpaceAccessCheckerInterface::class, $checker);
+        $vault = $this->wikiEm()->find(WikiSpace::class, $this->vault->getId());
+        self::assertInstanceOf(WikiSpace::class, $vault);
+        self::assertNotContains('vault', array_map(static fn (WikiSpace $space): string => $space->getSlug(), $reach->listSpacesForUser($admin)));
+        self::assertFalse($reach->canAccessSpace($admin, $vault));
+        foreach (WikiAction::cases() as $action) {
+            self::assertFalse($checker->isGranted($admin, $action, $vault), $action->value);
+        }
+        self::assertTrue($checker->isGranted($this->ana, WikiAction::View, $vault), 'Ana herself still sees it');
+
+        $policy = self::getContainer()->get(WikiSpaceCreatorOnlyPolicyInterface::class);
+        self::assertInstanceOf(WikiSpaceCreatorOnlyPolicyInterface::class, $policy);
+        self::assertFalse($policy->isVisibleTo(WikiUserRefs::fromUser($admin), $this->vault->getId()));
+        self::assertFalse($policy->isSnapshotVisibleTo(WikiUserRefs::fromUser($admin), WikiSnapshots::space($vault)));
+        $decisions = self::getContainer()->get('security.access.decision_manager');
+        self::assertInstanceOf(AccessDecisionManagerInterface::class, $decisions);
+        self::assertFalse($decisions->decide(new UsernamePasswordToken($admin, 'main', ['ROLE_SUPER_ADMIN']), [WikiCreatorOnlyVoter::VISIBLE], $this->vault->getId()));
+        $mode = self::getContainer()->get(WikiSpaceAccessModeInterface::class);
+        self::assertInstanceOf(WikiSpaceAccessModeInterface::class, $mode);
+        self::assertFalse($mode->canChange($this->vault->getId(), WikiUserRefs::fromUser($admin)));
     }
 
     public function testTheHostsPortsAndTheVoter(): void

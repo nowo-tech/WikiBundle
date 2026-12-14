@@ -41,7 +41,7 @@ final class WikiCreatorOnlyVoter extends Voter
         $viewer = $user instanceof UserInterface ? WikiUserRefs::fromUser($user) : null;
 
         if ($subject instanceof WikiSpaceSnapshot) {
-            return $subject->isVisibleTo($viewer);
+            return $this->policy->isSnapshotVisibleTo($viewer, $subject);
         }
 
         return is_string($subject) && $this->policy->isVisibleTo($viewer, $subject);

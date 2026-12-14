@@ -12,17 +12,21 @@ use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceAccessChange;
 use Nowo\WikiBundle\Event\WikiSpaceAccessCheckEvent;
+use Nowo\WikiBundle\Event\WikiSpaceLifecycleEvent;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function mb_strlen;
 use function preg_match;
+use function sprintf;
 use function trim;
 
 /**
@@ -32,6 +36,9 @@ use function trim;
  */
 final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
 {
+    /** Audit ZJO-4: the longest reason of an owner recovery (characters), kept whole in the event and the log. */
+    public const MAX_REASON_LENGTH = 500;
+
     /** A space id as the bundle generates it (a lowercase UUID). */
     private const SPACE_ID = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 
@@ -42,6 +49,7 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
      * @param EventDispatcherInterface $dispatcher the access check event
      * @param WikiSpaceAccessEvents $events the access change events and log
      * @param bool $enabled `creator_only.enabled`
+     * @param WikiCreatorOnlyViewer $creatorOnlyViewer audit ZJO-1: the actor's id for the creator comparison (its class checked)
      */
     public function __construct(
         private WikiTransactionRunner $runner,
@@ -50,6 +58,7 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
         private EventDispatcherInterface $dispatcher,
         private WikiSpaceAccessEvents $events,
         private bool $enabled = false,
+        private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
     ) {
     }
 
@@ -104,8 +113,8 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
             throw new InvalidArgumentException('Invalid user id: no leading or trailing whitespace, control or format characters, at most 128 characters.');
         }
         $reason = trim($reason);
-        if ($reason === '') {
-            throw new InvalidArgumentException('Give the reason of the recovery.');
+        if ($reason === '' || mb_strlen($reason, 'UTF-8') > self::MAX_REASON_LENGTH) {
+            throw new InvalidArgumentException(sprintf('Give the reason of the recovery (at most %d characters).', self::MAX_REASON_LENGTH));
         }
 
         // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
@@ -129,13 +138,14 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
         $this->authorize($spaceId, $actor, $action);
 
         // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
-        [$before, $after] = $this->runner->run(function () use ($spaceId, $creatorOnly, $actor, $expectedVersion, $action): array {
+        $actorId          = $this->creatorOnlyViewer->idOf($actor);
+        [$before, $after] = $this->runner->run(function () use ($spaceId, $creatorOnly, $actorId, $expectedVersion, $action): array {
             $space = $this->lockedSpace($spaceId);
             // Read again under the lock: an operator recovery may have named another creator meanwhile.
-            if ($space->isHiddenFrom($actor->id)) {
+            if ($space->isHiddenFrom($actorId)) {
                 throw new WikiSpaceNotFoundException();
             }
-            if (!$space->isCreator($actor->id)) {
+            if (!$space->isCreator($actorId)) {
                 throw new WikiSpaceAccessDeniedException($action);
             }
             if ($space->isTrashed()) {
@@ -166,6 +176,10 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
             ['creator_only' => $before->creatorOnly, 'creator_id' => $before->creatorId],
             ['creator_only' => $after->creatorOnly, 'creator_id' => $after->creatorId],
         );
+        // Audit ZJO-2: closing a published space takes its publication back; say so, as an unpublish does.
+        if ($before->isPublished() && !$after->isPublished()) {
+            $this->dispatcher->dispatch(new WikiSpaceLifecycleEvent(WikiSpaceLifecycleAction::Unpublish, $after, $before, $actor, new DateTimeImmutable()), WikiEvents::SPACE_UNPUBLISHED);
+        }
 
         return $after;
     }
@@ -178,15 +192,16 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
      */
     private function authorize(string $spaceId, WikiUserRef $actor, WikiSpaceLifecycleAction $action): void
     {
-        $space = $this->spaces->findById($spaceId);
-        if (!$space instanceof WikiSpace || $space->getId() !== $spaceId || $space->isHiddenFrom($actor->id)) {
+        $space   = $this->spaces->findById($spaceId);
+        $actorId = $this->creatorOnlyViewer->idOf($actor);
+        if (!$space instanceof WikiSpace || $space->getId() !== $spaceId || $space->isHiddenFrom($actorId)) {
             throw new WikiSpaceNotFoundException();
         }
         $user = WikiUserRefs::securityUser($actor);
         if (!$this->checker->isGranted($user, WikiAction::View, $space)) {
             throw new WikiSpaceNotFoundException();
         }
-        if (!$space->isCreator($actor->id) || !$this->checker->isGranted($user, WikiAction::Manage, $space)) {
+        if (!$space->isCreator($actorId) || !$this->checker->isGranted($user, WikiAction::Manage, $space)) {
             throw new WikiSpaceAccessDeniedException($action);
         }
         $event = new WikiSpaceAccessCheckEvent($action, WikiSnapshots::space($space), $actor, true);
@@ -201,7 +216,7 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
     {
         $user = WikiUserRefs::securityUser($actor);
 
-        return $space->isCreator($actor->id)
+        return $space->isCreator($this->creatorOnlyViewer->idOf($actor))
             && $this->checker->isGranted($user, WikiAction::View, $space)
             && $this->checker->isGranted($user, WikiAction::Manage, $space);
     }

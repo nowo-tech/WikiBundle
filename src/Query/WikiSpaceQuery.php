@@ -9,6 +9,7 @@ use Nowo\WikiBundle\Entity\WikiAttachment;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
@@ -29,11 +30,13 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
      * @param bool $trashEnabled 2.4: `trash.enabled` (the trash columns of the spaces table exist only then)
      * @param bool $creatorOnlyEnabled 2.7: `creator_only.enabled` (the creator-only columns exist only then): the
      *                                 snapshots carry them and {@see WikiSpaceCriteria::$visibleTo} applies
+     * @param WikiCreatorOnlyViewer $creatorOnlyViewer audit ZJO-1: the viewer's id, its class checked (none: nobody)
      */
     public function __construct(
         private WikiTransactionRunner $runner,
         private bool $trashEnabled = false,
         private bool $creatorOnlyEnabled = false,
+        private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
     ) {
     }
 
@@ -196,10 +199,11 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
         // 2.7: the creator-only spaces of anyone but the person (re-checked byte for byte in PHP: a folding collation
         // could match a look-alike creator id).
         if ($this->creatorOnlyEnabled && $criteria->visibleTo instanceof WikiUserRef) {
-            if ($criteria->visibleTo->id === null) {
+            $viewerId = $this->creatorOnlyViewer->idOf($criteria->visibleTo);
+            if ($viewerId === null) {
                 $builder->andWhere('s.creatorOnly = false');
             } else {
-                $builder->andWhere('(s.creatorOnly = false OR s.creatorId = :visibleTo)')->setParameter('visibleTo', $criteria->visibleTo->id);
+                $builder->andWhere('(s.creatorOnly = false OR s.creatorId = :visibleTo)')->setParameter('visibleTo', $viewerId);
             }
         }
         match ($criteria->archived) {
@@ -263,8 +267,12 @@ final readonly class WikiSpaceQuery implements WikiSpaceQueryInterface
     /** 2.7: whether the creator-only rule of the criteria lets the row through, byte for byte. */
     private function visible(WikiSpaceCriteria $criteria, bool $creatorOnly, ?string $creatorId): bool
     {
-        return !$creatorOnly || !$criteria->visibleTo instanceof WikiUserRef
-            || ($criteria->visibleTo->id !== null && $criteria->visibleTo->id === $creatorId);
+        if (!$creatorOnly || !$criteria->visibleTo instanceof WikiUserRef) {
+            return true;
+        }
+        $viewerId = $this->creatorOnlyViewer->idOf($criteria->visibleTo);
+
+        return $viewerId !== null && $viewerId === $creatorId;
     }
 
     /** Whether a row read back is exactly one the criteria asked for. */

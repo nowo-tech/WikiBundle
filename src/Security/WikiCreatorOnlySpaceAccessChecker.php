@@ -8,7 +8,6 @@ use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
-use Nowo\WikiBundle\Port\WikiUserRefs;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
@@ -24,13 +23,13 @@ use Symfony\Component\Security\Core\User\UserInterface;
  */
 final readonly class WikiCreatorOnlySpaceAccessChecker implements WikiSpaceAccessCheckerInterface
 {
-    public function __construct(private WikiSpaceAccessCheckerInterface $inner)
+    public function __construct(private WikiSpaceAccessCheckerInterface $inner, private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer())
     {
     }
 
     public function isGranted(UserInterface $user, WikiAction $action, WikiSpace $space, ?WikiPage $page = null): bool
     {
-        if ($space->isHiddenFrom(WikiUserRefs::fromUser($user)->id)) {
+        if ($space->isHiddenFrom($this->creatorOnlyViewer->idOf($user))) {
             return false;
         }
 

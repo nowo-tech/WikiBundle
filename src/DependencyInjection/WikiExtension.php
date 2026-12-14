@@ -190,6 +190,7 @@ use Nowo\WikiBundle\Security\NullWikiTeamMembershipResolver;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceReach;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyVoter;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
@@ -1451,6 +1452,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$retention', $trash['enabled'] ? new Reference(WikiTrashRetentionInterface::class) : null)
             // Audit ZHB-I-1: the archived rule itself, whatever the application decorates around the checker.
             ->setArgument('$archivedRule', new Reference(WikiArchivedSpaceAccessChecker::class))
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setAlias(WikiSpaceLifecycleInterface::class, WikiSpaceLifecycle::class)->setPublic(true);
 
@@ -1475,15 +1477,21 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         /** @var array{enabled: bool} $creatorOnly */
         $creatorOnly = $config['creator_only'];
 
+        // Audit ZJO-1: one viewer id for every creator-only comparison, the viewer's class checked.
+        $container->setDefinition(WikiCreatorOnlyViewer::class, (new Definition(WikiCreatorOnlyViewer::class))
+            ->setArgument('$classes', new Reference(WikiUserClassPolicy::class)));
         $container->setDefinition(WikiCreatorOnlySpaceAccessChecker::class, (new Definition(WikiCreatorOnlySpaceAccessChecker::class))
             ->setDecoratedService(WikiSpaceAccessCheckerInterface::class, null, -10)
-            ->setArgument('$inner', new Reference('.inner')));
+            ->setArgument('$inner', new Reference('.inner'))
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class)));
         $container->setDefinition(WikiCreatorOnlySpaceReach::class, (new Definition(WikiCreatorOnlySpaceReach::class))
             ->setDecoratedService(WikiSpaceAccessResolverInterface::class, null, -10)
-            ->setArgument('$inner', new Reference('.inner')));
+            ->setArgument('$inner', new Reference('.inner'))
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class)));
 
         $container->setDefinition(WikiSpaceCreatorOnlyPolicy::class, (new Definition(WikiSpaceCreatorOnlyPolicy::class))
-            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class)));
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class)));
         $container->setAlias(WikiSpaceCreatorOnlyPolicyInterface::class, WikiSpaceCreatorOnlyPolicy::class)->setPublic(true);
         $container->setDefinition(WikiCreatorOnlyVoter::class, (new Definition(WikiCreatorOnlyVoter::class))
             ->setArgument('$policy', new Reference(WikiSpaceCreatorOnlyPolicyInterface::class))
@@ -1506,7 +1514,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
             ->setArgument('$dispatcher', new Reference('event_dispatcher'))
             ->setArgument('$events', new Reference(WikiSpaceAccessEvents::class))
-            ->setArgument('$enabled', $creatorOnly['enabled']));
+            ->setArgument('$enabled', $creatorOnly['enabled'])
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class)));
         $container->setAlias(WikiSpaceAccessModeInterface::class, WikiSpaceAccessMode::class)->setPublic(true);
 
         if ($creatorOnly['enabled']) {
@@ -1631,7 +1640,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(WikiSpaceQuery::class, (new Definition(WikiSpaceQuery::class))
             ->setArgument('$runner', $runner)
             ->setArgument('$trashEnabled', $config['trash']['enabled'])
-            ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled']));
+            ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled'])
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class)));
         $container->setAlias(WikiSpaceQueryInterface::class, WikiSpaceQuery::class)->setPublic(true);
         $container->setDefinition(WikiPageQuery::class, (new Definition(WikiPageQuery::class))
             ->setArgument('$runner', $runner)
@@ -1685,6 +1695,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
             ->setArgument('$retention', new Reference(WikiTrashRetentionInterface::class))
             ->setArgument('$lifecycle', new Reference(WikiSpaceLifecycle::class))
+            ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
     }
 

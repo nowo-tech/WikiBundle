@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Event;
 
 use DateTimeImmutable;
+use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicyInterface;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
@@ -30,7 +31,7 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
  *
  * The space snapshot is the space after the change (for `deleted`, as it was before its row went; null when the
  * space was gone before the event could be built). Its name is the creator-only space's name: hand it on only to the
- * people {@see WikiSpaceSnapshot::isVisibleTo()} allows.
+ * people {@see WikiSpaceCreatorOnlyPolicyInterface::isSnapshotVisibleTo()} allows.
  */
 final readonly class WikiSpaceAccessChangedEvent
 {

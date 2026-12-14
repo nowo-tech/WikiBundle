@@ -182,7 +182,10 @@ nowo_wiki:
         enabled: true   # literal boolean; off (default) = no column, no recorded creator, no recovery command
 ```
 
-- **Record the creator.** Pass `WikiNewSpace::$creatorId` (the `WikiUserRefs::fromUser($user)->id` of the creator)
+- **Action item: the option is one-way in practice.** Turning `creator_only.enabled` off again unmaps the columns and
+  makes **every creator-only space visible** to whoever your rules let in, without any event (audit ZJO-5).
+- **Record the creator.** Pass `WikiNewSpace::$creatorId` (the id of the `user_class` user who creates it; from the
+  API's `wiki_management.create` hook, `$principal->userRef()->id` when the token's person is a `user_class` user)
   when you create a space; `WikiNewSpace::$creatorOnly: true` creates it closed. Spaces created before have no
   creator: name one with `wiki:space:recover-owner` before their creator can close them.
 - **Turn the mode on / off** from your "Who can access" UI through `WikiSpaceAccessModeInterface` (creator only; show
@@ -196,7 +199,11 @@ nowo_wiki:
   `WikiSpaceCriteria::$visibleTo` where you list spaces for a person, and pass `viewer:` to
   `WikiTrashService::entriesOf()` (without it, creator-only batches are left out for everyone).
 - **Report your grant changes** of restricted spaces through `WikiSpaceAccessEventsInterface::recordGrantChange()`
-  so they reach `nowo_wiki.space.access_changed` with the bundle's own changes.
+  so they reach `nowo_wiki.space.access_changed` with the bundle's own changes (at most 32 values per side, names of
+  1 to 64 bytes, strings of at most 1024 bytes).
+- **Other user classes.** Only a viewer whose class `user_class` or `accepted_user_classes` accepts can be a creator:
+  an administrator or API class with the same id is not (audit ZJO-1). List in `accepted_user_classes` only classes
+  that carry `user_class` ids.
 
 ### Schema (only with `creator_only.enabled`)
 
@@ -204,10 +211,16 @@ Two columns on the spaces table. With the default `table_prefix` (`wiki`); repla
 migration with `doctrine:migrations:diff`, or run the statements of your platform:
 
 MySQL 8.0+ (`creator_id` takes the binary, NO PAD collation `WikiSpaceCollationListener` declares, REQ-SEC-006; on
-MariaDB use `utf8mb4_nopad_bin`, on MySQL 5.7 `utf8mb4_bin`):
+MySQL 5.7 use `utf8mb4_bin`):
 
 ```sql
 ALTER TABLE wiki_spaces ADD creator_id VARCHAR(128) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, ADD creator_only TINYINT(1) DEFAULT 0 NOT NULL;
+```
+
+MariaDB:
+
+```sql
+ALTER TABLE wiki_spaces ADD creator_id VARCHAR(128) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_nopad_bin`, ADD creator_only TINYINT(1) DEFAULT 0 NOT NULL;
 ```
 
 PostgreSQL:

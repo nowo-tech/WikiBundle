@@ -17,6 +17,7 @@ use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceAccessChangedEvent;
 use Nowo\WikiBundle\Event\WikiSpaceAccessCheckEvent;
+use Nowo\WikiBundle\Event\WikiSpaceLifecycleEvent;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Published\WikiPagePublication;
 use Nowo\WikiBundle\Published\WikiPublicationOperations;
@@ -25,8 +26,10 @@ use Nowo\WikiBundle\Query\WikiSpaceQuery;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiSpaceRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository;
+use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceAccessChecker;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Service\WikiSpaceOperations;
 use Nowo\WikiBundle\Service\WikiSpaceService;
 use Nowo\WikiBundle\Space\WikiSpaceAccessChangeSubscriber;
@@ -48,6 +51,7 @@ use Nowo\WikiBundle\Tests\Support\WikiTestDatabase;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\Trash\WikiTrashBatch;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\User\WikiUserClassPolicy;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use Nowo\WikiBundle\ValueObject\WikiNewSpace;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
@@ -60,6 +64,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use function array_map;
 use function in_array;
 use function sort;
+use function str_repeat;
 
 /**
  * 2.7 (WK-CREATOR-ONLY) on SQLite and — through WIKI_TEST_DATABASE_URL — MySQL, MariaDB and PostgreSQL: the creator
@@ -158,6 +163,18 @@ final class WikiCreatorOnlyTest extends TestCase
         self::assertTrue($mode->canChange($this->open->getId(), $this->ana));
         self::assertFalse($mode->canChange($this->open->getId(), $this->admin));
         self::assertFalse($mode->canChange('missing', $this->ana));
+        // Audit ZJO-1: another user class with Ana's id is not Ana.
+        self::assertFalse($mode->canChange($this->open->getId(), $this->otherClassAna()));
+        try {
+            $mode->enableCreatorOnly($this->open->getId(), $this->otherClassAna());
+            self::fail('Another class with the creator id turned the mode on.');
+        } catch (WikiSpaceAccessDeniedException) {
+        }
+        try {
+            $mode->disableCreatorOnly($this->vault->getId(), $this->otherClassAna());
+            self::fail('Another class with the creator id saw the space.');
+        } catch (WikiSpaceNotFoundException) {
+        }
 
         // Someone else (a manager, an administrator the host grants everything): refused, nothing written.
         try {
@@ -308,7 +325,10 @@ final class WikiCreatorOnlyTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->execute(['space' => $id, 'user' => 'u-bob', '--reason' => 'left'], ['interactive' => true]));
         self::assertSame(Command::FAILURE, $tester->execute(['space' => $id, 'user' => ' u-bob', '--reason' => 'left', '--confirm' => $id], ['interactive' => false]));
         self::assertStringContainsString('Invalid user id', $tester->getDisplay());
-        self::assertSame(Command::FAILURE, $tester->execute(['space' => $id, 'user' => 'u-bob', '--reason' => '   ', '--confirm' => $id], ['interactive' => false]));
+        self::assertSame(Command::INVALID, $tester->execute(['space' => $id, 'user' => 'u-bob', '--reason' => '   ', '--confirm' => $id], ['interactive' => false]));
+        // Audit ZJO-4: the reason is bounded.
+        self::assertSame(Command::INVALID, $tester->execute(['space' => $id, 'user' => 'u-bob', '--reason' => str_repeat('é', 501), '--confirm' => $id], ['interactive' => false]));
+        self::assertStringContainsString('at most 500 characters', $tester->getDisplay());
         self::assertSame([], $this->changes, 'nothing was changed so far');
 
         $tester->setInputs([$id]);
@@ -327,11 +347,33 @@ final class WikiCreatorOnlyTest extends TestCase
         self::assertSame(['creator_id' => 'u-ana', 'creator_only' => true], $this->changes[0]->before);
         self::assertSame(['creator_id' => 'u-bob', 'creator_only' => true, 'reason' => 'Ana left the company'], $this->changes[0]->after);
         self::assertSame(['warning: Wiki space owner recovered by the operator.'], $this->logger->lines());
+        // Audit ZJO-4: the log alone tells who was replaced by whom, and why.
+        $context = $this->logger->records[0]['context'];
+        self::assertSame(['u-ana', 'u-bob', 'Ana left the company'], [$context['creator_id_before'], $context['creator_id_after'], $context['reason']]);
 
         // A space without a known creator gets one the same way (then its creator may make it creator-only).
         self::assertSame(Command::SUCCESS, (new CommandTester(new WikiSpaceRecoverOwnerCommand($this->mode(), new DoctrineOrmWikiSpaceRepository($this->em))))->execute(['space' => $this->spaceWithoutCreator(), 'user' => 'u-ana', '--reason' => 'pre-2.7 space', '--confirm' => $this->spaceWithoutCreator()], ['interactive' => false]));
 
         // The service refuses what the command could not send.
+        try {
+            $this->mode()->recoverOwner($id, 'u-bob', str_repeat('x', 501));
+            self::fail('An oversized reason was accepted.');
+        } catch (InvalidArgumentException) {
+        }
+        try {
+            $this->mode()->recoverOwner($id, ' u-bob', 'x');
+            self::fail('An invalid user id was accepted.');
+        } catch (InvalidArgumentException) {
+        }
+        // The space goes between the command's read and the recovery: refused, exit 1.
+        $gone       = $this->em->find(WikiSpace::class, $id);
+        $repository = $this->createStub(WikiSpaceRepositoryInterface::class);
+        $repository->method('findById')->willReturn($gone);
+        $this->em->getConnection()->executeStatement('DELETE FROM wiki_spaces WHERE id = ?', [$id]);
+        $this->em->clear();
+        $racing = new CommandTester(new WikiSpaceRecoverOwnerCommand($this->mode(), $repository));
+        self::assertSame(Command::FAILURE, $racing->execute(['space' => $id, 'user' => 'u-carol', '--reason' => 'r', '--confirm' => $id], ['interactive' => false]));
+        self::assertStringContainsString('Space not found', $racing->getDisplay());
         try {
             $this->mode()->recoverOwner('NOT-A-UUID', 'u-bob', 'x');
             self::fail('An invalid space id was accepted.');
@@ -356,7 +398,7 @@ final class WikiCreatorOnlyTest extends TestCase
             'trash'     => static fn (?WikiUserRef $actor): WikiTrashBatch => $lifecycle->trashSpace($id, $actor),
             'purge'     => static fn (?WikiUserRef $actor): WikiSpacePurgeResult => $lifecycle->purgeSpace($id, $actor, true),
         ] as $what => $call) {
-            foreach ([$this->admin, WikiUserRefs::fromUser(new TestUser('U-Ana', 'look-alike')), new WikiUserRef(TestUser::class, null, 'ana')] as $actor) {
+            foreach ([$this->admin, WikiUserRefs::fromUser(new TestUser('U-Ana', 'look-alike')), new WikiUserRef(TestUser::class, null, 'ana'), $this->otherClassAna()] as $actor) {
                 try {
                     $call($actor);
                     self::fail($what . ' by someone else.');
@@ -415,12 +457,29 @@ final class WikiCreatorOnlyTest extends TestCase
         }
         // Turning the mode on takes a publication back.
         self::assertTrue($publication->publishSpace($this->open->getId(), $this->ana)->isPublished());
+        $unpublished = [];
+        $this->dispatcher->addListener(WikiEvents::SPACE_UNPUBLISHED, static function (WikiSpaceLifecycleEvent $event) use (&$unpublished): void {
+            $unpublished[] = $event;
+        });
+        $this->dispatcher->addSubscriber(new WikiSpaceAccessChangeSubscriber($this->events()));
+        $this->changes = [];
         self::assertNull($this->mode()->enableCreatorOnly($this->open->getId(), $this->ana)->publishedAt);
+        // Audit ZJO-2: said as an unpublish (event and access change), not silently.
+        self::assertCount(1, $unpublished);
+        self::assertSame(WikiSpaceLifecycleAction::Unpublish, $unpublished[0]->action);
+        self::assertTrue($unpublished[0]->before->isPublished());
+        self::assertFalse($unpublished[0]->space->isPublished());
+        self::assertSame('u-ana', $unpublished[0]->actor?->id);
+        self::assertSame(['creator_only_enabled', 'unpublished'], array_map(static fn (WikiSpaceAccessChangedEvent $e): string => $e->change->value, $this->changes));
+        // Turning it off again publishes nothing back, and an unpublished space says nothing more.
+        $this->mode()->disableCreatorOnly($this->open->getId(), $this->ana);
+        $this->mode()->enableCreatorOnly($this->open->getId(), $this->ana);
+        self::assertCount(1, $unpublished);
     }
 
     public function testTheHostsListsLeaveTheSpaceOutForEveryoneButItsCreator(): void
     {
-        $query = new WikiSpaceQuery($this->runner, true, true);
+        $query = new WikiSpaceQuery($this->runner, true, true, $this->viewer());
         $all   = WikiSpaceCriteria::forOwners(WikiSpaceOwnerScope::Team, ['org-1']);
         self::assertSame(['open', 'vault'], array_map(static fn (WikiSpaceSnapshot $s): string => $s->slug, $query->findSpaces($all)), 'without a viewer: the stored truth');
         self::assertSame(2, $query->countSpaces($all));
@@ -428,7 +487,7 @@ final class WikiCreatorOnlyTest extends TestCase
         self::assertTrue($vault->creatorOnly);
         self::assertSame('u-ana', $vault->creatorId);
 
-        foreach ([$this->admin, WikiUserRefs::fromUser(new TestUser('U-ANA', 'look-alike')), new WikiUserRef(TestUser::class, null, 'nobody')] as $viewer) {
+        foreach ([$this->admin, WikiUserRefs::fromUser(new TestUser('U-ANA', 'look-alike')), new WikiUserRef(TestUser::class, null, 'nobody'), $this->otherClassAna()] as $viewer) {
             $criteria = WikiSpaceCriteria::forOwners(WikiSpaceOwnerScope::Team, ['org-1'], visibleTo: $viewer);
             self::assertSame(['open'], array_map(static fn (WikiSpaceSnapshot $s): string => $s->slug, $query->findSpaces($criteria)));
             self::assertSame(1, $query->countSpaces($criteria));
@@ -444,7 +503,7 @@ final class WikiCreatorOnlyTest extends TestCase
 
         // The common trash page of a host: the batches of a creator-only space are its creator's only.
         $pages = new DoctrineOrmWikiPageRepository($this->em);
-        $trash = new WikiTrashService($pages, new DoctrineOrmWikiTrashRepository($this->em), $pages, $this->dispatcher, runner: $this->runner);
+        $trash = new WikiTrashService($pages, new DoctrineOrmWikiTrashRepository($this->em), $pages, $this->dispatcher, runner: $this->runner, creatorOnlyViewer: $this->viewer());
         $trash->delete($this->page($this->vault, 'old'), new TestUser('u-ana', 'ana'));
         $trash->delete($this->page($this->open, 'older'), new TestUser('u-ana', 'ana'));
         $ids    = [$this->vault->getId(), $this->open->getId()];
@@ -456,11 +515,18 @@ final class WikiCreatorOnlyTest extends TestCase
         };
         self::assertSame(['old', 'older'], $titles($trash->entriesOf($ids, viewer: $this->ana)));
         self::assertSame(['older'], $titles($trash->entriesOf($ids, viewer: $this->admin)));
+        self::assertSame(['older'], $titles($trash->entriesOf($ids, viewer: $this->otherClassAna())));
         self::assertSame(['older'], $titles($trash->entriesOf($ids)));
         // The space itself in the trash.
         $this->lifecycle()->trashSpace($this->vault->getId(), $this->ana);
         self::assertSame(['Vault', 'older'], $titles($trash->entriesOf($ids, viewer: $this->ana)));
         self::assertSame(['older'], $titles($trash->entriesOf($ids, viewer: $this->admin)));
+    }
+
+    /** Audit ZJO-1: an administrator class that happens to have Ana's id. */
+    private function otherClassAna(): WikiUserRef
+    {
+        return WikiUserRef::ofId('App\\Entity\\Admin', 'u-ana', 'ana-admin', ['ROLE_SUPER_ADMIN']);
     }
 
     private function spaceWithoutCreator(): string
@@ -499,7 +565,13 @@ final class WikiCreatorOnlyTest extends TestCase
 
     private function checker(): WikiCreatorOnlySpaceAccessChecker
     {
-        return new WikiCreatorOnlySpaceAccessChecker(new WikiArchivedSpaceAccessChecker(new CallbackSpaceAccessChecker(fn (WikiAction $action): bool => in_array($action, $this->hostGrants, true))));
+        return new WikiCreatorOnlySpaceAccessChecker(new WikiArchivedSpaceAccessChecker(new CallbackSpaceAccessChecker(fn (WikiAction $action): bool => in_array($action, $this->hostGrants, true))), $this->viewer());
+    }
+
+    /** The viewer ids of `user_class` TestUser (audit ZJO-1). */
+    private function viewer(): WikiCreatorOnlyViewer
+    {
+        return new WikiCreatorOnlyViewer(new WikiUserClassPolicy(TestUser::class));
     }
 
     private function events(): WikiSpaceAccessEvents
@@ -509,7 +581,7 @@ final class WikiCreatorOnlyTest extends TestCase
 
     private function mode(bool $enabled = true): WikiSpaceAccessMode
     {
-        return new WikiSpaceAccessMode($this->runner, new DoctrineOrmWikiSpaceRepository($this->em), $this->checker(), $this->dispatcher, $this->events(), $enabled);
+        return new WikiSpaceAccessMode($this->runner, new DoctrineOrmWikiSpaceRepository($this->em), $this->checker(), $this->dispatcher, $this->events(), $enabled, $this->viewer());
     }
 
     private function operations(bool $creatorOnly): WikiSpaceOperations
@@ -529,10 +601,11 @@ final class WikiCreatorOnlyTest extends TestCase
             new DoctrineOrmWikiSpaceRepository($this->em),
             new WikiSpacePurger($this->runner, ['trash' => true, 'comments' => true, 'history_timeline' => true, 'collaboration' => true]),
             new WikiSlugger(),
-            new WikiCreatorOnlySpaceAccessChecker($archived),
+            new WikiCreatorOnlySpaceAccessChecker($archived, $this->viewer()),
             $this->dispatcher,
             trashEnabled: true,
             archivedRule: $archived,
+            creatorOnlyViewer: $this->viewer(),
         );
     }
 }

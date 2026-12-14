@@ -8,9 +8,12 @@ use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyVoter;
 use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicy;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
+use Nowo\WikiBundle\User\WikiRefUser;
+use Nowo\WikiBundle\User\WikiUserClassPolicy;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
@@ -47,7 +50,7 @@ final class WikiSpaceCreatorOnlyPolicyTest extends TestCase
 
             return array_filter($found);
         });
-        $this->policy = new WikiSpaceCreatorOnlyPolicy($repository);
+        $this->policy = new WikiSpaceCreatorOnlyPolicy($repository, new WikiCreatorOnlyViewer(new WikiUserClassPolicy(TestUser::class)));
     }
 
     public function testTheRuleById(): void
@@ -61,6 +64,15 @@ final class WikiSpaceCreatorOnlyPolicyTest extends TestCase
         self::assertTrue($this->policy->isVisibleTo($other, $this->open->getId()));
         self::assertTrue($this->policy->isVisibleTo(null, $this->open->getId()));
         self::assertFalse($this->policy->isVisibleTo($creator, 'missing'), 'an unknown space is not visible');
+        // Audit ZJO-1: another class with the creator's id is not the creator, by id or by snapshot.
+        $admin = WikiUserRef::ofId('App\\Entity\\Admin', 'u-1');
+        self::assertFalse($this->policy->isVisibleTo($admin, $this->vault->getId()));
+        self::assertSame([$this->open->getId()], $this->policy->visibleSpaceIds($admin, [$this->vault->getId(), $this->open->getId()]));
+        self::assertFalse($this->policy->isSnapshotVisibleTo($admin, WikiSnapshots::space($this->vault)));
+        self::assertTrue($this->policy->isSnapshotVisibleTo($creator, WikiSnapshots::space($this->vault)));
+        self::assertTrue($this->policy->isSnapshotVisibleTo(null, WikiSnapshots::space($this->open)));
+        // A hand-built policy without a class policy: nobody is the creator.
+        self::assertFalse((new WikiSpaceCreatorOnlyPolicy($this->createStub(WikiSpaceRepositoryInterface::class)))->isSnapshotVisibleTo($creator, WikiSnapshots::space($this->vault)));
     }
 
     public function testTheRuleOverAList(): void
@@ -86,6 +98,9 @@ final class WikiSpaceCreatorOnlyPolicyTest extends TestCase
         self::assertSame(VoterInterface::ACCESS_DENIED, $voter->vote(new NullToken(), $vault, [WikiCreatorOnlyVoter::VISIBLE]));
         self::assertSame(VoterInterface::ACCESS_GRANTED, $voter->vote($admin, $this->open->getId(), [WikiCreatorOnlyVoter::VISIBLE]));
         self::assertSame(VoterInterface::ACCESS_ABSTAIN, $voter->vote($admin, $vault, ['ROLE_USER']));
+        $otherClass = new UsernamePasswordToken(new WikiRefUser(WikiUserRef::ofId('App\\Entity\\Admin', 'u-1', 'admin', ['ROLE_SUPER_ADMIN'])), 'main', ['ROLE_SUPER_ADMIN']);
+        self::assertSame(VoterInterface::ACCESS_DENIED, $voter->vote($otherClass, $vault, [WikiCreatorOnlyVoter::VISIBLE]));
+        self::assertSame(VoterInterface::ACCESS_DENIED, $voter->vote($otherClass, $this->vault->getId(), [WikiCreatorOnlyVoter::VISIBLE]));
         self::assertSame(VoterInterface::ACCESS_ABSTAIN, $voter->vote($admin, 42, [WikiCreatorOnlyVoter::VISIBLE]));
     }
 }

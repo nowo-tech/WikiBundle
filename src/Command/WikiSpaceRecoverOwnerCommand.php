@@ -9,6 +9,7 @@ use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Space\WikiSpaceAccessMode;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
+use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -18,7 +19,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 use function is_string;
+use function mb_strlen;
 use function sprintf;
+use function trim;
 
 /**
  * 2.7 (WK-CREATOR-ONLY, `creator_only.enabled`): the instance operator's only way back into a creator-only space whose
@@ -27,6 +30,10 @@ use function sprintf;
  * confirmation (type the space id; `--confirm=<space id>` without a terminal), needs a `--reason`, writes a warning to
  * the `nowo_wiki` log and dispatches `nowo_wiki.space.access_changed` (`owner_recovered`, with the previous and the
  * new creator and the reason), so the host's audit and notifications see it.
+ *
+ * Exit codes: 0 (`SUCCESS`) the creator was named; 2 (`INVALID`) no `--reason`, or one over
+ * {@see WikiSpaceAccessMode::MAX_REASON_LENGTH} characters; 1 (`FAILURE`) an invalid user id, an unknown space, no
+ * confirmation, or a space id the service refuses. Nothing is written unless it exits 0.
  */
 #[AsCommand(
     name: 'wiki:space:recover-owner',
@@ -56,10 +63,20 @@ final class WikiSpaceRecoverOwnerCommand extends Command
         $spaceId = (string) $input->getArgument('space');
         $userId  = (string) $input->getArgument('user');
         $reason  = $input->getOption('reason');
-        if (!is_string($reason) || $reason === '') {
+        if (!is_string($reason) || trim($reason) === '') {
             $io->error('Give the reason of the recovery with --reason.');
 
             return Command::INVALID;
+        }
+        if (mb_strlen($reason, 'UTF-8') > WikiSpaceAccessMode::MAX_REASON_LENGTH) {
+            $io->error(sprintf('The reason is at most %d characters.', WikiSpaceAccessMode::MAX_REASON_LENGTH));
+
+            return Command::INVALID;
+        }
+        if (!WikiStoredUserRef::isValid($userId)) {
+            $io->error('Invalid user id: no leading or trailing whitespace, control or format characters, at most 128 characters.');
+
+            return Command::FAILURE;
         }
 
         $space = $this->spaces->findById($spaceId);

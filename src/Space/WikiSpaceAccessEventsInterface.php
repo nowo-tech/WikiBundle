@@ -29,7 +29,9 @@ interface WikiSpaceAccessEventsInterface
      *                                           `['subject' => 'user:42', 'level' => 'read']`
      * @param array<string, scalar|null> $after the grant after the change (empty for a removed grant)
      *
-     * @throws InvalidArgumentException when the change is not a grant change, or a value is not a scalar or null
+     * @throws InvalidArgumentException when the change is not a grant change, a value is not a scalar or null, or the
+     *                                  values are over the limits (at most 32 per side, names of 1 to 64 bytes, strings
+     *                                  of at most 1024 bytes; audit ZJO-4)
      * @throws WikiSpaceNotFoundException when the space does not exist
      */
     public function recordGrantChange(WikiSpaceAccessChange $change, string $spaceId, ?WikiUserRef $actor, array $before, array $after): void;

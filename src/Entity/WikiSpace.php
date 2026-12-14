@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 use InvalidArgumentException;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
-use Nowo\WikiBundle\User\WikiUserId;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\ValueObject\Uuid;
 use Nowo\WikiBundle\ValueObject\WikiSpaceIcon;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
@@ -385,7 +385,9 @@ class WikiSpace
     /**
      * 2.7: whether the user id is the creator of the space, byte for byte (an unknown creator or user is nobody).
      *
-     * @param string|null $userId the user's id ({@see WikiUserId::of()}); null when it has none
+     * @param string|null $userId the viewer's id as {@see WikiCreatorOnlyViewer::idOf()}
+     *                            gives it — its class checked against `user_class` / `accepted_user_classes` (audit
+     *                            ZJO-1); never a bare `getId()`, which another user class can share. Null: nobody.
      */
     public function isCreator(?string $userId): bool
     {
@@ -396,7 +398,8 @@ class WikiSpace
      * 2.7: whether the creator-only mode hides the space from the user id: the mode is on and the id is not the
      * creator's (an unknown user, or a space without a known creator, is hidden too).
      *
-     * @param string|null $userId the user's id; null when it has none
+     * @param string|null $userId the viewer's id from {@see WikiCreatorOnlyViewer::idOf()}
+     *                            (as for {@see self::isCreator()}); null when it has none
      */
     public function isHiddenFrom(?string $userId): bool
     {

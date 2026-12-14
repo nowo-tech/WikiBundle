@@ -406,8 +406,9 @@ trusts with every space. The adversaries are:
 | An organisation / instance administrator (`ROLE_SUPER_ADMIN`, admin roles of `ConfigurableWikiAccessChecker`) | the same, or granting themselves access | the same: no role, grant or `nowo_wiki.space.access_check` listener widens the rule; the host's grants UI must ask the voter ([§ host duty](#what-the-host-must-do-27)) |
 | An API token, MCP client or AI tool acting as someone else | REST list, read, search, trash, writes | not listed, `ACCESS_001` 404 (`WikiApiGuard` checks the rule before the host's "can open") |
 | A console caller (no person) | `wiki:export`, `wiki:import`, lifecycle with `actor: null` | refused as *not found*; only a delete (erasure, retention) is allowed |
-| Anyone probing existence | space lists, counts, search hits and filters, link picker, backlinks, favourites, recents, trash lists, slugs, error messages | the space is left out; a missing space and a creator-only one give the same answer (404, the empty answer), never 403 |
-| A look-alike of the creator | another case, a trailing space, a different user class with the same identifier, a person without an id | not the creator: ids are compared byte for byte; `creator_id` has a binary NO PAD collation on MySQL / MariaDB (REQ-SEC-006) |
+| Anyone probing existence | space lists, counts, search hits and filters, link picker, backlinks, favourites, recents, trash lists, routes by slug and their error messages | the space is left out; a missing space and a creator-only one give the same answer (404, the empty answer), never 403. **Residual (audit ZJO-3):** creating or renaming a space to a slug a creator-only space of the same owner holds is refused (`WikiSlugTakenException`, "slug already exists"), which tells a person allowed to create spaces that the slug is taken; hosts that care auto-suffix slugs (`-2`, `-3`) instead of showing the refusal |
+| A look-alike of the creator | another case, a trailing space, a person without an id | not the creator: ids are compared byte for byte; `creator_id` has a binary NO PAD collation on MySQL / MariaDB (REQ-SEC-006) |
+| Another user class with the creator's id (audit ZJO-1) | an administrator, API client or SSO class whose `getId()` equals the creator's (Admin #7 vs User #7), on the web UI, the API, the ports or the voter | not the creator: every comparison takes the viewer's id from `WikiCreatorOnlyViewer`, which only counts a viewer whose class `user_class` or `accepted_user_classes` accepts (`WikiUserClassPolicy`, the rule of `WikiUserRef::isSameUserAs()`); list in `accepted_user_classes` only classes that carry `user_class` ids |
 | A race | the creator replaced, or the space trashed or purged between the check and the write | the mode change reads the space again under its lock and re-checks the creator and the state |
 
 **No automatic hand-over.** If the creator leaves, the space stays closed. Only the operator recovers it, with
@@ -427,6 +428,26 @@ space id, the old and new creator ids and no names. Keep that channel in your au
 Protect database credentials and backups accordingly; the bundle does not encrypt creator-only content.
 
 <a id="what-the-host-must-do-27"></a>
+
+**Residuals the operator should know (audit ZJO).**
+
+- **Publication cache (ZJO-2).** Turning the mode on takes a publication back and dispatches `nowo_wiki.space.unpublished`
+  (and the `unpublished` access change), but public pages already served stay in browsers and shared caches for up to
+  `published_spaces.max_age` seconds (default 300). Purge your CDN on that event if the space was public.
+- **Co-editing subscriptions (ZJO-6).** A person who had the page open when the mode was turned on keeps the Mercure
+  subscriber JWT (cookie) the page gave them until it expires: they can still receive that page's live updates until
+  then (every write and every new token is refused at once). Keep the subscriber cookie short-lived (MercureBundle
+  `cookie_lifetime`, e.g. a few minutes) where creator-only spaces are used.
+- **Turning the option off (ZJO-5).** `creator_only.enabled: false` unmaps the columns: every creator-only space becomes
+  an ordinary space again, visible to whoever the host's rules let in, with no event. The bundle does not detect it at
+  boot (that would need a schema read on every container build); treat the option as one-way once spaces are closed,
+  and drop the columns only after an explicit decision.
+- **Trash pages (ZJO-3).** `WikiTrashService::entriesOf(viewer:)` applies the rule after the rows of a page are read, so
+  a page may come back shorter than asked; pass only `visibleSpaceIds()` of the viewer to avoid it.
+- **Host-trusted page services (ZJO-7).** `WikiPageQueryInterface`, `WikiPageOperationsInterface`,
+  `WikiPageServiceInterface`, `WikiSpaceOperationsInterface` (reads by id) and `WikiSpaceQueryInterface` without
+  `visibleTo` make no access decision: they answer what the host asks. Ask the policy before you hand their rows to a
+  person.
 
 **What the host must do.** The bundle hides the space on its own surfaces only. The host enforces
 `NOWO_WIKI_SPACE_VISIBLE` (or `WikiSpaceCreatorOnlyPolicyInterface`) on its own lists, counts, grants UI,

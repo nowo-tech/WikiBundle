@@ -32,6 +32,7 @@ use Nowo\WikiBundle\Port\WikiSnapshots;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Service\WikiEventDeferral;
 use Nowo\WikiBundle\Service\WikiInvalidIconException;
 use Nowo\WikiBundle\Service\WikiInvalidSlugException;
@@ -91,6 +92,8 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
      * @param WikiArchivedSpaceAccessChecker|null $archivedRule 2.4 (audit ZHB-I-1): the bundle's archived-space rule
      *                                                          itself, whatever decorates the checker around it, for the
      *                                                          state-free rights of the space trash
+     * @param WikiCreatorOnlyViewer $creatorOnlyViewer 2.7 (audit ZJO-1): the actor's id for the creator-only rule, its
+     *                                                 class checked
      */
     public function __construct(
         private WikiTransactionRunner $runner,
@@ -108,6 +111,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         private bool $trashEnabled = false,
         private ?WikiTrashRetentionInterface $retention = null,
         private ?WikiArchivedSpaceAccessChecker $archivedRule = null,
+        private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
     ) {
     }
 
@@ -572,7 +576,7 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
         }
         // 2.7: a creator-only space is not there for anyone but its creator, whatever the checker or a listener says
         // (the space trash asks the archived rule directly, around any decorator of the checker).
-        if ($space->isHiddenFrom($actor->id)) {
+        if ($space->isHiddenFrom($this->creatorOnlyViewer->idOf($actor))) {
             throw new WikiSpaceNotFoundException();
         }
         $user = WikiUserRefs::securityUser($actor);

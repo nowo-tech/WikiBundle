@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\ValueObject;
 
 use DateTimeImmutable;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicyInterface;
 
 /**
@@ -50,14 +51,15 @@ final readonly class WikiSpaceSnapshot
     }
 
     /**
-     * 2.7: whether the creator-only mode lets the viewer see the space: always when the mode is off; when it is on, only
-     * the creator (same id, byte for byte; a viewer without an id, or a space without a known creator, is refused).
-     * The host asks it on every surface of its own that names, counts, links or opens a space (search, references,
-     * notifications, trash, MCP tools, exports), or asks {@see WikiSpaceCreatorOnlyPolicyInterface}.
+     * 2.7: whether the creator-only mode lets a viewer id see the space: always when the mode is off; when it is on,
+     * only the creator's id (byte for byte; a null id, or a space without a known creator, is refused). The id must be
+     * the one {@see WikiCreatorOnlyViewer::idOf()} gives (the viewer's class checked,
+     * audit ZJO-1): hosts ask {@see WikiSpaceCreatorOnlyPolicyInterface::isSnapshotVisibleTo()}
+     * or the `NOWO_WIKI_SPACE_VISIBLE` voter, never this method with a bare `getId()`.
      */
-    public function isVisibleTo(?WikiUserRef $viewer): bool
+    public function isVisibleToViewerId(?string $viewerId): bool
     {
-        return !$this->creatorOnly || ($viewer?->id !== null && $this->creatorId !== null && $viewer->id === $this->creatorId);
+        return !$this->creatorOnly || ($viewerId !== null && $this->creatorId !== null && $viewerId === $this->creatorId);
     }
 
     /** 2.4: whether the space is in the trash. */

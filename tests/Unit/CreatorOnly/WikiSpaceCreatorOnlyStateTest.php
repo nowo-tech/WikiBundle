@@ -97,15 +97,15 @@ final class WikiSpaceCreatorOnlyStateTest extends TestCase
         $open = WikiSnapshots::space($space);
         self::assertSame('u-1', $open->creatorId);
         self::assertFalse($open->creatorOnly);
-        self::assertTrue($open->isVisibleTo(null));
+        self::assertTrue($open->isVisibleToViewerId(null));
 
         $space->changeCreatorOnly(true);
         $closed = WikiSnapshots::space($space);
         self::assertTrue($closed->creatorOnly);
-        self::assertTrue($closed->isVisibleTo(WikiUserRef::ofId('App\\User', 'u-1')));
-        self::assertFalse($closed->isVisibleTo(WikiUserRef::ofId('App\\User', 'u-2')));
-        self::assertFalse($closed->isVisibleTo(new WikiUserRef('App\\User', null, 'u-1')));
-        self::assertFalse($closed->isVisibleTo(null));
+        self::assertTrue($closed->isVisibleToViewerId('u-1'));
+        self::assertFalse($closed->isVisibleToViewerId('u-2'));
+        self::assertFalse($closed->isVisibleToViewerId('U-1'));
+        self::assertFalse($closed->isVisibleToViewerId(null));
 
         $event = new WikiSpaceAccessChangedEvent(WikiSpaceAccessChange::CreatorOnlyEnabled, $closed->id, WikiUserRef::ofId('App\\User', 'u-1'), ['creator_only' => false], ['creator_only' => true], $closed, new DateTimeImmutable());
         self::assertSame('u-1', $event->actorId());

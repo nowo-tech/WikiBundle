@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [[Unreleased]](#unreleased)
   - [Added (2.7.0)](#added-270)
+  - [Security (2.7.0, pre-tag audit ZJO)](#security-270-pre-tag-audit-zjo)
   - [Fixed (2.7.0)](#fixed-270)
 - [[2.6.0] - 2026-12-13](#260---2026-12-13)
   - [Added](#added)
@@ -359,7 +360,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`WikiSpaceStateException::CREATOR_ONLY`); turning the mode on takes a publication back.
   - Host ports: `WikiSpaceCreatorOnlyPolicyInterface` (`isVisibleTo()`, `visibleSpaceIds()`) and the
     `NOWO_WIKI_SPACE_VISIBLE` voter (`WikiCreatorOnlyVoter`) for the host's own surfaces;
-    `WikiSpaceSnapshot::$creatorId` / `$creatorOnly` / `isVisibleTo()`; `WikiSpaceCriteria::$visibleTo` for
+    `WikiSpaceSnapshot::$creatorId` / `$creatorOnly` / `isVisibleToViewerId()`; `WikiSpaceCriteria::$visibleTo` for
     `WikiSpaceQuery`; `WikiTrashService::entriesOf(..., viewer: …)`.
   - No automatic hand-over: `wiki:space:recover-owner <space> <user> --reason=… [--confirm=<space>]`, the audited
     operator recovery (explicit confirmation, `owner_recovered` event, warning log).
@@ -371,6 +372,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only. See [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
 - Schema (only with `creator_only.enabled`): `wiki_spaces.creator_id`, `wiki_spaces.creator_only`; SQL in
   [UPGRADING › To 2.7.0](UPGRADING.md#to-270).
+
+### Security (2.7.0, pre-tag audit ZJO)
+
+- **ZJO-1:** a viewer of another user class with the creator's id (Admin #7 next to User #7) is no longer the creator:
+  every creator-only comparison (checker, reach, voter, policy, API guard, lifecycle, mode, trash entries, space query)
+  takes the id from the new `Security\WikiCreatorOnlyViewer`, which only counts classes `WikiUserClassPolicy` accepts.
+  `WikiSpaceSnapshot::isVisibleTo(?WikiUserRef)` became `isVisibleToViewerId(?string)`;
+  `WikiSpaceCreatorOnlyPolicyInterface::isSnapshotVisibleTo()` added (both unreleased before 2.7.0).
+- **ZJO-2:** turning the mode on for a published space dispatches `nowo_wiki.space.unpublished` and the `unpublished`
+  access change.
+- **ZJO-4:** the `owner_recovered` warning logs `creator_id_before`, `creator_id_after` and the reason; the reason is at
+  most 500 characters (command exit 2 above); host grant values are bounded (32 per side, names 1-64 bytes, strings
+  up to 1024 bytes).
+- Docs: slug-taken oracle, short trash pages, public cache, Mercure cookie, option turned off, host-trusted services
+  (ZJO-3, -5, -6, -7); owner decisions in SPACE-ACCESS-CONTRACT.
 
 ### Fixed (2.7.0)
 

@@ -20,7 +20,12 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function count;
 use function is_scalar;
+use function is_string;
+use function mb_substr;
+use function sprintf;
+use function strlen;
 
 /**
  * 2.7 (WK-CREATOR-ONLY): builds, logs and dispatches {@see WikiSpaceAccessChangedEvent}: the host's grant changes
@@ -31,6 +36,15 @@ use function is_scalar;
  */
 final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInterface
 {
+    /** Audit ZJO-4: the most values per side of a host grant change. */
+    public const MAX_GRANT_VALUES = 32;
+
+    /** Audit ZJO-4: the longest value name (bytes). */
+    public const MAX_GRANT_KEY_LENGTH = 64;
+
+    /** Audit ZJO-4: the longest string value (bytes). */
+    public const MAX_GRANT_VALUE_LENGTH = 1024;
+
     public function __construct(
         private WikiSpaceRepositoryInterface $spaces,
         private EventDispatcherInterface $dispatcher,
@@ -89,7 +103,13 @@ final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInter
     {
         $context = ['bundle' => 'nowo_wiki', 'action' => 'space_access_changed', 'change' => $change->value, 'space_id' => $space->id, 'actor_id' => $actor?->id];
         if ($change === WikiSpaceAccessChange::OwnerRecovered) {
-            $this->logger->warning('Wiki space owner recovered by the operator.', $context);
+            // Audit ZJO-4: the recovery is auditable from the log alone (ids and the operator's reason, no names).
+            $reason = $after['reason'] ?? null;
+            $this->logger->warning('Wiki space owner recovered by the operator.', $context + [
+                'creator_id_before' => $before['creator_id'] ?? null,
+                'creator_id_after'  => $after['creator_id'] ?? null,
+                'reason'            => is_string($reason) ? mb_substr($reason, 0, WikiSpaceAccessMode::MAX_REASON_LENGTH, 'UTF-8') : null,
+            ]);
         } else {
             $this->logger->info('Wiki space access changed.', $context);
         }
@@ -108,15 +128,26 @@ final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInter
     }
 
     /**
+     * Audit ZJO-4: the host's values are bounded (they reach every listener and the audit trail).
+     *
      * @param array<mixed> $values
      *
-     * @throws InvalidArgumentException when a value is not a scalar or null
+     * @throws InvalidArgumentException when a value is not a scalar or null, or the values are over the limits
      */
     private function assertValues(array $values): void
     {
-        foreach ($values as $value) {
+        if (count($values) > self::MAX_GRANT_VALUES) {
+            throw new InvalidArgumentException(sprintf('At most %d grant values per side.', self::MAX_GRANT_VALUES));
+        }
+        foreach ($values as $key => $value) {
+            if (!is_string($key) || $key === '' || strlen($key) > self::MAX_GRANT_KEY_LENGTH) {
+                throw new InvalidArgumentException(sprintf('Grant value names are strings of 1 to %d bytes.', self::MAX_GRANT_KEY_LENGTH));
+            }
             if ($value !== null && !is_scalar($value)) {
                 throw new InvalidArgumentException('Grant values are scalars or null.');
+            }
+            if (is_string($value) && strlen($value) > self::MAX_GRANT_VALUE_LENGTH) {
+                throw new InvalidArgumentException(sprintf('A grant value is at most %d bytes.', self::MAX_GRANT_VALUE_LENGTH));
             }
         }
     }

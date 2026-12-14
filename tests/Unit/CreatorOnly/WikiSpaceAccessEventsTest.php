@@ -29,7 +29,12 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
+use function array_fill_keys;
 use function array_map;
+use function range;
+use function str_pad;
+use function str_repeat;
+use function strlen;
 
 /**
  * 2.7: every access-affecting change reaches `nowo_wiki.space.access_changed` with the actor, the space id and the
@@ -87,6 +92,12 @@ final class WikiSpaceAccessEventsTest extends TestCase
             static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::Renamed, $id, null, [], []),
             static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantRemoved, $id, null, ['subject' => ['nested']], []),
             static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantChanged, $id, null, [], ['level' => new stdClass()]),
+            // Audit ZJO-4: bounded values.
+            static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $id, null, [], array_fill_keys(array_map(static fn (int $i): string => 'k' . $i, range(1, 33)), 'x')),
+            static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $id, null, [], [str_repeat('k', 65) => 'x']),
+            static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $id, null, [], ['' => 'x']),
+            static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $id, null, [], [0 => 'x']),
+            static fn (WikiSpaceAccessEvents $e, string $id) => $e->recordGrantChange(WikiSpaceAccessChange::GrantAdded, $id, null, [], ['subject' => str_repeat('x', 1025)]),
         ] as $call) {
             try {
                 $call($this->events, $this->space->getId());
@@ -102,6 +113,15 @@ final class WikiSpaceAccessEventsTest extends TestCase
             }
         }
         self::assertSame([], $this->heard);
+    }
+
+    public function testGrantValuesAtTheLimitsAreAccepted(): void
+    {
+        $values = array_fill_keys(array_map(static fn (int $i): string => str_pad('k' . $i, 64, 'x'), range(1, 32)), str_repeat('v', 1024));
+        $this->events->recordGrantChange(WikiSpaceAccessChange::GrantChanged, $this->space->getId(), null, $values, $values);
+
+        self::assertCount(1, $this->heard);
+        self::assertCount(32, $this->heard[0]->after);
     }
 
     public function testImportAndExportAreReported(): void
@@ -123,6 +143,13 @@ final class WikiSpaceAccessEventsTest extends TestCase
         $this->events->record(WikiSpaceAccessChange::OwnerRecovered, WikiSnapshots::space($this->space), null, ['creator_id' => null], ['creator_id' => 'u-9', 'reason' => 'left']);
 
         self::assertSame(['warning: Wiki space owner recovered by the operator.'], $this->logger->lines());
+        self::assertSame(['u-9', 'left'], [$this->logger->records[0]['context']['creator_id_after'], $this->logger->records[0]['context']['reason']]);
+        self::assertNull($this->logger->records[0]['context']['creator_id_before']);
+        // The log keeps at most 500 characters of a reason (the service already refuses longer ones).
+        $this->events->record(WikiSpaceAccessChange::OwnerRecovered, WikiSnapshots::space($this->space), null, [], ['creator_id' => 'u-9', 'reason' => str_repeat('r', 600)]);
+        self::assertSame(500, strlen((string) $this->logger->records[1]['context']['reason']));
+        $this->events->record(WikiSpaceAccessChange::OwnerRecovered, WikiSnapshots::space($this->space), null, [], []);
+        self::assertNull($this->logger->records[2]['context']['reason']);
     }
 
     public function testInsideAWikiScopeTheEventWaitsForTheEnd(): void

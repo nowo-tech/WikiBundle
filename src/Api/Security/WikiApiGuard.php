@@ -24,6 +24,7 @@ use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
 use Nowo\WikiBundle\Routing\WikiTenantPaths;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiPageVisibility;
 use Nowo\WikiBundle\User\WikiUserClassPolicy;
 use Nowo\WikiBundle\User\WikiUserId;
@@ -96,7 +97,8 @@ final readonly class WikiApiGuard
             return false;
         }
         // 2.7: a creator-only space is absent for everyone but its creator, even listed by name only (`canOpen` false).
-        if ($wiki->space?->isHiddenFrom($principal->userRef()->id) === true) {
+        // Audit ZJO-1: the token's person counts as the creator only with a class user_class / accepted_user_classes accepts.
+        if ($wiki->space?->isHiddenFrom((new WikiCreatorOnlyViewer($this->classes))->idOf($principal->userRef())) === true) {
             return false;
         }
 

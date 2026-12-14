@@ -14,11 +14,13 @@ use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceAccessChecker;
 use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceReach;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Nowo\WikiBundle\Tests\Stub\CallbackSpaceAccessChecker;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
 use Nowo\WikiBundle\Tests\Support\FixedSpaceLocator;
 use Nowo\WikiBundle\User\WikiRefUser;
+use Nowo\WikiBundle\User\WikiUserClassPolicy;
 use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -70,6 +72,32 @@ final class CreatorOnlyDenyByDefaultTest extends TestCase
             }
         }];
         yield 'same identifier, other id' => [new TestUser('u-other', 'creator@example.test')];
+        // Audit ZJO-1: another user class with the creator's id (an Admin #7 is not User #7).
+        yield 'other user class, same id' => [new class(self::CREATOR) implements UserInterface {
+            public function __construct(private readonly string $id)
+            {
+            }
+
+            public function getId(): string
+            {
+                return $this->id;
+            }
+
+            public function getUserIdentifier(): string
+            {
+                return 'admin';
+            }
+
+            public function getRoles(): array
+            {
+                return ['ROLE_SUPER_ADMIN'];
+            }
+
+            public function eraseCredentials(): void
+            {
+            }
+        }];
+        yield 'API / MCP reference of another class, same id' => [new WikiRefUser(WikiUserRef::ofId('App\\Entity\\Admin', self::CREATOR, 'admin', ['ROLE_SUPER_ADMIN']))];
     }
 
     private function space(bool $archived = false): WikiSpace
@@ -84,10 +112,16 @@ final class CreatorOnlyDenyByDefaultTest extends TestCase
         return $space;
     }
 
+    /** `user_class` TestUser, as the bundle's viewer id (audit ZJO-1: other classes are nobody). */
+    private function viewer(): WikiCreatorOnlyViewer
+    {
+        return new WikiCreatorOnlyViewer(new WikiUserClassPolicy(TestUser::class));
+    }
+
     private function checker(): WikiCreatorOnlySpaceAccessChecker
     {
         // The bundle's chain: creator-only rule around the archived rule around a host checker that grants everything.
-        return new WikiCreatorOnlySpaceAccessChecker(new WikiArchivedSpaceAccessChecker(new CallbackSpaceAccessChecker(static fn (): bool => true)));
+        return new WikiCreatorOnlySpaceAccessChecker(new WikiArchivedSpaceAccessChecker(new CallbackSpaceAccessChecker(static fn (): bool => true)), $this->viewer());
     }
 
     #[DataProvider('others')]
@@ -117,10 +151,11 @@ final class CreatorOnlyDenyByDefaultTest extends TestCase
         }
         self::assertSame([], array_filter($guard->grants($actor, $space)));
 
-        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space));
+        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space), $this->viewer());
         self::assertSame([], $reach->listSpacesForUser($actor));
         self::assertFalse($reach->canAccessSpace($actor, $space));
-        self::assertFalse(WikiSnapshots::space($space)->isVisibleTo(WikiUserRefs::fromUser($actor)));
+        self::assertFalse(WikiSnapshots::space($space)->isVisibleToViewerId($this->viewer()->idOf($actor)));
+        self::assertFalse(WikiSnapshots::space($space)->isVisibleToViewerId($this->viewer()->idOf(WikiUserRefs::fromUser($actor))));
     }
 
     public function testTheCreatorKeepsWhatTheHostGrants(): void
@@ -131,14 +166,22 @@ final class CreatorOnlyDenyByDefaultTest extends TestCase
             self::assertTrue($this->checker()->isGranted($creator, $action, $space), $action->value);
         }
         // The host's own rules still apply to the creator (a creator the host no longer lets in stays out).
-        $closed = new WikiCreatorOnlySpaceAccessChecker(new CallbackSpaceAccessChecker(static fn (): bool => false));
+        $closed = new WikiCreatorOnlySpaceAccessChecker(new CallbackSpaceAccessChecker(static fn (): bool => false), $this->viewer());
         self::assertFalse($closed->isGranted($creator, WikiAction::View, $space));
 
         $other = new WikiSpace('open', 'Open', WikiSpaceOwnerScope::Team, 'org-1');
-        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space, $other));
+        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space, $other), $this->viewer());
         self::assertSame(['vault', 'open'], array_map(static fn (WikiSpace $s): string => $s->getSlug(), $reach->listSpacesForUser($creator)));
         self::assertTrue($reach->canAccessSpace($creator, $space));
-        self::assertTrue(WikiSnapshots::space($space)->isVisibleTo(WikiUserRefs::fromUser($creator)));
+        self::assertTrue(WikiSnapshots::space($space)->isVisibleToViewerId($this->viewer()->idOf(WikiUserRefs::fromUser($creator))));
+        // The same person through a reference of its class (API / MCP) or a stored id.
+        self::assertSame(self::CREATOR, $this->viewer()->idOf(new WikiRefUser(WikiUserRef::ofId(TestUser::class, self::CREATOR))));
+        self::assertSame(self::CREATOR, $this->viewer()->idOf(new WikiStoredUserRef(self::CREATOR)));
+        self::assertSame(self::CREATOR, $this->viewer()->idOf(WikiUserRefs::fromUser(new WikiStoredUserRef(self::CREATOR))));
+        // Without a class policy nobody is the creator (deny by default), and null is nobody.
+        self::assertNull((new WikiCreatorOnlyViewer())->idOf($creator));
+        self::assertNull($this->viewer()->idOf(null));
+        self::assertFalse((new WikiCreatorOnlySpaceAccessChecker(new CallbackSpaceAccessChecker(static fn (): bool => true)))->isGranted($creator, WikiAction::View, $space));
     }
 
     #[DataProvider('others')]
@@ -147,7 +190,7 @@ final class CreatorOnlyDenyByDefaultTest extends TestCase
         $space = new WikiSpace('open', 'Open', WikiSpaceOwnerScope::Team, 'org-1');
         $space->recordCreator(self::CREATOR);
         self::assertTrue($this->checker()->isGranted($actor, WikiAction::Manage, $space));
-        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space));
+        $reach = new WikiCreatorOnlySpaceReach($this->reachOf($space), $this->viewer());
         self::assertSame([$space], $reach->listSpacesForUser($actor));
         self::assertTrue($reach->canAccessSpace($actor, $space));
     }

@@ -550,7 +550,16 @@ nowo_wiki:
 ```
 
 Off (default): no column is mapped, no creator is recorded, `WikiNewSpace::$creatorOnly` is refused and the recovery
-command does not exist; the access events (`nowo_wiki.space.access_changed`) are dispatched either way. On: run the
+command does not exist; the access events (`nowo_wiki.space.access_changed`) are dispatched either way.
+
+> **Turning it off again reopens every creator-only space** (audit ZJO-5): the columns are no longer read, so each
+> closed space becomes visible to whoever the host's rules let in, without an event. Treat the option as one-way once
+> a space is closed.
+
+The creator is a `user_class` id; a viewer of another class with the same id is never the creator (only classes
+`accepted_user_classes` lists count as the same person, audit ZJO-1). With co-editing, keep the Mercure subscriber
+cookie short-lived (`cookie_lifetime`): a subscription issued before the mode was turned on lasts until it expires
+(audit ZJO-6). On: run the
 schema change of [UPGRADING › To 2.7.0](UPGRADING.md#to-270). See [USAGE](USAGE.md#creator-only-spaces-27),
 [SECURITY](SECURITY.md#creator-only-spaces-27) and [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
 

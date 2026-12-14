@@ -6,7 +6,6 @@ namespace Nowo\WikiBundle\Security;
 
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
-use Nowo\WikiBundle\Port\WikiUserRefs;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 use function array_filter;
@@ -20,13 +19,13 @@ use function array_values;
  */
 final readonly class WikiCreatorOnlySpaceReach implements WikiSpaceAccessResolverInterface
 {
-    public function __construct(private WikiSpaceAccessResolverInterface $inner)
+    public function __construct(private WikiSpaceAccessResolverInterface $inner, private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer())
     {
     }
 
     public function listSpacesForUser(UserInterface $user): array
     {
-        $userId = WikiUserRefs::fromUser($user)->id;
+        $userId = $this->creatorOnlyViewer->idOf($user);
 
         return array_values(array_filter(
             $this->inner->listSpacesForUser($user),
@@ -36,6 +35,6 @@ final readonly class WikiCreatorOnlySpaceReach implements WikiSpaceAccessResolve
 
     public function canAccessSpace(UserInterface $user, WikiSpace $space): bool
     {
-        return !$space->isHiddenFrom(WikiUserRefs::fromUser($user)->id) && $this->inner->canAccessSpace($user, $space);
+        return !$space->isHiddenFrom($this->creatorOnlyViewer->idOf($user)) && $this->inner->canAccessSpace($user, $space);
     }
 }

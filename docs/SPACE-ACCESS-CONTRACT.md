@@ -13,6 +13,8 @@ open). Owner: WikiBundle agent. Spec: [`specs/007-creator-only`](../specs/007-cr
 - [5. Operator recovery](#5-operator-recovery)
 - [6. What the host must do](#6-what-the-host-must-do)
 - [7. Storage](#7-storage)
+- [8. Owner decisions (2026-12-14)](#8-owner-decisions-2026-12-14)
+- [9. Audit ZJO residuals](#9-audit-zjo-residuals)
 
 ## 0. Principles
 
@@ -31,18 +33,20 @@ open). Owner: WikiBundle agent. Spec: [`specs/007-creator-only`](../specs/007-cr
 ## 1. The rule
 
 A space is creator-only when `WikiSpace::isCreatorOnly()` is true. Its creator is `WikiSpace::getCreatorId()`, the
-`WikiUserRef::$id` (`WikiUserRefs::fromUser($user)->id`) of the person who created it, compared **byte for byte**
-(a look-alike id, another case, a trailing space, a person without an id: not the creator).
+id of the `nowo_wiki.user_class` user who created it, compared **byte for byte** (a look-alike id, another case, a
+trailing space, a person without an id: not the creator). A viewer's id is taken through `WikiCreatorOnlyViewer`
+(audit ZJO-1): only a viewer whose class `user_class` or `accepted_user_classes` accepts (`WikiUserClassPolicy`) has
+one, so another user class with the same `getId()` (an Admin #7 next to User #7) is never the creator, on any surface.
 
-`WikiSpace::isHiddenFrom(?string $userId)`, `WikiSpaceSnapshot::isVisibleTo(?WikiUserRef)` and the ports below all
-answer the same rule: visible when the space is not creator-only, or when the viewer is its creator.
+`WikiSpace::isHiddenFrom(?string $viewerId)`, `WikiSpaceSnapshot::isVisibleToViewerId(?string $viewerId)` (both take
+the id `WikiCreatorOnlyViewer::idOf()` gives, never a bare `getId()`) and the ports below all answer the same rule: visible when the space is not creator-only, or when the viewer is its creator.
 
 - The mode can only be turned on for a space with a known creator. Spaces created before 2.7 (or without
   `WikiNewSpace::$creatorId`) have none: an operator names one first (section 5).
 - Only the creator turns the mode on or off (`WikiSpaceAccessModeInterface`), and only with `View` and `Manage` from
   the host; a `nowo_wiki.space.access_check` listener may still refuse it.
 - A creator-only space cannot be published (`WikiSpaceStateException::CREATOR_ONLY`); turning the mode on takes the
-  publication back.
+  publication back and says so: `nowo_wiki.space.unpublished` and the `unpublished` access change (audit ZJO-2).
 - A trusted call without a person (`actor: null`) may **only delete** a creator-only space (the host's erasure, the
   trash retention); every other lifecycle change without a person answers *not found*.
 
@@ -76,12 +80,17 @@ Through them, every surface of the bundle leaves the space out for everyone but 
 
 | Service | Use |
 | ------- | --- |
-| `WikiSpaceCreatorOnlyPolicyInterface` | `isVisibleTo(?WikiUserRef, string $spaceId)`, `visibleSpaceIds(?WikiUserRef, list<string>)`: the rule by id (an unknown id is not visible) |
+| `WikiSpaceCreatorOnlyPolicyInterface` | `isVisibleTo(?WikiUserRef, string $spaceId)`, `visibleSpaceIds(?WikiUserRef, list<string>)`: the rule by id (an unknown id is not visible); `isSnapshotVisibleTo(?WikiUserRef, WikiSpaceSnapshot)` without a query. The viewer's class is checked |
 | `WikiCreatorOnlyVoter` (`security.voter`) | `isGranted('NOWO_WIKI_SPACE_VISIBLE', $spaceIdOrSnapshot)`; abstains on any other attribute or subject |
 | `WikiSpaceAccessModeInterface` | `isEnabled()`, `canChange($spaceId, $actor)`, `enableCreatorOnly()`, `disableCreatorOnly()` (optional `$expectedVersion`) |
-| `WikiSpaceAccessEventsInterface` | `recordGrantChange($change, $spaceId, $actor, $before, $after)`: the host reports its own grant changes |
-| `WikiSpaceOperationsInterface::createSpaceFrom()` | `WikiNewSpace::$creatorId` (the creator), `$creatorOnly` (create closed) |
-| `WikiSpaceSnapshot` | `creatorId`, `creatorOnly`, `isVisibleTo()` |
+| `WikiSpaceAccessEventsInterface` | `recordGrantChange($change, $spaceId, $actor, $before, $after)`: the host reports its own grant changes (at most 32 values per side, names of 1 to 64 bytes, strings of at most 1024 bytes; audit ZJO-4) |
+| `WikiSpaceOperationsInterface::createSpaceFrom()` | `WikiNewSpace::$creatorId` (the creator: a `user_class` id), `$creatorOnly` (create closed) |
+| `WikiSpaceSnapshot` | `creatorId`, `creatorOnly`, `isVisibleToViewerId()` (with `WikiCreatorOnlyViewer::idOf()` only) |
+
+**API-created wikis.** The REST API creates a wiki through the host's `wiki_management` hook
+(`WikiApiWikiManagementInterface::create($principal, $wiki)`): the host passes the token person's id,
+`$principal->userRef()->id`, as `WikiNewSpace::$creatorId` when it creates the space — when that person is a
+`user_class` user (otherwise `WikiCreatorOnlyViewer::idOf($principal->userRef())` is null: record no creator).
 
 The bundle answers no host surface: the host's own lists, counts, notifications, mentions, templates and its own
 grants UI must ask the voter or the policy (section 6).
@@ -115,11 +124,13 @@ not a grant change, or a non-scalar value, throws `InvalidArgumentException`; no
 php bin/console wiki:space:recover-owner <space-id> <user-id> --reason="Ana left the company" [--confirm=<space-id>]
 ```
 
-Registered only with `creator_only.enabled`. It names `<user-id>` the creator of the space (the mode is left as it
-is), shows the current creator first, and asks to type the space id again (or `--confirm` with the same id, for a
-non-interactive run). Without `--reason` it refuses (exit 2); an unknown space, an invalid user id or a missing
-confirmation fail (exit 1) without writing. Every success dispatches `owner_recovered` (actor null, the reason in
-`after`) and logs a warning. It is also how a space created before 2.7 gets a creator.
+Registered only with `creator_only.enabled`. It names `<user-id>` (a `user_class` id) the creator of the space (the
+mode is left as it is), shows the current creator first, and asks to type the space id again (or `--confirm` with the
+same id, for a non-interactive run). Exit codes: 0 named; 2 (`INVALID`) no `--reason` or one over 500 characters;
+1 (`FAILURE`) an invalid user id, an unknown space or no confirmation — nothing is written then. Every success
+dispatches `owner_recovered` (actor null, the reason in `after`) and logs a **warning** with `space_id`,
+`creator_id_before`, `creator_id_after` and the reason (audit ZJO-4). It is also how a space created before 2.7 gets a
+creator.
 
 ## 6. What the host must do
 
@@ -136,3 +147,29 @@ confirmation fail (exit 1) without writing. Every success dispatches `owner_reco
 Two columns on the spaces table, mapped only with the option: `creator_id` (`VARCHAR(128) NULL`, binary collation on
 MySQL / MariaDB, REQ-SEC-006) and `creator_only` (boolean, default false). SQL in
 [UPGRADING › To 2.7.0](UPGRADING.md#to-270).
+
+**Turning the option off reopens every creator-only space (audit ZJO-5).** With `creator_only.enabled: false` the
+columns are not mapped: every space reads as an ordinary one, visible to whoever the host lets in, and no event says
+so. Treat the option as one-way once a space is closed.
+
+## 8. Owner decisions (2026-12-14)
+
+Accepted by the owner on 2026-12-14, all seven as recommended in PR #217:
+
+1. A trusted call without a person (`actor: null`) may still **delete** a creator-only space (erasure, retention);
+   every other change without a person answers *not found*.
+2. `WikiSpaceQuery::usage()` still counts creator-only spaces (quotas); `WikiSpaceQuery` / `WikiPageQuery` stay
+   host-trusted, with the opt-in `WikiSpaceCriteria::$visibleTo`.
+3. Console `wiki:export` / `wiki:import` refuse creator-only spaces outright (no operator override).
+4. A creator-only space cannot be published; closing a space unpublishes it.
+5. Access events are dispatched for every space; the host filters its restricted ones.
+6. Spaces created before 2.7 have no creator; the operator names one with `wiki:space:recover-owner` (or the host
+   back-fills `creator_id` with SQL from its own data).
+7. The bundle has no toggle UI of its own; the host's "Who can access" calls `WikiSpaceAccessModeInterface`.
+
+## 9. Audit ZJO residuals
+
+See [SECURITY › Creator-only spaces](SECURITY.md#creator-only-spaces-27): the slug-taken refusal on create / rename
+(ZJO-3), short pages of `entriesOf()` (ZJO-3), the public cache of a just-closed published space (ZJO-2), Mercure
+subscriber cookies issued before a toggle (ZJO-6), the option turned off (ZJO-5) and the host-trusted page services
+(ZJO-7).
