@@ -8,8 +8,10 @@ use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 use InvalidArgumentException;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\Uuid;
 use Nowo\WikiBundle\ValueObject\WikiSpaceIcon;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
 /**
  * A wiki workspace (team or user scoped).
@@ -75,6 +77,21 @@ class WikiSpace
     /** 2.4: pages of the space (archived included) when it went to the trash. */
     #[ORM\Column(name: 'trash_page_count', type: 'integer', options: ['default' => 0])]
     private int $trashPageCount = 0;
+
+    /**
+     * 2.7 (`creator_only.enabled`): id of the person who created the space ({@see WikiUserRef::$id});
+     * null when it is not known (a space created before 2.7, or by a call that named nobody). Only the operator's
+     * `wiki:space:recover-owner` changes it afterwards. Mapped only with the option on.
+     */
+    #[ORM\Column(name: 'creator_id', type: 'string', length: 128, nullable: true)]
+    private ?string $creatorId = null;
+
+    /**
+     * 2.7 (`creator_only.enabled`): creator-only mode. Nobody but the creator may do anything on the space or learn that
+     * it exists; it is never on without a creator. Mapped only with the option on.
+     */
+    #[ORM\Column(name: 'creator_only', type: 'boolean', options: ['default' => false])]
+    private bool $creatorOnly = false;
 
     /**
      * Creates a space with a generated UUID and both timestamps set to now.
@@ -345,6 +362,99 @@ class WikiSpace
         $this->trashWasArchived = false;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->trashPageCount = 0;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = new DateTimeImmutable();
+    }
+
+    /**
+     * 2.7: id of the person who created the space; null when it is not known.
+     */
+    public function getCreatorId(): ?string
+    {
+        return $this->creatorId;
+    }
+
+    /**
+     * 2.7: whether the space is in creator-only mode.
+     */
+    public function isCreatorOnly(): bool
+    {
+        return $this->creatorOnly;
+    }
+
+    /**
+     * 2.7: whether the user id is the creator of the space, byte for byte (an unknown creator or user is nobody).
+     *
+     * @param string|null $userId the user's id ({@see WikiUserId::of()}); null when it has none
+     */
+    public function isCreator(?string $userId): bool
+    {
+        return $userId !== null && $this->creatorId !== null && $userId === $this->creatorId;
+    }
+
+    /**
+     * 2.7: whether the creator-only mode hides the space from the user id: the mode is on and the id is not the
+     * creator's (an unknown user, or a space without a known creator, is hidden too).
+     *
+     * @param string|null $userId the user's id; null when it has none
+     */
+    public function isHiddenFrom(?string $userId): bool
+    {
+        return $this->creatorOnly && !$this->isCreator($userId);
+    }
+
+    /**
+     * 2.7: records the creator of a new space (the create operation, before the row is written). Refused once a creator
+     * is known: only {@see self::changeCreator()} (the operator's recovery) replaces it.
+     *
+     * @param string $creatorId the creator's id
+     *
+     * @throws InvalidArgumentException when the id is empty or a creator is already recorded
+     */
+    public function recordCreator(string $creatorId): void
+    {
+        if ($creatorId === '' || $this->creatorId !== null) {
+            throw new InvalidArgumentException('The creator of a space is recorded once, with a non-empty id.');
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->creatorId = $creatorId;
+    }
+
+    /**
+     * 2.7: the operator's recovery: names another person as the creator (the mode is left as it is).
+     *
+     * @param string $creatorId the new creator's id
+     *
+     * @throws InvalidArgumentException when the id is empty
+     */
+    public function changeCreator(string $creatorId): void
+    {
+        if ($creatorId === '') {
+            throw new InvalidArgumentException('The creator id must not be empty.');
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->creatorId = $creatorId;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = new DateTimeImmutable();
+    }
+
+    /**
+     * 2.7: turns the creator-only mode on or off. Turning it on needs a known creator and takes a knowledge-base
+     * publication back (a public space would not be the creator's alone).
+     *
+     * @throws InvalidArgumentException when it is turned on for a space without a known creator
+     */
+    public function changeCreatorOnly(bool $creatorOnly): void
+    {
+        if ($creatorOnly && $this->creatorId === null) {
+            throw new InvalidArgumentException('A space without a known creator cannot be creator-only.');
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->creatorOnly = $creatorOnly;
+        if ($creatorOnly) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->publishedAt = null;
+        }
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
     }

@@ -28,6 +28,8 @@ services:
             - '../../Event/WikiSpaceAccessCheckEvent.php'
             - '../../Event/WikiSpaceLifecycleEvent.php'
             - '../../Event/WikiSpacePurgedEvent.php'
+            # 2.7: a per-call value.
+            - '../../Event/WikiSpaceAccessChangedEvent.php'
             - '../../User/WikiUserId.php'
             - '../../User/WikiUserFields.php'
             - '../../Service/WikiSpaceAccessResolver.php'
@@ -157,6 +159,8 @@ services:
     Nowo\WikiBundle\Service\WikiSpaceOperations:
         arguments:
             $iconPrefixes: '%nowo_wiki.space_icon.accepted_prefixes%'
+            # 2.7: creator-only spaces (the creator is recorded).
+            $creatorOnlyEnabled: '%nowo_wiki.creator_only.enabled%'
     Nowo\WikiBundle\Link\WikiPageLinkOperationsInterface:
         alias: Nowo\WikiBundle\Link\WikiPageLinkOperations
         public: true
@@ -183,6 +187,8 @@ services:
             - '../../Command/WikiBacklinksRebuildCommand.php'
             - '../../Command/WikiQuickAccessEraseUserCommand.php'
             - '../../Command/WikiRecentsPurgeCommand.php'
+            # 2.7: registered by WikiExtension with creator_only.
+            - '../../Command/WikiSpaceRecoverOwnerCommand.php'
         tags: ['console.command']
         bind:
             $enabled: '%nowo_wiki.import_export.enabled%'

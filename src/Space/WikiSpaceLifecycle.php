@@ -550,7 +550,8 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
 
     /**
      * The person's right to the action: the space must exist and open for them (else the answer of a missing space),
-     * then `Manage` through the checker, overridable by a {@see WikiEvents::SPACE_ACCESS_CHECK} listener.
+     * then `Manage` through the checker, overridable by a {@see WikiEvents::SPACE_ACCESS_CHECK} listener. 2.7: a
+     * creator-only space opens for its creator only (a trusted call may only purge it).
      *
      * @throws WikiSpaceAccessDeniedException|WikiSpaceNotFoundException
      */
@@ -561,7 +562,18 @@ final readonly class WikiSpaceLifecycle implements WikiSpaceLifecycleInterface
             throw new WikiSpaceNotFoundException();
         }
         if (!$actor instanceof WikiUserRef) {
+            // 2.7: a trusted call (no person) changes nothing of a creator-only space but its deletion (the host's
+            // erasure, the trash retention): renaming, archiving, trashing or restoring it is its creator's alone.
+            if ($space->isCreatorOnly() && $action !== WikiSpaceLifecycleAction::Purge) {
+                throw new WikiSpaceNotFoundException();
+            }
+
             return;
+        }
+        // 2.7: a creator-only space is not there for anyone but its creator, whatever the checker or a listener says
+        // (the space trash asks the archived rule directly, around any decorator of the checker).
+        if ($space->isHiddenFrom($actor->id)) {
+            throw new WikiSpaceNotFoundException();
         }
         $user = WikiUserRefs::securityUser($actor);
         // 2.4: the space trash (and anything asked of a trashed space, which the checker refuses to everyone) asks the

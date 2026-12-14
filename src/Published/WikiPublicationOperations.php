@@ -97,6 +97,10 @@ final readonly class WikiPublicationOperations implements WikiPublicationOperati
             if ($published && $space->isArchived()) {
                 throw new WikiSpaceStateException(WikiSpaceStateException::ARCHIVED, $action);
             }
+            // 2.7: a creator-only space is never public.
+            if ($published && $space->isCreatorOnly()) {
+                throw new WikiSpaceStateException(WikiSpaceStateException::CREATOR_ONLY, $action);
+            }
             $before = WikiSnapshots::space($space);
             if ($space->isPublished() === $published) {
                 return [$before, null]; // already so: a repeated call writes nothing
@@ -136,6 +140,9 @@ final readonly class WikiPublicationOperations implements WikiPublicationOperati
             }
             if ($published && ($space->isArchived() || $space->getPurgeStartedAt() instanceof DateTimeImmutable)) {
                 throw new WikiSpaceStateException($space->isArchived() ? WikiSpaceStateException::ARCHIVED : WikiSpaceStateException::PURGING, $action);
+            }
+            if ($published && $space->isCreatorOnly()) {
+                throw new WikiSpaceStateException(WikiSpaceStateException::CREATOR_ONLY, $action);
             }
             if ($page->isPublished() === $published) {
                 return false;

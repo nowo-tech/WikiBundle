@@ -63,6 +63,7 @@ Root key: `nowo_wiki`.
 - [Favourites, recents and backlinks (1.45)](#favourites-recents-and-backlinks-145)
 - [Comments (1.16)](#comments-116)
 - [Published spaces (2.3)](#published-spaces-23)
+- [Creator-only spaces (2.7)](#creator-only-spaces-27)
 - [Avatars (1.16)](#avatars-116)
 - [Search text (1.16)](#search-text-116)
 - [Sanitizer allowlist (1.11)](#sanitizer-allowlist-111)
@@ -539,6 +540,19 @@ gives it back, so a mapped internal slug answers 404. The route parameter names 
 `{pageSlug}`; `WikiPublishedSpace::$slug`, `WikiPublishedArticle::$spaceSlug` / `$routeParameters` / `$url` and the
 `?space=` filter all use the public segment. See
 [USAGE](USAGE.md#published-spaces-public-knowledge-base-23) and [SECURITY](SECURITY.md#published-spaces-23).
+
+## Creator-only spaces (2.7)
+
+```yaml
+nowo_wiki:
+    creator_only:
+        enabled: false   # literal boolean; true maps wiki_spaces.creator_id / creator_only and registers wiki:space:recover-owner
+```
+
+Off (default): no column is mapped, no creator is recorded, `WikiNewSpace::$creatorOnly` is refused and the recovery
+command does not exist; the access events (`nowo_wiki.space.access_changed`) are dispatched either way. On: run the
+schema change of [UPGRADING › To 2.7.0](UPGRADING.md#to-270). See [USAGE](USAGE.md#creator-only-spaces-27),
+[SECURITY](SECURITY.md#creator-only-spaces-27) and [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
 
 ## Comments (1.16)
 

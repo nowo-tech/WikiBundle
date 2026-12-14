@@ -58,6 +58,7 @@ use Nowo\WikiBundle\Command\WikiBacklinksRebuildCommand;
 use Nowo\WikiBundle\Command\WikiQuickAccessEraseUserCommand;
 use Nowo\WikiBundle\Command\WikiRecentsPurgeCommand;
 use Nowo\WikiBundle\Command\WikiSearchBackfillTextCommand;
+use Nowo\WikiBundle\Command\WikiSpaceRecoverOwnerCommand;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
@@ -187,10 +188,15 @@ use Nowo\WikiBundle\Security\ConfigurableWikiAccessChecker;
 use Nowo\WikiBundle\Security\LegacyWikiSpaceAccessChecker;
 use Nowo\WikiBundle\Security\NullWikiTeamMembershipResolver;
 use Nowo\WikiBundle\Security\WikiArchivedSpaceAccessChecker;
+use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceAccessChecker;
+use Nowo\WikiBundle\Security\WikiCreatorOnlySpaceReach;
+use Nowo\WikiBundle\Security\WikiCreatorOnlyVoter;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Security\WikiPageAccess;
 use Nowo\WikiBundle\Security\WikiPageAccessInterface;
+use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicy;
+use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicyInterface;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Nowo\WikiBundle\Security\WikiTokenGuard;
 use Nowo\WikiBundle\Service\AccessibleWikiSpaceLocator;
@@ -203,6 +209,11 @@ use Nowo\WikiBundle\Service\WikiPageServiceInterface;
 use Nowo\WikiBundle\Service\WikiRequestBoundaryResetter;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiSpaceAccessResolver;
+use Nowo\WikiBundle\Space\WikiSpaceAccessChangeSubscriber;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEventsInterface;
+use Nowo\WikiBundle\Space\WikiSpaceAccessMode;
+use Nowo\WikiBundle\Space\WikiSpaceAccessModeInterface;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Space\WikiSpacePurger;
@@ -324,6 +335,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $config['history']['rendered_diff'] = $this->literalBool($config['history']['rendered_diff'], 'history.rendered_diff');
         // 2.3: the publication columns and services exist only with published_spaces on (decided at compile time).
         $config['published_spaces']['enabled'] = $this->literalBool($config['published_spaces']['enabled'], 'published_spaces.enabled');
+        // 2.7: the creator-only columns and the mode exist only with creator_only on (decided at compile time).
+        $config['creator_only']['enabled'] = $this->literalBool($config['creator_only']['enabled'], 'creator_only.enabled');
         if (!$config['favourites']['enabled']) {
             unset($config['routes']['page_favourite'], $config['routes']['favourite_remove']);
         }
@@ -419,6 +432,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.history.write_channel_icons', $config['history']['write_channel_icons']);
         // 2.6 (trash.filters): the GET filter, server-side sort and paging of the space trash.
         $container->setParameter('nowo_wiki.trash.filters', $config['trash']['filters'] === true);
+        // 2.7 (WK-CREATOR-ONLY): creator-only spaces.
+        $container->setParameter('nowo_wiki.creator_only.enabled', $config['creator_only']['enabled'] === true);
         $container->setParameter('nowo_wiki.space_icon.accepted_prefixes', self::iconPicker($config)['space']['prefixes']);
         $container->setParameter('nowo_wiki.space_icon.picker', self::iconPicker($config)['space']['picker']);
         $container->setParameter('nowo_wiki.page_icon.accepted_prefixes', self::iconPicker($config)['page']['prefixes']);
@@ -570,6 +585,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$recentsEnabled', $config['recents']['enabled'])
             ->setArgument('$backlinksEnabled', $config['backlinks']['enabled'])
             ->setArgument('$publishedSpacesEnabled', $config['published_spaces']['enabled'])
+            ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled'])
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata'])
             ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']));
 
@@ -590,6 +606,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$favourites', $config['favourites']['enabled'])
             ->setArgument('$recents', $config['recents']['enabled'])
             ->setArgument('$backlinks', $config['backlinks']['enabled'])
+            ->setArgument('$creatorOnly', $config['creator_only']['enabled'])
             ->setAutoconfigured(true));
 
         // 1.31.1 (house rule LQ): binary NO PAD collation on wiki_spaces.owner_scope_id on MySQL / MariaDB; 1.49.1 (audit XI-2)
@@ -1441,6 +1458,63 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(WikiArchivedSpaceAccessChecker::class, (new Definition(WikiArchivedSpaceAccessChecker::class))
             ->setDecoratedService(WikiSpaceAccessCheckerInterface::class)
             ->setArgument('$inner', new Reference('.inner')));
+
+        $this->registerCreatorOnly($container, $config);
+    }
+
+    /**
+     * 2.7 (WK-CREATOR-ONLY): the creator-only rule around the space checker (outside the archived rule) and around the
+     * reach, the host's policy port and voter, the mode (public alias), the owner recovery command, and the access
+     * change events (public alias for the host's grant changes; the subscriber that translates the space events). The
+     * rule is always wired: without `creator_only.enabled` no space is creator-only, so it never refuses anything.
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerCreatorOnly(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{enabled: bool} $creatorOnly */
+        $creatorOnly = $config['creator_only'];
+
+        $container->setDefinition(WikiCreatorOnlySpaceAccessChecker::class, (new Definition(WikiCreatorOnlySpaceAccessChecker::class))
+            ->setDecoratedService(WikiSpaceAccessCheckerInterface::class, null, -10)
+            ->setArgument('$inner', new Reference('.inner')));
+        $container->setDefinition(WikiCreatorOnlySpaceReach::class, (new Definition(WikiCreatorOnlySpaceReach::class))
+            ->setDecoratedService(WikiSpaceAccessResolverInterface::class, null, -10)
+            ->setArgument('$inner', new Reference('.inner')));
+
+        $container->setDefinition(WikiSpaceCreatorOnlyPolicy::class, (new Definition(WikiSpaceCreatorOnlyPolicy::class))
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class)));
+        $container->setAlias(WikiSpaceCreatorOnlyPolicyInterface::class, WikiSpaceCreatorOnlyPolicy::class)->setPublic(true);
+        $container->setDefinition(WikiCreatorOnlyVoter::class, (new Definition(WikiCreatorOnlyVoter::class))
+            ->setArgument('$policy', new Reference(WikiSpaceCreatorOnlyPolicyInterface::class))
+            ->addTag('security.voter'));
+
+        $container->setDefinition(WikiSpaceAccessEvents::class, (new Definition(WikiSpaceAccessEvents::class))
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+            ->setArgument('$dispatcher', new Reference('event_dispatcher'))
+            ->setArgument('$deferral', new Reference(WikiEventDeferral::class))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+        $container->setAlias(WikiSpaceAccessEventsInterface::class, WikiSpaceAccessEvents::class)->setPublic(true);
+        $container->setDefinition(WikiSpaceAccessChangeSubscriber::class, (new Definition(WikiSpaceAccessChangeSubscriber::class))
+            ->setArgument('$events', new Reference(WikiSpaceAccessEvents::class))
+            ->addTag('kernel.event_subscriber'));
+
+        $container->setDefinition(WikiSpaceAccessMode::class, (new Definition(WikiSpaceAccessMode::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+            ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
+            ->setArgument('$dispatcher', new Reference('event_dispatcher'))
+            ->setArgument('$events', new Reference(WikiSpaceAccessEvents::class))
+            ->setArgument('$enabled', $creatorOnly['enabled']));
+        $container->setAlias(WikiSpaceAccessModeInterface::class, WikiSpaceAccessMode::class)->setPublic(true);
+
+        if ($creatorOnly['enabled']) {
+            $container->setDefinition(WikiSpaceRecoverOwnerCommand::class, (new Definition(WikiSpaceRecoverOwnerCommand::class))
+                ->setArgument('$mode', new Reference(WikiSpaceAccessMode::class))
+                ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+                ->addTag('console.command'));
+        }
     }
 
     /**
@@ -1556,7 +1630,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setAlias(WikiPageAccessInterface::class, WikiPageAccess::class)->setPublic(true);
         $container->setDefinition(WikiSpaceQuery::class, (new Definition(WikiSpaceQuery::class))
             ->setArgument('$runner', $runner)
-            ->setArgument('$trashEnabled', $config['trash']['enabled']));
+            ->setArgument('$trashEnabled', $config['trash']['enabled'])
+            ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled']));
         $container->setAlias(WikiSpaceQueryInterface::class, WikiSpaceQuery::class)->setPublic(true);
         $container->setDefinition(WikiPageQuery::class, (new Definition(WikiPageQuery::class))
             ->setArgument('$runner', $runner)

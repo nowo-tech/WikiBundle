@@ -67,6 +67,9 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
     /** Condition reported for the backlink index when it is off. */
     public const BACKLINKS_CONDITION = 'nowo_wiki.backlinks.enabled: true';
 
+    /** 2.7: condition reported for the creator of a space when creator-only spaces are off. */
+    public const CREATOR_ONLY_CONDITION = 'nowo_wiki.creator_only.enabled: true';
+
     /**
      * @param string $spacesTableName the configured spaces table
      * @param string $revisionsTableName the configured revisions table
@@ -79,6 +82,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
      * @param bool $favourites nowo_wiki.favourites.enabled
      * @param bool $recents nowo_wiki.recents.enabled
      * @param bool $backlinks nowo_wiki.backlinks.enabled
+     * @param bool $creatorOnly 2.7: nowo_wiki.creator_only.enabled
      */
     public function __construct(
         private string $spacesTableName = 'wiki_spaces',
@@ -92,6 +96,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         private bool $favourites = false,
         private bool $recents = false,
         private bool $backlinks = false,
+        private bool $creatorOnly = false,
     ) {
     }
 
@@ -111,6 +116,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
 
         return [
             new ExactKeyColumn($this->spacesTableName, 'owner_scope_id', self::OWNER, 'owner of the space: the key its access is decided by, and part of its unique key', null, true),
+            new ExactKeyColumn($this->spacesTableName, 'creator_id', self::OWNER, 'creator of a creator-only space: the only person who may open it', $this->creatorOnly ? null : self::CREATOR_ONLY_CONDITION, $this->creatorOnly),
             new ExactKeyColumn($this->linksTableName, 'object_type', self::OWNER, 'kind of the host object a page is linked to', null, true),
             new ExactKeyColumn($this->linksTableName, 'object_id', self::OWNER, 'id of the host object a page is linked to (the task ABC is not the task abc)', null, true),
             new ExactKeyColumn($this->quickAccessTablePrefix . '_page_favourites', 'user_id', self::OWNER, 'person whose favourites these are', $this->favourites ? null : self::FAVOURITES_CONDITION, $this->favourites),

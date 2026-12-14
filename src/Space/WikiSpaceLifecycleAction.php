@@ -44,4 +44,10 @@ enum WikiSpaceLifecycleAction: string
 
     /** 2.4 (`trash.enabled`): bring the space back from the trash. */
     case Restore = 'restore';
+
+    /** 2.7 (`creator_only.enabled`): turn the creator-only mode on (its creator only). */
+    case CreatorOnlyOn = 'creator_only_on';
+
+    /** 2.7 (`creator_only.enabled`): turn the creator-only mode off (its creator only). */
+    case CreatorOnlyOff = 'creator_only_off';
 }

@@ -158,4 +158,13 @@ final class WikiEvents
 
     /** 2.3: a page's published mark was taken back ({@see WikiPagePublicationEvent}). */
     public const PAGE_UNPUBLISHED = 'nowo_wiki.page.unpublished';
+
+    /**
+     * 2.7 (WK-CREATOR-ONLY): a change that affects who may reach a space, on any space (the bundle does not know which
+     * spaces the host restricts: filter on your own flag) — grants (reported by the host through
+     * `WikiSpaceAccessEventsInterface`), the creator-only mode, the operator's owner recovery, rename, archive,
+     * unarchive, trash, restore, delete, publish, unpublish, import and export — with the actor, the space id and the
+     * values before and after. After commit. {@see WikiSpaceAccessChangedEvent}.
+     */
+    public const SPACE_ACCESS_CHANGED = 'nowo_wiki.space.access_changed';
 }

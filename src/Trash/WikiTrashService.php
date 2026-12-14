@@ -34,6 +34,7 @@ use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\User\WikiUserId;
 use Nowo\WikiBundle\ValueObject\Uuid;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -544,11 +545,15 @@ final readonly class WikiTrashService
      * to {@see self::MAX_ENTRIES_OFFSET}. Empty with a trash store that does not implement
      * {@see WikiTrashBatchReaderInterface}.
      *
+     * 2.7 (WK-CREATOR-ONLY): the batches of a creator-only space are listed for its creator only — pass the viewer;
+     * without one they are never listed (a hidden batch still uses up one of the rows read for the page).
+     *
      * @param list<string> $spaceIds the spaces (ids exactly as stored)
+     * @param WikiUserRef|null $viewer 2.7: the person the list is for (the creator-only rule)
      *
      * @return list<WikiTrashBatch>
      */
-    public function entriesOf(array $spaceIds, int $offset = 0, int $limit = 50): array
+    public function entriesOf(array $spaceIds, int $offset = 0, int $limit = 50, ?WikiUserRef $viewer = null): array
     {
         if (!$this->trash instanceof WikiTrashBatchReaderInterface || $spaceIds === []) {
             return [];
@@ -561,8 +566,11 @@ final readonly class WikiTrashService
         $days   = [];
         $rows   = [];
         foreach ($roots as $root) {
-            $page   = $root->getPage();
-            $space  = $page->getSpace();
+            $page  = $root->getPage();
+            $space = $page->getSpace();
+            if ($space->isHiddenFrom($viewer?->id)) {
+                continue;
+            }
             $rows[] = new WikiTrashBatch(
                 WikiTrashKind::Page,
                 $root->getBatchId(),
@@ -577,6 +585,9 @@ final readonly class WikiTrashService
             );
         }
         foreach ($this->trash->trashedSpacesOf($spaceIds, $read) as $space) {
+            if ($space->isHiddenFrom($viewer?->id)) {
+                continue;
+            }
             $trashedAt = $space->getTrashedAt() ?? $space->getUpdatedAt();
             $rows[]    = new WikiTrashBatch(
                 WikiTrashKind::Space,

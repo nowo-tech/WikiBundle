@@ -9,6 +9,7 @@ use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiAuthorResolver;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -36,12 +37,14 @@ final class WikiImportCommand extends Command
      * @param WikiDocumentImporter $documentImporter importer that writes pages and revisions
      * @param WikiAuthorResolver $authorResolver resolves the {@code --author-id} user
      * @param bool $enabled whether import/export is enabled in configuration
+     * @param WikiSpaceAccessEvents|null $accessEvents 2.7: the `imported` access change event
      */
     public function __construct(
         private readonly WikiSpaceRepositoryInterface $spaceRepository,
         private readonly WikiDocumentImporter $documentImporter,
         private readonly WikiAuthorResolver $authorResolver,
         private readonly bool $enabled,
+        private readonly ?WikiSpaceAccessEvents $accessEvents = null,
     ) {
         parent::__construct();
     }
@@ -88,7 +91,9 @@ final class WikiImportCommand extends Command
         }
 
         $space = $this->spaceRepository->findFirstBySlug($spaceSlug);
-        if (!$space instanceof WikiSpace) {
+        // 2.7: a creator-only space takes no import from the console, whoever --author-id names (only its creator
+        // imports, through the wiki): it answers as a missing one.
+        if (!$space instanceof WikiSpace || $space->isCreatorOnly()) {
             $io->error(sprintf('Space "%s" not found.', $spaceSlug));
 
             return Command::FAILURE;
@@ -106,6 +111,9 @@ final class WikiImportCommand extends Command
             (bool) $input->getOption('dry-run'),
         );
 
+        if (!(bool) $input->getOption('dry-run')) {
+            $this->accessEvents?->recordImport($space, $author, $format->value, $report->created, $report->updated, $report->skipped);
+        }
         $io->success(sprintf(
             'Import finished: %d created, %d updated, %d skipped, %d failed.',
             $report->created,

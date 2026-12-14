@@ -24,6 +24,9 @@ final class WikiSpaceStateException extends RuntimeException
     /** 2.4: the space is in the trash (an unarchive): restore it from the trash first. */
     public const TRASHED = 'trashed';
 
+    /** 2.7: the space is creator-only (a publication): a creator-only space is never public. */
+    public const CREATOR_ONLY = 'creator_only';
+
     /**
      * @param string $reason one of the constants (the code callers compare)
      * @param WikiSpaceLifecycleAction|null $action 1.56: the refused change, for the message only (the reason stays the
@@ -39,8 +42,9 @@ final class WikiSpaceStateException extends RuntimeException
                 WikiSpaceLifecycleAction::PublishPage => 'Bring the space back before publishing its pages.',
                 default                               => 'Bring the space back before renaming it.',
             },
-            self::TRASHED => 'Restore the space from the trash first.',
-            default       => 'The space is being purged.',
+            self::TRASHED      => 'Restore the space from the trash first.',
+            self::CREATOR_ONLY => 'A creator-only space cannot be published.',
+            default            => 'The space is being purged.',
         });
     }
 }

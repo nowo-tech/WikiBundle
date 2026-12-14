@@ -20,6 +20,7 @@ use Nowo\WikiBundle\ValueObject\WikiNewSpace;
 use Nowo\WikiBundle\ValueObject\WikiOwnerScopeId;
 use Nowo\WikiBundle\ValueObject\WikiSpaceIcon;
 use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
+use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
 use function mb_strlen;
@@ -46,6 +47,8 @@ final readonly class WikiSpaceOperations implements WikiSpaceOperationsInterface
      * @param WikiSlugger $slugger the slug of a name, for {@see self::createSpace()} without a slug
      * @param list<string> $iconPrefixes 1.55: icon prefixes of the space settings (`space_icon`, emoji included when on)
      * @param WikiSpaceLifecycleInterface|null $lifecycle 1.56: the space changes ({@see self::setSpaceIcon()})
+     * @param bool $creatorOnlyEnabled 2.7: `creator_only.enabled` (the creator is recorded, a space may be created
+     *                                 creator-only)
      */
     public function __construct(
         private WikiSpaceServiceInterface $spaceService,
@@ -55,6 +58,7 @@ final readonly class WikiSpaceOperations implements WikiSpaceOperationsInterface
         private WikiSlugger $slugger = new WikiSlugger(),
         private array $iconPrefixes = WikiSpaceIcon::DEFAULT_PREFIXES,
         private ?WikiSpaceLifecycleInterface $lifecycle = null,
+        private bool $creatorOnlyEnabled = false,
     ) {
     }
 
@@ -97,6 +101,7 @@ final readonly class WikiSpaceOperations implements WikiSpaceOperationsInterface
             throw new WikiInvalidSlugException('Invalid space slug.');
         }
         $row = new WikiSpace($space->slug, $name, $space->ownerScopeType, $space->ownerScopeId);
+        $this->creator($row, $space);
         if ($space->icon !== null) {
             if (!WikiSpaceIcon::isValid($space->icon, $this->iconPrefixes)) {
                 throw new WikiInvalidIconException('Invalid space icon.');
@@ -119,6 +124,28 @@ final readonly class WikiSpaceOperations implements WikiSpaceOperationsInterface
         }
 
         return $row;
+    }
+
+    /**
+     * 2.7: the creator and the creator-only mode of a new space. A creator-only space is never created open: without
+     * the option, or without a creator, it is refused.
+     *
+     * @throws InvalidArgumentException|LogicException
+     */
+    private function creator(WikiSpace $row, WikiNewSpace $space): void
+    {
+        if ($space->creatorOnly && !$this->creatorOnlyEnabled) {
+            throw new LogicException('A creator-only space needs nowo_wiki.creator_only.enabled.');
+        }
+        if ($space->creatorId !== null && !WikiStoredUserRef::isValid($space->creatorId)) {
+            throw new InvalidArgumentException('Invalid creator id: no leading or trailing whitespace, control or format characters, at most 128 characters.');
+        }
+        if ($space->creatorId !== null && $this->creatorOnlyEnabled) {
+            $row->recordCreator($space->creatorId);
+        }
+        if ($space->creatorOnly) {
+            $row->changeCreatorOnly(true); // refused without a creator
+        }
     }
 
     public function setSpaceIcon(string $spaceId, ?string $icon, ?WikiUserRef $actor = null, ?int $expectedVersion = null): WikiSpaceSnapshot

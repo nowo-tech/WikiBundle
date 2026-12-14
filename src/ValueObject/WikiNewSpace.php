@@ -20,6 +20,10 @@ final readonly class WikiNewSpace
      * @param string $ownerScopeId owner id (team or user id), byte for byte
      * @param WikiSpaceOwnerScope $ownerScopeType owner kind
      * @param string|null $icon `<prefix>:<name>` icon of the space settings (`space_icon`); null for the default icon
+     * @param string|null $creatorId 2.7: id of the person creating the space (`WikiUserRef::$id`), recorded with
+     *                               `creator_only.enabled` (ignored without it); only this person may later turn the
+     *                               space creator-only. Null: no known creator
+     * @param bool $creatorOnly 2.7: create the space creator-only at once (needs `creator_only.enabled` and a creator)
      */
     public function __construct(
         public string $slug,
@@ -27,6 +31,8 @@ final readonly class WikiNewSpace
         public string $ownerScopeId,
         public WikiSpaceOwnerScope $ownerScopeType = WikiSpaceOwnerScope::Team,
         public ?string $icon = null,
+        public ?string $creatorId = null,
+        public bool $creatorOnly = false,
     ) {
     }
 }

@@ -95,6 +95,10 @@ final readonly class WikiApiGuard
         if ($wiki->space?->isTrashed() === true) {
             return false;
         }
+        // 2.7: a creator-only space is absent for everyone but its creator, even listed by name only (`canOpen` false).
+        if ($wiki->space?->isHiddenFrom($principal->userRef()->id) === true) {
+            return false;
+        }
 
         return !$wiki->space instanceof WikiSpace || !$wiki->canOpen || $this->checker->isGranted(WikiUserRefs::securityUser($principal->userRef()), WikiAction::View, $wiki->space);
     }

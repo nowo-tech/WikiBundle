@@ -2,6 +2,9 @@
 
 ## Table of contents
 
+- [To 2.7.0](#to-270)
+  - [Creator-only spaces (opt-in)](#creator-only-spaces-opt-in)
+  - [Schema (only with `creator_only.enabled`)](#schema-only-with-creator_onlyenabled)
 - [To 2.6.0](#to-260)
 - [To 2.5.0](#to-250)
 - [To 2.4.0](#to-240)
@@ -160,6 +163,68 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.7.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** Nothing changes until you turn `creator_only.enabled` on, except that `nowo_wiki.space.access_changed`
+is now dispatched for the access-affecting changes of every space (a new event; no listener needed).
+
+### Creator-only spaces (opt-in)
+
+```yaml
+nowo_wiki:
+    creator_only:
+        enabled: true   # literal boolean; off (default) = no column, no recorded creator, no recovery command
+```
+
+- **Record the creator.** Pass `WikiNewSpace::$creatorId` (the `WikiUserRefs::fromUser($user)->id` of the creator)
+  when you create a space; `WikiNewSpace::$creatorOnly: true` creates it closed. Spaces created before have no
+  creator: name one with `wiki:space:recover-owner` before their creator can close them.
+- **Turn the mode on / off** from your "Who can access" UI through `WikiSpaceAccessModeInterface` (creator only; show
+  the control when `canChange()` is true).
+- **Action item: enforce the voter on your own surfaces.** The bundle hides a creator-only space on every surface of
+  its own (see [SPACE-ACCESS-CONTRACT › 2](SPACE-ACCESS-CONTRACT.md#2-where-the-bundle-enforces-it)), but not on
+  yours: your space lists and counts, your grants UI (no manager or administrator may grant themselves in), your
+  notifications, mentions, templates, activity feeds, global search and APIs. Ask
+  `isGranted('NOWO_WIKI_SPACE_VISIBLE', $spaceIdOrSnapshot)` or `WikiSpaceCreatorOnlyPolicyInterface`.
+- **Host-trusted reads.** `WikiSpaceQuery` / `WikiPageQuery` stay host-trusted (no access decision): set
+  `WikiSpaceCriteria::$visibleTo` where you list spaces for a person, and pass `viewer:` to
+  `WikiTrashService::entriesOf()` (without it, creator-only batches are left out for everyone).
+- **Report your grant changes** of restricted spaces through `WikiSpaceAccessEventsInterface::recordGrantChange()`
+  so they reach `nowo_wiki.space.access_changed` with the bundle's own changes.
+
+### Schema (only with `creator_only.enabled`)
+
+Two columns on the spaces table. With the default `table_prefix` (`wiki`); replace the prefix with yours. Generate a
+migration with `doctrine:migrations:diff`, or run the statements of your platform:
+
+MySQL 8.0+ (`creator_id` takes the binary, NO PAD collation `WikiSpaceCollationListener` declares, REQ-SEC-006; on
+MariaDB use `utf8mb4_nopad_bin`, on MySQL 5.7 `utf8mb4_bin`):
+
+```sql
+ALTER TABLE wiki_spaces ADD creator_id VARCHAR(128) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, ADD creator_only TINYINT(1) DEFAULT 0 NOT NULL;
+```
+
+PostgreSQL:
+
+```sql
+ALTER TABLE wiki_spaces ADD creator_id VARCHAR(128) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD creator_only BOOLEAN DEFAULT false NOT NULL;
+```
+
+SQLite:
+
+```sql
+ALTER TABLE wiki_spaces ADD COLUMN creator_id VARCHAR(128) DEFAULT NULL;
+ALTER TABLE wiki_spaces ADD COLUMN creator_only BOOLEAN DEFAULT 0 NOT NULL;
+```
+
+No space is creator-only after the migration and none has a creator.
 
 ## To 2.6.0
 

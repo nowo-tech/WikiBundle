@@ -43,6 +43,7 @@ This bundle is **FrankenPHP worker mode friendly**, including kernel reset false
 - **Comments (optional, 1.16)** — inline and page comments in a right-side panel toggled from the page tabs (UiKit side panel, Milkdown 1.6 thread component), default-deny rights, live updates with co-editing, `nowo_wiki.comment.*` events ([Usage](docs/USAGE.md#comments-116))
 - **Avatars (1.16)** — authors' pictures from a host resolver, only beside real names ([Configuration](docs/CONFIGURATION.md#avatars-116))
 - **REST API (optional, 1.24)** — `nowo_wiki.api`: a JSON API for scripts and agents with the host's tokens: wikis, pages (Markdown in, the reader's Markdown out), saves from a known revision (409 on a stale one), revisions, search, comments and files, level ∩ access ∩ *where* on every request ([API](docs/API.md))
+- **Creator-only spaces and access events (2.7, opt-in)** — a space only its creator can open (managers, administrators, API / MCP / console callers meet a space that does not exist), a host voter, an audited operator recovery command and `nowo_wiki.space.access_changed` for every access-affecting change ([Contract](docs/SPACE-ACCESS-CONTRACT.md))
 - **Plain-text search (1.16)** — the `content_text` column, so Markdown punctuation and directive attributes are never hits ([Configuration](docs/CONFIGURATION.md#search-text-116))
 - Web UI options under `nowo_wiki.web_ui` (`enabled`, `path_prefix`, `layout_template`, `templates.<page>`) and roles per action under `nowo_wiki.security.roles`
 
