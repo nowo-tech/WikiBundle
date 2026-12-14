@@ -246,7 +246,11 @@ final readonly class WikiSearchService
         }
 
         // Escape LIKE wildcards (and the escape character itself) so user input matches literally on every platform.
-        $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+        // 2.7: also lower-cased on both sides, so the UI search is case-insensitive on PostgreSQL too (as the API's);
+        // the literal match stays, so text SQLite's ASCII-only LOWER() leaves alone still matches as typed.
+        $literal = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+        $like    = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($query)) . '%';
+        $match   = static fn (string $column): string => "({$column} LIKE :raw ESCAPE '!' OR LOWER({$column}) LIKE :q ESCAPE '!')";
 
         $entityManager = $this->entityManager instanceof WikiEntityManagerProvider ? $this->entityManager->get() : $this->entityManager;
 
@@ -260,8 +264,9 @@ final readonly class WikiSearchService
             ->andWhere('p.archivedAt IS NULL')
             ->andWhere('s.archivedAt IS NULL') // 1.50: nothing of an archived space
             // 1.16: the plain text; a revision not backfilled yet: its source (Markdown) or HTML, as in 1.11.
-            ->andWhere("p.title LIKE :q ESCAPE '!' OR r.contentText LIKE :q ESCAPE '!' OR (r.contentText IS NULL AND (r.contentMarkdown LIKE :q ESCAPE '!' OR (r.contentMarkdown IS NULL AND r.contentHtml LIKE :q ESCAPE '!')))")
+            ->andWhere($match('p.title') . ' OR ' . $match('r.contentText') . ' OR (r.contentText IS NULL AND (' . $match('r.contentMarkdown') . ' OR (r.contentMarkdown IS NULL AND ' . $match('r.contentHtml') . ')))')
             ->setParameter('spaces', $spaces)
+            ->setParameter('raw', $literal)
             ->setParameter('q', $like)
             ->setMaxResults($limit)
             ->getQuery()

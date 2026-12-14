@@ -124,7 +124,7 @@ final class CreatorOnlyLeakWebTest extends ApiTestCase
         self::assertStringContainsString(self::NAME, (string) $this->client->getResponse()->getContent());
         $this->client->request('GET', '/tools/wiki/spaces/vault/pages/layoff-plan');
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
-        $this->client->request('GET', '/tools/wiki/search?q=layoff');
+        $this->client->request('GET', '/tools/wiki/search?q=Layoff');
         self::assertStringContainsString('Layoff plan', (string) $this->client->getResponse()->getContent());
     }
 

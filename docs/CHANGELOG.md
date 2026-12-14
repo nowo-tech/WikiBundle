@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [[Unreleased]](#unreleased)
   - [Added (2.7.0)](#added-270)
+  - [Fixed (2.7.0)](#fixed-270)
 - [[2.6.0] - 2026-12-13](#260---2026-12-13)
   - [Added](#added)
   - [Security](#security)
@@ -370,6 +371,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only. See [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
 - Schema (only with `creator_only.enabled`): `wiki_spaces.creator_id`, `wiki_spaces.creator_only`; SQL in
   [UPGRADING › To 2.7.0](UPGRADING.md#to-270).
+
+### Fixed (2.7.0)
+
+- The web UI search (`WikiSearchService::search()` / `searchAcrossSpaces()`) is case-insensitive on PostgreSQL too,
+  like the API search: titles, plain text and the source of revisions not backfilled are compared lower-cased on both
+  sides (it already was on SQLite and MySQL / MariaDB with their default collations).
 
 ## [2.6.0] - 2026-12-13
 
