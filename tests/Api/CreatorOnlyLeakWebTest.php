@@ -15,6 +15,7 @@ use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Tests\Api\App\ApiTeamMembership;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 
@@ -93,19 +94,19 @@ final class CreatorOnlyLeakWebTest extends ApiTestCase
         self::assertStringNotContainsString(self::NAME, $index);
         self::assertStringNotContainsString('/tools/wiki/spaces/vault', $index);
 
-        foreach (['/tools/wiki/spaces/vault', '/tools/wiki/spaces/vault/pages/layoff-plan', '/tools/wiki/spaces/vault/trash', '/tools/wiki/spaces/vault/export', '/tools/wiki/spaces/vault/pages/new'] as $path) {
-            $this->client->request('GET', $path);
-            $response = $this->client->getResponse();
-            self::assertContains($response->getStatusCode(), [403, 404], $path);
-            self::assertStringNotContainsString(self::NAME, (string) $response->getContent(), $path);
-            self::assertStringNotContainsString('Layoff plan', (string) $response->getContent(), $path);
+        // The same refusal as a space that does not exist (the debug error page would dump the trace, so the
+        // exception itself is compared).
+        $this->client->catchExceptions(false);
+        foreach (['', '/pages/layoff-plan', '/trash', '/export', '/pages/new'] as $suffix) {
+            self::assertSame($this->refusal('/tools/wiki/spaces/no-such-space' . $suffix), $this->refusal('/tools/wiki/spaces/vault' . $suffix), $suffix);
         }
+        $this->client->catchExceptions(true);
 
         // The picker answers a missing space with its empty answer, as for any space the editor cannot read.
         $this->client->request('GET', '/tools/wiki/spaces/vault/link-candidates?q=layoff', [], [], ['HTTP_ACCEPT' => 'application/json']);
         self::assertSame('{"here":[],"others":[]}', (string) $this->client->getResponse()->getContent());
 
-        $this->client->request('GET', '/tools/wiki/search?q=layoff');
+        $this->client->request('GET', '/tools/wiki/search?q=Layoff');
         $search = (string) $this->client->getResponse()->getContent();
         self::assertStringContainsString('Layoff rumours', $search);
         self::assertStringNotContainsString('Layoff plan', $search);
@@ -162,6 +163,20 @@ final class CreatorOnlyLeakWebTest extends ApiTestCase
     {
         ApiTeamMembership::$teams = [];
         parent::tearDown();
+    }
+
+    /** @return array{class-string, int, string} what a refused GET throws */
+    private function refusal(string $path): array
+    {
+        try {
+            $this->client->request('GET', $path);
+        } catch (HttpExceptionInterface $exception) {
+            self::assertStringNotContainsString(self::NAME, $exception->getMessage());
+            self::assertStringNotContainsString('Layoff plan', $exception->getMessage());
+
+            return [$exception::class, $exception->getStatusCode(), $exception->getMessage()];
+        }
+        self::fail($path . ' answered ' . $this->client->getResponse()->getStatusCode());
     }
 
     private function signIn(TestUserEntity $user): void
