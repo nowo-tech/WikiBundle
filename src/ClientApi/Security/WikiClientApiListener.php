@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\ClientApi\Security;
 
 use Doctrine\DBAL\Exception\RetryableException;
-use Nowo\TransactionContract\ConflictCode;
 use Nowo\TransactionContract\TransientStorageFailure;
-use Nowo\TransactionDoctrine\ConflictCodeResolver;
+use Nowo\TransactionDoctrine\ConflictCode;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\WikiBundle\Api\Hook\WikiApiRateLimiterInterface;
 use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
@@ -330,7 +329,7 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
         $hint = $this->lockConflictHint($throwable);
         if ($hint !== false) {
             $policy = $this->conflictPolicy ?? new ConflictResponsePolicy();
-            $code   = ConflictCodeResolver::forRequest($request, $throwable);
+            $code   = ConflictCode::forRequest($request, $throwable);
             if (!$code->retrySafe()) {
                 // Part of the write was stored: keep the idempotency claim, a retry replays this answer.
                 WikiApiIdempotencyListener::keepClaim($request);

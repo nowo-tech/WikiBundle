@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Tests\Api\ClientApi;
 use Nowo\WikiBundle\Entity\WikiComment;
 use Nowo\WikiBundle\Entity\WikiCommentThread;
 use Nowo\WikiBundle\Entity\WikiPage;
+use Nowo\WikiBundle\Tests\Api\App\ApiKernel;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestFiles;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
@@ -69,6 +70,9 @@ final class ClientApiSpecRulesTest extends ClientApiTestCase
 
     public function testADownloadThatWouldRedirectFailsClosed(): void
     {
+        if (ApiKernel::twinPorts()) {
+            self::markTestSkipped('The framework-free file store answers a stream: it cannot redirect.');
+        }
         ApiTestFiles::$wikis    = ['22222222-2222-4222-8222-000000000002' => 'eng'];
         ApiTestFiles::$stored   = ['22222222-2222-4222-8222-000000000002' => 'diagram.png'];
         ApiTestFiles::$redirect = true;

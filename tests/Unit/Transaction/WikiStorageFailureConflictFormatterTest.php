@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Nowo\TransactionDoctrine\ConflictCode;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseContext;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
 use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\Tests\Support\MutableCorrelationIdProvider;
@@ -89,6 +90,23 @@ final class WikiStorageFailureConflictFormatterTest extends TestCase
         $open = new Request(attributes: [WikiApiRequestListener::ROUTE_FLAG => true]);
         $formatter->format($open, $this->context(409));
         self::assertFalse(WikiApiRequestListener::wroteAnyway($open));
+    }
+
+    public function testTheClientApiGetsItsShape(): void
+    {
+        $formatter = new WikiStorageFailureConflictFormatter();
+
+        $open     = new Request(attributes: [WikiClientApiListener::ROUTE_SCOPE => ['wiki:read']]);
+        $response = $formatter->format($open, $this->context(409));
+        self::assertNotNull($response);
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame(['ok' => false, 'error' => 'unavailable', 'code' => 'CONFLICT_001', 'request_id' => null], json_decode((string) $response->getContent(), true));
+        self::assertFalse(WikiApiRequestListener::wroteAnyway($open));
+
+        $committed = new Request(attributes: [WikiClientApiListener::ROUTE_SCOPE => ['wiki:read', 'wiki:comment']]);
+        $response  = $formatter->format($committed, $this->context(409, true));
+        self::assertSame('partial', json_decode((string) $response?->getContent(), true)['error']);
+        self::assertTrue(WikiApiRequestListener::wroteAnyway($committed));
     }
 
     public function testPagesAndOtherRoutesFallThrough(): void

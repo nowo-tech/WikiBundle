@@ -80,7 +80,8 @@ final class ClientApiIsolationTest extends ClientApiTestCase
 
         $download = $this->client('GET', '/wikis/eng/files/' . self::ENG_FILE);
         self::assertSame(200, $download->getStatusCode());
-        self::assertSame('attachment', $download->headers->get('Content-Disposition'));
+        // The framework-free twin names the file; both are attachments.
+        self::assertStringStartsWith('attachment', (string) $download->headers->get('Content-Disposition'));
         self::assertNotNull($download->headers->get('Content-Security-Policy'));
         self::assertSame('nosniff', $download->headers->get('X-Content-Type-Options'));
         self::assertSame('no-store, private', $download->headers->get('Cache-Control'));
