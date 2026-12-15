@@ -15,6 +15,7 @@ use function array_fill;
 use function memory_get_peak_usage;
 use function memory_get_usage;
 use function memory_reset_peak_usage;
+use function microtime;
 use function str_repeat;
 use function strlen;
 
@@ -230,5 +231,43 @@ final class WikiProseMirrorMarkdownWriterTest extends TestCase
         $map = (new WikiJsonLinkMap(['a' => '/p'], [], 10))->withAttachments(['b' => '/f'])->withBudget();
 
         self::assertSame([['a' => '/p'], ['b' => '/f'], 10, 10], [$map->pages, $map->attachments, $map->maxBytes, $map->budget?->maxBytes]);
+    }
+
+    /** Audit ZKU-v-2: a huge code block or code text is refused before any copy of it. */
+    public function testHugeCodeIsRefusedBeforeAnyWork(): void
+    {
+        $text   = str_repeat('`a', 10485760);
+        $writer = new WikiProseMirrorMarkdownWriter();
+        foreach ([
+            ['type' => 'code_block', 'content' => [['type' => 'text', 'text' => $text]]],
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text, 'marks' => [['type' => 'code_inline']]]]],
+        ] as $node) {
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+
+            try {
+                $writer->write(['type' => 'doc', 'content' => [$node]], new WikiJsonLinkMap(maxBytes: 8388608));
+                self::fail('Expected the code to be refused.');
+            } catch (WikiInterchangeException $exception) {
+                self::assertSame('The document exceeds the limit of 8388608 bytes once converted.', $exception->getMessage());
+            }
+            self::assertLessThan(3 * strlen($text), memory_get_peak_usage() - $before);
+        }
+
+        // Within the limit: the fence and the span are one backtick longer than the longest run.
+        self::assertSame("````\na```b``\n````", $writer->write(['type' => 'doc', 'content' => [['type' => 'code_block', 'content' => [['type' => 'text', 'text' => 'a```b``']]]]], new WikiJsonLinkMap()));
+        self::assertSame('```` a```b` ````', $writer->write(['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'a```b`', 'marks' => [['type' => 'code_inline']]]]]]], new WikiJsonLinkMap()));
+    }
+
+    /** Audit ZKU-v-3: adjacent texts are merged in linear time. */
+    public function testManyAdjacentTextsAreMergedInLinearTime(): void
+    {
+        $doc   = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => array_fill(0, 100000, ['type' => 'text', 'text' => str_repeat('x', 79) . ' '])]]];
+        $start = microtime(true);
+
+        $markdown = (new WikiProseMirrorMarkdownWriter())->write($doc, new WikiJsonLinkMap());
+
+        self::assertLessThan(5.0, microtime(true) - $start);
+        self::assertTrue($markdown === rtrim(str_repeat(str_repeat('x', 79) . ' ', 100000)), 'one paragraph, every text in order');
     }
 }

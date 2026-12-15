@@ -110,6 +110,7 @@ final readonly class WikiJsonExportReader
         $documents   = [];
         $attachments = [];
         $failures    = [];
+        $failed      = 0;
         foreach ($files as $file) {
             if ($file === $metadata) {
                 continue;
@@ -119,23 +120,25 @@ final readonly class WikiJsonExportReader
                 $collection = $this->decode($directory, $file);
             } catch (WikiInterchangeException $exception) {
                 $failures[] = $exception->getMessage();
+                ++$failed;
 
                 continue;
             }
 
             if (!is_array($collection) || !isset($collection['documents']) || !is_array($collection['documents'])) {
                 $failures[] = sprintf('%s: not a collection of the export, skipped.', $file);
+                ++$failed;
 
                 continue;
             }
 
-            $this->readDocuments($file, $collection['documents'], $documents, $failures);
+            $failed += $this->readDocuments($file, $collection['documents'], $documents, $failures);
             if (isset($collection['attachments']) && is_array($collection['attachments'])) {
                 $this->readAttachments($file, $collection['attachments'], $attachments, $failures);
             }
         }
 
-        return new WikiJsonExport($documents, $attachments, $failures);
+        return new WikiJsonExport($documents, $attachments, $failures, $failed);
     }
 
     /**
@@ -171,25 +174,30 @@ final readonly class WikiJsonExportReader
     /**
      * @param array<mixed> $items
      * @param array<string, WikiJsonExportDocument> $documents
-     * @param list<string> $failures
+     * @param list<string> $failures one message per reason for this file (audit ZKU-v-4: an export of millions of
+     *                               invalid items costs a counter, not a message each)
+     *
+     * @return int documents of the file that could not be used
      */
-    private function readDocuments(string $file, array $items, array &$documents, array &$failures): void
+    private function readDocuments(string $file, array $items, array &$documents, array &$failures): int
     {
+        $invalid    = 0;
+        $duplicates = 0;
         foreach ($items as $key => $item) {
             if (count($documents) >= $this->maxItems) {
                 $failures[] = sprintf('%s: more than %d documents, the rest was not read.', $file, $this->maxItems);
 
-                return;
+                break;
             }
 
             $id = is_array($item) ? $this->id($item['id'] ?? (is_string($key) ? $key : null)) : null;
             if (!is_array($item) || $id === null) {
-                $failures[] = sprintf('%s: a document without a valid id was skipped.', $file);
+                ++$invalid;
 
                 continue;
             }
             if (isset($documents[$id])) {
-                $failures[] = sprintf('%s: document "%s" appears twice; the second one was skipped.', $file, $id);
+                ++$duplicates;
 
                 continue;
             }
@@ -206,6 +214,14 @@ final readonly class WikiJsonExportReader
                 $file,
             );
         }
+        if ($invalid > 0) {
+            $failures[] = sprintf('%s: %d document(s) without a valid id skipped.', $file, $invalid);
+        }
+        if ($duplicates > 0) {
+            $failures[] = sprintf('%s: %d document(s) with an id already read skipped.', $file, $duplicates);
+        }
+
+        return $invalid + $duplicates;
     }
 
     /**

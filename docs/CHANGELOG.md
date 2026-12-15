@@ -395,6 +395,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     dialog flashes and the command output; missing attachments are reported once per page.
   - **ZKU-I-1:** with *Update existing pages*, the JSON outline import skips existing pages the user may not edit
     (not updated, no files stored on them, not used as parents). The Markdown import is unchanged.
+- Re-check ZKU-v:
+  - **ZKU-v-1:** every member or string counts 64 bytes in the estimate (was 32), and the decoded JSON may take only
+    75 % of the free memory less a reserve for the rest of the import (`max(64 MiB, 8 × max_document_bytes)`), since
+    a growing hash table briefly holds two bucket tables.
+  - **ZKU-v-2:** the longest backtick run of a code block or code span is found in one pass without copying the text,
+    and a text (code, or any marked text) longer than `max_document_bytes` is refused before any work on it.
+  - **ZKU-v-3:** adjacent text nodes are merged in linear time (was quadratic) and counted as they are read.
+  - **ZKU-v-4:** the reader reports invalid and duplicate documents once per file and reason, with a count, instead
+    of one message each (an export of millions of invalid items exhausted memory).
 
 ## [2.10.0] - 2026-12-15
 

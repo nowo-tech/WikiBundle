@@ -98,7 +98,8 @@ Limits: the upload (`import_export.max_upload_bytes`, plus PHP's `upload_max_fil
 them for an export with images), the ZIP limits of every import (entries, directories, total uncompressed size, entry
 depth 64, no traversal), one JSON file at most `import_export.max_json_bytes` (default 32 MiB) and all of them within
 `memory_limit` once decoded (estimated from their structure before anything is decoded: every object or array counts
-512 bytes), at most 10 000 documents and 10 000 attachments, and a converted page at most
+512 bytes, every member or string 64; the estimate must fit in 75 % of the free memory, less a reserve of
+`max(64 MiB, 8 × max_document_bytes)` for the rest of the import), at most 10 000 documents and 10 000 attachments, and a converted page at most
 `import_export.max_document_bytes` (the conversion stops as soon as it passes it). The import runs in the request (or the command), one transaction per page and per
 file, and never clears an entity manager. A lock conflict ends it with the wiki's usual `409`: `CONFLICT_001` with
 `Retry-After` when nothing was written yet, `CONFLICT_002` without it once pages were; running the same import again

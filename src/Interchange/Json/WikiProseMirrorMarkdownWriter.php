@@ -20,7 +20,6 @@ use function json_encode;
 use function max;
 use function min;
 use function preg_match;
-use function preg_match_all;
 use function preg_replace;
 use function rtrim;
 use function str_ends_with;
@@ -28,6 +27,8 @@ use function str_repeat;
 use function str_replace;
 use function str_starts_with;
 use function strlen;
+use function strpos;
+use function strspn;
 use function trim;
 
 /**
@@ -154,7 +155,7 @@ final readonly class WikiProseMirrorMarkdownWriter
             'ordered_list'             => $this->orderedList($node, $links, $depth),
             'checkbox_list'            => $this->items($content, $links, $depth, static fn (array $item): string => (self::attrs($item)['checked'] ?? false) === true ? '- [x] ' : '- [ ] '),
             'blockquote', 'notice'     => $this->quote($this->blocks($content, $links, $depth + 1)),
-            'code_block', 'code_fence' => $this->fence($node),
+            'code_block', 'code_fence' => $this->fence($node, $links),
             'hr', 'horizontal_rule'    => '---',
             'table'                    => $this->table($content, $links, $depth),
             'attachment'               => $this->paragraph($this->inlineNode($node, $links)),
@@ -266,20 +267,38 @@ final readonly class WikiProseMirrorMarkdownWriter
      */
     private function inline(array $nodes, WikiJsonLinkMap $links): string
     {
-        // Adjacent texts with the same marks are one run, so their delimiters never touch (`**a****b**`).
-        $merged = [];
+        // Adjacent texts with the same marks are one run, so their delimiters never touch (`**a****b**`). Audit ZKU-v-3:
+        // a run's texts are collected and joined once (repeated concatenation was quadratic), and charged as they come.
+        $merged  = [];
+        $pieces  = [];
+        $marks   = null;
+        $pending = 0;
         foreach ($nodes as $node) {
             $last = array_key_last($merged);
-            if (
-                $last !== null && $this->type($node) === 'text' && $this->type($merged[$last]) === 'text'
-                && json_encode($this->marks($node)) === json_encode($this->marks($merged[$last]))
-            ) {
-                $merged[$last]['text'] = $this->text($merged[$last]) . $this->text($node);
+            if ($this->type($node) === 'text') {
+                $text = $this->text($node);
+                $pending += strlen($text);
+                $links->budget?->add(strlen($text));
+                $nodeMarks = json_encode($this->marks($node));
+                if ($last !== null && isset($pieces[$last]) && $nodeMarks === $marks) {
+                    $pieces[$last][] = $text;
+
+                    continue;
+                }
+                $marks                           = $nodeMarks;
+                $merged[]                        = $node;
+                $pieces[array_key_last($merged)] = [$text];
 
                 continue;
             }
+            $marks    = null;
             $merged[] = $node;
         }
+        foreach ($pieces as $index => $texts) {
+            $merged[$index]['text'] = implode('', $texts);
+        }
+        unset($pieces);
+        $links->budget?->release($pending);
 
         $out = '';
         foreach ($merged as $node) {
@@ -334,7 +353,9 @@ final readonly class WikiProseMirrorMarkdownWriter
      */
     private function marked(array $node, WikiJsonLinkMap $links): string
     {
-        $text  = $this->text($node);
+        $text = $this->text($node);
+        // Audit ZKU-v-2: a text over the limit is refused before any copy of it (escaping, code spans).
+        $links->budget?->assertFits(strlen($text));
         $marks = $this->marks($node);
         $types = array_map($this->type(...), $marks);
         $body  = in_array('code_inline', $types, true) || in_array('code', $types, true) ? $this->codeSpan($text) : $this->escape($text);
@@ -437,16 +458,14 @@ final readonly class WikiProseMirrorMarkdownWriter
     /**
      * @param array<mixed> $node
      */
-    private function fence(array $node): string
+    private function fence(array $node, WikiJsonLinkMap $links): string
     {
-        $text     = str_replace("\r", '', $this->plainText($node, ''));
+        $text = $this->plainText($node, '');
+        $links->budget?->assertFits(strlen($text));
+        $text     = str_replace("\r", '', $text);
         $language = $this->string(self::attrs($node)['language'] ?? null) ?? '';
         $language = preg_match('/^[A-Za-z0-9_+#.-]{1,30}$/D', $language) === 1 ? $language : '';
-        $longest  = 0;
-        if (preg_match_all('/`+/', $text, $runs) > 0) {
-            $longest = max([0, ...array_map(strlen(...), $runs[0])]);
-        }
-        $fence = str_repeat('`', max(3, $longest + 1));
+        $fence    = str_repeat('`', max(3, $this->longestBacktickRun($text) + 1));
 
         return $fence . $language . "\n" . $text . "\n" . $fence;
     }
@@ -457,14 +476,25 @@ final readonly class WikiProseMirrorMarkdownWriter
         if ($text === '') {
             return '';
         }
-        $longest = 0;
-        if (preg_match_all('/`+/', $text, $runs) > 0) {
-            $longest = max([0, ...array_map(strlen(...), $runs[0])]);
-        }
-        $ticks = str_repeat('`', $longest + 1);
+        $ticks = str_repeat('`', $this->longestBacktickRun($text) + 1);
         $pad   = str_starts_with($text, '`') || str_ends_with($text, '`') ? ' ' : '';
 
         return $ticks . $pad . $text . $pad . $ticks;
+    }
+
+    /**
+     * The longest run of backticks in a text, in one pass without copying any of it (audit ZKU-v-2: matching every run
+     * as a string cost about 25 bytes per byte of text).
+     */
+    private function longestBacktickRun(string $text): int
+    {
+        $longest = 0;
+        for ($offset = 0; ($position = strpos($text, '`', $offset)) !== false; $offset = $position + $run) {
+            $run     = strspn($text, '`', $position);
+            $longest = max($longest, $run);
+        }
+
+        return $longest;
     }
 
     /** Text with every Markdown and HTML metacharacter escaped, on one line. */

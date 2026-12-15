@@ -153,8 +153,8 @@ final readonly class WikiJsonExportImporter
         ?array $editablePageIds = null,
     ): void {
         $export = $this->reader->read($directory);
+        $report->failed += $export->failed;
         foreach ($export->failures as $failure) {
-            ++$report->failed;
             $report->addMessage($failure);
         }
         if ($export->documents === []) {

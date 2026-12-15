@@ -83,12 +83,12 @@ final class WikiJsonExportReaderTest extends TestCase
         self::assertSame(['a1', 'a2'], array_keys($export->attachments));
         self::assertSame('file', $export->attachments['a2']->name);
         self::assertSame([
-            'A.json: a document without a valid id was skipped.',
-            'A.json: a document without a valid id was skipped.',
-            'A.json: document "d1" appears twice; the second one was skipped.',
+            'A.json: 2 document(s) without a valid id skipped.',
+            'A.json: 1 document(s) with an id already read skipped.',
             'Broken.json: not valid JSON (or nested deeper than 512 levels).',
             'Other.json: not a collection of the export, skipped.',
         ], $export->failures);
+        self::assertSame(5, $export->failed);
         self::assertTrue($this->reader()->isJsonExport($this->dir));
     }
 
@@ -164,6 +164,35 @@ final class WikiJsonExportReaderTest extends TestCase
         } finally {
             ini_set('memory_limit', $limit);
         }
+    }
+
+    /** Audit ZKU-v-4: millions of invalid items cost one message per file and reason, not one each. */
+    public function testMillionsOfInvalidItemsAreOneMessage(): void
+    {
+        file_put_contents($this->dir . '/metadata.json', '{}');
+        file_put_contents($this->dir . '/Ones.json', '{"documents": [' . str_repeat('1,', 5999999) . '1]}');
+
+        $limit = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage() + 314572800));
+
+        try {
+            $this->reader()->read($this->dir);
+            self::fail('Expected the export to be refused before it is decoded.');
+        } catch (WikiInterchangeException $exception) {
+            self::assertStringContainsString('more than the memory limit of this server allows', $exception->getMessage());
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+
+        ini_set('memory_limit', '-1');
+
+        try {
+            $export = $this->reader()->read($this->dir);
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+        self::assertSame(['Ones.json: 6000000 document(s) without a valid id skipped.'], $export->failures);
+        self::assertSame(6000000, $export->failed);
     }
 
     public function testAnUnreadableCollectionIsAFailure(): void

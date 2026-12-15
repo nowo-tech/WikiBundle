@@ -90,7 +90,16 @@ final class WikiArchiveHelper implements ResetInterface
     public const JSON_CONTAINER_BYTES = 512;
 
     /** 2.11.0 (audit ZKU-L-1): what one decoded value (a string, number or member) costs at most, in bytes. */
-    public const JSON_VALUE_BYTES = 32;
+    public const JSON_VALUE_BYTES = 64;
+
+    /**
+     * 2.11.0 (audit ZKU-v-1): share of the free memory the decoded JSON may take; the rest is headroom (a hash table
+     * holds its old and new buckets while it grows, which no structure count sees).
+     */
+    public const JSON_MEMORY_SHARE = 0.75;
+
+    /** 2.11.0 (audit ZKU-v-1): memory always kept for the import itself (writer, conversion, ORM, uploads), at least. */
+    public const JSON_MEMORY_RESERVE = 67108864;
 
     /** 2.11.0: the files of a JSON outline export: the folder its attachments are under. */
     public const JSON_UPLOADS_DIR = 'uploads/';
@@ -533,8 +542,9 @@ final class WikiArchiveHelper implements ResetInterface
     }
 
     /**
-     * 2.11.0 (audit ZKU-L-1): refuses JSON whose estimated decoded size ({@see self::estimateDecodedBytes()}, summed
-     * over the files) does not fit in {@code memory_limit}, before anything is decoded. Without a memory limit
+     * 2.11.0 (audit ZKU-L-1, ZKU-v-1): refuses JSON whose estimated decoded size ({@see self::estimateDecodedBytes()},
+     * summed over the files) does not fit in {@see self::JSON_MEMORY_SHARE} of the free {@code memory_limit} less a
+     * reserve for the rest of the import ({@see self::jsonMemoryReserve()}), before anything is decoded. Without a memory limit
      * ({@code -1}) nothing is checked: the host chose no bound.
      *
      * @param int $estimatedBytes estimated decoded size of all the JSON files
@@ -544,9 +554,18 @@ final class WikiArchiveHelper implements ResetInterface
     public function assertDecodedJsonFitsInMemory(int $estimatedBytes): void
     {
         $limit = ini_parse_quantity(ini_get('memory_limit'));
-        if ($limit > 0 && $estimatedBytes > $limit - memory_get_usage()) {
+        if ($limit > 0 && $estimatedBytes > ($limit - memory_get_usage()) * self::JSON_MEMORY_SHARE - $this->jsonMemoryReserve()) {
             throw new WikiInterchangeException(sprintf('The JSON files of the export would need about %d bytes once decoded, more than the memory limit of this server allows.', $estimatedBytes));
         }
+    }
+
+    /**
+     * 2.11.0 (audit ZKU-v-1): memory kept free for the import besides the decoded JSON: eight converted documents, at
+     * least {@see self::JSON_MEMORY_RESERVE}.
+     */
+    public function jsonMemoryReserve(): int
+    {
+        return max(self::JSON_MEMORY_RESERVE, 8 * $this->maxDocumentBytes);
     }
 
     /**

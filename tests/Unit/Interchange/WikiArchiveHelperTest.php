@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\Tests\Unit\Interchange;
 
 use InvalidArgumentException;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
+use Nowo\WikiBundle\Interchange\WikiInterchangeException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -886,6 +887,27 @@ final class WikiArchiveHelperTest extends TestCase
 
         try {
             $this->helper->assertJsonFitsInMemory(1073741824);
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+    }
+
+    /** Audit ZKU-v-1: the decoded JSON may take only a share of the free memory, less a reserve for the import. */
+    public function testDecodedJsonKeepsHeadroomInMemory(): void
+    {
+        self::assertSame(WikiArchiveHelper::JSON_MEMORY_RESERVE, $this->helper->jsonMemoryReserve());
+        self::assertSame(16 * 1048576 * 8, (new WikiArchiveHelper(maxDocumentBytes: 16 * 1048576))->jsonMemoryReserve());
+        self::assertSame(2 * WikiArchiveHelper::JSON_CONTAINER_BYTES + 2 * WikiArchiveHelper::JSON_VALUE_BYTES + 2 * 25, WikiArchiveHelper::estimateDecodedBytes('{"a":[12345678901234567]}'));
+
+        $limit = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage() + 268435456));
+
+        try {
+            $this->helper->assertDecodedJsonFitsInMemory(1048576);
+            // Under the free memory (the old bound), but not under 75 % of it less the reserve.
+            $this->expectException(WikiInterchangeException::class);
+            $this->expectExceptionMessage('more than the memory limit of this server allows');
+            $this->helper->assertDecodedJsonFitsInMemory(167772160);
         } finally {
             ini_set('memory_limit', $limit);
         }

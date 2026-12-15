@@ -38,6 +38,18 @@ final class WikiMarkdownBudget
         }
     }
 
+    /**
+     * Refuses a part of the given size before it is written (audit ZKU-v-2), when it alone would pass the limit.
+     *
+     * @throws WikiInterchangeException when it would
+     */
+    public function assertFits(int $bytes): void
+    {
+        if ($this->live + $bytes > $this->maxBytes) {
+            throw new WikiInterchangeException(sprintf('The document exceeds the limit of %d bytes once converted.', $this->maxBytes));
+        }
+    }
+
     public function release(int $bytes): void
     {
         // @igor-ignore - Not shared worker service state (one per document).
