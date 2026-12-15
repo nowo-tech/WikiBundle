@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\Tests\Unit\Interchange;
 
 use InvalidArgumentException;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
+use Nowo\WikiBundle\Interchange\WikiInterchangeException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -814,6 +815,112 @@ final class WikiArchiveHelperTest extends TestCase
             $extracted = $this->helper->extractZip($zipPath);
             self::assertFileExists($extracted . '/Export-1/section-199/' . str_repeat('level/', 30) . 'page.md');
             $this->helper->removeDirectory($extracted);
+        } finally {
+            unlink($zipPath);
+        }
+    }
+
+    /** 2.11.0: a JSON outline export is a root metadata.json plus another root JSON file, by entry names only. */
+    public function testIsJsonExport(): void
+    {
+        $cases = [
+            'export'        => [['METADATA.JSON' => '{}', 'Docs.json' => '{}'], true],
+            'metadata only' => [['metadata.json' => '{}'], false],
+            'no metadata'   => [['Docs.json' => '{}', 'Other.json' => '{}'], false],
+            'nested'        => [['x/metadata.json' => '{}', 'Docs.json' => '{}'], false],
+        ];
+        foreach ($cases as $case => [$entries, $expected]) {
+            $zipPath = $this->createZip($entries);
+            self::assertSame($expected, $this->helper->isJsonExport($zipPath), $case);
+            unlink($zipPath);
+        }
+        self::assertFalse($this->helper->isJsonExport(sys_get_temp_dir() . '/missing-' . bin2hex(random_bytes(4)) . '.zip'));
+        self::assertFalse(WikiArchiveHelper::isRootJson('a\\b.json'));
+        self::assertSame(1024, (new WikiArchiveHelper(maxJsonBytes: 1024))->maxJsonBytes());
+    }
+
+    /** 2.11.0: a JSON export extracts its root JSON files and its uploads, nothing else. */
+    public function testJsonExtractionWritesOnlyTheRootJsonAndTheUploads(): void
+    {
+        $zipPath = $this->createZip([
+            'metadata.json'     => '{}',
+            'Docs.json'         => '{"documents": {}}',
+            'uploads/'          => '',
+            'uploads/u/a/x.png' => 'png',
+            'page.md'           => '# page',
+            'other/y.png'       => 'y',
+            'sub/inner.json'    => '{}',
+        ]);
+
+        try {
+            $extracted = $this->helper->extractZip($zipPath, true);
+            self::assertFileExists($extracted . '/metadata.json');
+            self::assertFileExists($extracted . '/Docs.json');
+            self::assertSame('png', file_get_contents($extracted . '/uploads/u/a/x.png'));
+            self::assertFileDoesNotExist($extracted . '/page.md');
+            self::assertDirectoryDoesNotExist($extracted . '/other');
+            self::assertDirectoryDoesNotExist($extracted . '/sub');
+            $this->helper->removeDirectory($extracted);
+        } finally {
+            unlink($zipPath);
+        }
+    }
+
+    /** 2.11.0: a JSON file over the limit, declared or real, and JSON files that do not fit in memory are refused. */
+    public function testJsonLimits(): void
+    {
+        $helper = new WikiArchiveHelper(maxJsonBytes: 1024);
+        foreach ([$this->createZip(['metadata.json' => '{}', 'C.json' => str_repeat(' ', 2048)]), $this->lyingZip(['metadata.json' => ['{}', 2], 'C.json' => [str_repeat(' ', 4096), 100]])] as $zipPath) {
+            try {
+                $helper->extractZip($zipPath, true);
+                self::fail('Expected the JSON file to be refused.');
+            } catch (InvalidArgumentException $e) {
+                self::assertStringContainsString('exceeds the limit of 1024 bytes per JSON file', $e->getMessage());
+            } finally {
+                unlink($zipPath);
+            }
+        }
+
+        $this->expectExceptionMessage('ZIP archive JSON files (1073741824 bytes) do not fit in the memory limit of this server.');
+        $limit = ini_get('memory_limit');
+        ini_set('memory_limit', '1G');
+
+        try {
+            $this->helper->assertJsonFitsInMemory(1073741824);
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+    }
+
+    /** Audit ZKU-v-1: the decoded JSON may take only a share of the free memory, less a reserve for the import. */
+    public function testDecodedJsonKeepsHeadroomInMemory(): void
+    {
+        self::assertSame(WikiArchiveHelper::JSON_MEMORY_RESERVE, $this->helper->jsonMemoryReserve());
+        self::assertSame(16 * 1048576 * 8, (new WikiArchiveHelper(maxDocumentBytes: 16 * 1048576))->jsonMemoryReserve());
+        self::assertSame(2 * WikiArchiveHelper::JSON_CONTAINER_BYTES + 2 * WikiArchiveHelper::JSON_VALUE_BYTES + 2 * 25, WikiArchiveHelper::estimateDecodedBytes('{"a":[12345678901234567]}'));
+
+        $limit = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage() + 268435456));
+
+        try {
+            $this->helper->assertDecodedJsonFitsInMemory(1048576);
+            // Under the free memory (the old bound), but not under 75 % of it less the reserve.
+            $this->expectException(WikiInterchangeException::class);
+            $this->expectExceptionMessage('more than the memory limit of this server allows');
+            $this->helper->assertDecodedJsonFitsInMemory(167772160);
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+    }
+
+    /** 2.11.0: entry names deeper than MAX_ENTRY_DEPTH are refused, whatever the format. */
+    public function testEntriesNestedTooDeepAreRefused(): void
+    {
+        $zipPath = $this->createZip([str_repeat('d/', WikiArchiveHelper::MAX_ENTRY_DEPTH) . 'page.md' => 'x']);
+
+        try {
+            $this->expectExceptionMessage('is nested too deep (max 64 levels)');
+            $this->helper->extractZip($zipPath, true);
         } finally {
             unlink($zipPath);
         }

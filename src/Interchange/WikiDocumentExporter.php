@@ -79,7 +79,8 @@ final readonly class WikiDocumentExporter
         WikiInterchangeFormat $format,
         ?callable $pageFilter = null,
     ): WikiExportReport {
-        if ($format === WikiInterchangeFormat::Auto) {
+        // 2.11.0: the JSON outline export is an import format only; asked for it, the export writes the Outline layout.
+        if ($format === WikiInterchangeFormat::Auto || $format === WikiInterchangeFormat::OutlineJson) {
             $format = WikiInterchangeFormat::Outline;
         }
 

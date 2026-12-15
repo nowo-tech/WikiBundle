@@ -267,6 +267,7 @@ wiki:
     format_auto: Automatisch detecteren
     format_outline: Outline
     format_notion: Notion
+    format_outline_json: "JSON-export (met bijlagen)"
     file: ZIP-archief
     submit: Importeren
     update_existing: Bestaande pagina's bijwerken
@@ -277,6 +278,8 @@ wiki:
     success: Import voltooid.
     failed: "De import is mislukt: %reason%"
     report: "%created% aangemaakt, %updated% bijgewerkt, %skipped% overgeslagen, %failed% mislukt."
+    attachments_report: "Bijlagen: %imported% geïmporteerd, %skipped% overgeslagen."
+    more_messages: "… en nog %count% meldingen."
   export:
     outline: Exporteren (Outline ZIP)
     notion: Exporteren (Notion ZIP)

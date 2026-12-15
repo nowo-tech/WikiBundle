@@ -35,6 +35,9 @@ Root key: `nowo_wiki`.
 | `import_export.enabled` | `true` | Enable import/export UI and console commands |
 | `import_export.max_upload_bytes` | `52428800` | Max upload size for space import (bytes) |
 | `import_export.max_document_bytes` | `8388608` | Largest Markdown document an import accepts (bytes, 1024 to 536870912). A ZIP entry that declares more is refused before anything is extracted, one that holds more while it is written, and a file over it in a directory source (`wiki:import`) before anything is written. It bounds one document, not the sum: the sum is checked against `memory_limit`, see [SECURITY](SECURITY.md) |
+| `import_export.max_json_bytes` | `33554432` | 2.11.0: largest JSON file of a JSON outline export (bytes, 1024 to 536870912), refused before anything is extracted; the JSON files are also checked against `memory_limit` before they are decoded, from their structure (every object or array at 512 bytes, every member or string at 64, plus twice their size), which must fit in 75 % of the free memory less `max(64 MiB, 8 × max_document_bytes)`. With `memory_limit = -1` that check is skipped: only this limit and the archive limits bound the input |
+| `import_export.max_attachments_per_import` | `10000` | 2.11.0: most files one JSON outline import stores (each file of the export once, linked from every page pointing at it); the rest are skipped and reported |
+| `import_export.max_attachments_per_page` | `200` | 2.11.0: most files a JSON outline import stores for one page; the rest are skipped and reported |
 | `web_ui.enabled` | `true` | `false`: the `nowo_wiki` route loader registers no route |
 | `web_ui.path_prefix` | null | Prefix of every wiki route path (e.g. `/admin`); null = none |
 | `web_ui.layout_template` | null | Layout the pages extend; null = `nowo_ui_kit.layouts.admin` (see [TEMPLATES](TEMPLATES.md#layout)) |
@@ -969,7 +972,7 @@ Details per page in [USAGE.md](USAGE.md#pagination-and-list-limits-req-perf-001)
 
 ## Import / export
 
-Supports Outline and Notion Markdown directory trees and ZIP archives. Disable entirely with `import_export.enabled: false` if your app does not need interchange.
+Supports Outline and Notion Markdown directory trees and ZIP archives, and (2.11.0, import only) JSON outline exports with their attachments. Disable entirely with `import_export.enabled: false` if your app does not need interchange.
 
 See [USAGE.md](USAGE.md) for routes and console commands.
 

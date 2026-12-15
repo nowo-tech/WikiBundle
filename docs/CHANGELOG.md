@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.11.0, Unreleased)](#added-2110-unreleased)
+  - [Security (2.11.0, Unreleased)](#security-2110-unreleased)
 - [[2.10.0] - 2026-12-15](#2100---2026-12-15)
   - [Added (2.10.0, Unreleased)](#added-2100-unreleased)
 - [[2.8.0] - 2026-12-15](#280---2026-12-15)
@@ -350,6 +352,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.11.0, Unreleased)
+
+- **JSON outline import, attachments included (`WikiInterchangeFormat::OutlineJson`, value `outline_json`).** The
+  *Import & export* dialog and `wiki:import --format=outline_json` read a JSON outline export: a ZIP (or, for the
+  command, a directory) with a root `metadata.json`, one JSON file per collection
+  (`{collection, documents, attachments}`, each document a ProseMirror document) and the files under `uploads/`.
+  *Auto-detect* recognises it (a root `metadata.json` and another root `.json` file). Pages keep the hierarchy of
+  `parentDocumentId` (parents first whatever the order of the file; a parent missing from the export or a parent cycle
+  gives a top-level page, reported), slugs come from the titles (unique in the space), internal links
+  (`/doc/<slug>-<urlId>`) point at the imported pages, and every file a page shows or links is stored through the
+  wiki's own attachment service (size, type sniffing, space quota, scanner; same access as the page) with the image or
+  link pointed at it. Unreferenced files are ignored. Paragraphs, headings, bullet / ordered / checkbox lists, code
+  blocks, quotes and notices, rules, tables, images, attachments, embeds (as links) and hard breaks are written as
+  Markdown, then stored as Markdown or converted to HTML through the usual pipeline (raw HTML stripped, the page
+  sanitizer); unknown nodes keep their text. The report adds **attachments imported / skipped** (dialog flash,
+  command output, `Wiki import finished.` log). See [USAGE › JSON outline export](USAGE.md#json-outline-export-2110).
+- `import_export.max_json_bytes` (default 32 MiB): the largest JSON file of such an export; the JSON files are also
+  checked against `memory_limit` before anything is extracted.
+
+### Security (2.11.0, Unreleased)
+
+- The JSON outline import treats the archive and its JSON as untrusted: path traversal, absolute and NUL entry names
+  refused, entry count, directory count, declared and real uncompressed size capped (as for Markdown), only the root
+  JSON files and the files under `uploads/` extracted, JSON decoded with a depth limit (512) and a size limit, documents
+  and attachments capped in number, every text escaped so a document cannot write Markdown or HTML of its own, links
+  kept only for `http`, `https` and `mailto` (images: `http`, `https`), an attachment key resolved only to a regular
+  file under `uploads/` of the export (no `..`, no links out of it), files type-sniffed by the attachment service (an
+  SVG or script named `.png` is refused). Pages the importing user may not read are never matched, updated or used.
+- ZIP imports (every format) refuse entry names nested deeper than 64 levels (`WikiArchiveHelper::MAX_ENTRY_DEPTH`).
+- Pre-tag audit ZKU:
+  - **ZKU-L-1:** the JSON memory check estimates the decoded size from the structure (every object or array at 512
+    bytes, `WikiArchiveHelper::estimateDecodedBytes()`) before anything is decoded, instead of 10 times the size, which
+    dense JSON beat about 5 times over (a fatal error instead of a clean refusal). The Markdown writer stops as soon as
+    a page passes `import_export.max_document_bytes`, counting every nesting level at once, instead of building the
+    whole (nested lists multiplied it) first. JSON files are read into buffers of their own size, not the limit.
+  - **ZKU-L-2:** each file of the export is stored once per import (for the first page pointing at it; the others
+    link to it), at most `import_export.max_attachments_per_import` (10 000) per import and
+    `import_export.max_attachments_per_page` (200) per page; the rest are skipped and reported once.
+  - **ZKU-L-3:** import reports keep at most 100 messages (every format), the rest counted ("… and N more") in the
+    dialog flashes and the command output; missing attachments are reported once per page.
+  - **ZKU-I-1:** with *Update existing pages*, the JSON outline import skips existing pages the user may not edit
+    (not updated, no files stored on them, not used as parents). The Markdown import is unchanged.
+- Re-check ZKU-v:
+  - **ZKU-v-1:** every member or string counts 64 bytes in the estimate (was 32), and the decoded JSON may take only
+    75 % of the free memory less a reserve for the rest of the import (`max(64 MiB, 8 × max_document_bytes)`), since
+    a growing hash table briefly holds two bucket tables.
+  - **ZKU-v-2:** the longest backtick run of a code block or code span is found in one pass without copying the text,
+    and a text (code, or any marked text) longer than `max_document_bytes` is refused before any work on it.
+  - **ZKU-v-3:** adjacent text nodes are merged in linear time (was quadratic) and counted as they are read.
+  - **ZKU-v-4:** the reader reports invalid and duplicate documents once per file and reason, with a count, instead
+    of one message each (an export of millions of invalid items exhausted memory).
 
 ## [2.10.0] - 2026-12-15
 

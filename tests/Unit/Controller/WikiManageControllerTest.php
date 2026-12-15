@@ -28,6 +28,7 @@ use Nowo\WikiBundle\Collaboration\WikiCollabService;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiManageController;
+use Nowo\WikiBundle\Dto\WikiImportReport;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageReference;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
@@ -40,6 +41,9 @@ use Nowo\WikiBundle\Event\WikiQuotaCheckEvent;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportReader;
+use Nowo\WikiBundle\Interchange\Json\WikiProseMirrorMarkdownWriter;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
@@ -119,6 +123,8 @@ use function array_slice;
 use function array_values;
 use function iterator_to_array;
 use function sort;
+
+use const JSON_THROW_ON_ERROR;
 
 final class WikiManageControllerTest extends TestCase
 {
@@ -2089,6 +2095,50 @@ MD);
         @unlink($zipPath);
     }
 
+    public function testImportSpaceFlashesTheAttachmentCountsOfAJsonExport(): void
+    {
+        $user  = new TestUser('user-1');
+        $space = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+
+        $zipPath = sys_get_temp_dir() . '/wiki-upload-' . bin2hex(random_bytes(4)) . '.zip';
+        $zip     = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('metadata.json', '{"exportVersion": 1}');
+        // 2.11.0 (audit ZKU-L-3): over WikiImportReport::MAX_MESSAGES messages (one per orphan document).
+        $orphans = [];
+        for ($i = 0; $i < WikiImportReport::MAX_MESSAGES + 4; ++$i) {
+            $orphans['o' . $i] = ['id' => 'o' . $i, 'title' => 'Orphan ' . $i, 'parentDocumentId' => 'gone', 'data' => ['type' => 'doc']];
+        }
+        $zip->addFromString('Docs.json', json_encode(['documents' => ['d' => ['id' => 'd', 'title' => 'Intro', 'data' => ['type' => 'doc', 'content' => [
+            ['type' => 'image', 'attrs' => ['src' => '/api/attachments.redirect?id=11111111-2222-4333-8444-555555555555']],
+        ]]]] + $orphans], JSON_THROW_ON_ERROR));
+        $zip->close();
+
+        $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+        $resolver->method('listSpacesForUser')->willReturn([$space]);
+        $pageRepo = $this->createMock(WikiPageRepositoryInterface::class);
+        $pageRepo->method('findActiveBySpace')->willReturn([]);
+        $pageRepo->method('countBySpaceAndSlug')->willReturn(0);
+
+        $controller = $this->controller(spaceAccessResolver: $resolver, pageRepository: $pageRepo);
+        $container  = WikiControllerContainerBuilder::bind($controller, $user);
+        $request    = Request::create('/import', 'POST', [
+            '_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId()),
+            'format' => 'outline_json',
+        ], [], [
+            'archive' => new UploadedFile($zipPath, 'export.zip', 'application/zip', null, true),
+        ]);
+
+        $response = $controller->importSpace($request, 'eng');
+
+        self::assertTrue($response->isRedirect('/generated/nowo_wiki_space'));
+        $this->assertTranslatable($this->flashes($container, 'info')[1], 'wiki.import.attachments_report', ['%imported%' => 0, '%skipped%' => 1]);
+        $warnings = $this->flashes($container, 'warning');
+        self::assertCount(WikiImportReport::MAX_MESSAGES + 1, $warnings);
+        $this->assertTranslatable($warnings[WikiImportReport::MAX_MESSAGES], 'wiki.import.more_messages', ['%count%' => 5]);
+        @unlink($zipPath);
+    }
+
     public function testImportSpaceImportsZipWithFormatOption(): void
     {
         $user  = new TestUser('user-1');
@@ -3251,6 +3301,7 @@ MD);
             $pageRepository,
             $pageService,
             new WikiSlugger(),
+            jsonImporter: new WikiJsonExportImporter(new WikiJsonExportReader(new WikiArchiveHelper()), new WikiProseMirrorMarkdownWriter(), new WikiMarkdownConverter(), $pageRepository, $pageService, new WikiSlugger()),
         );
     }
 

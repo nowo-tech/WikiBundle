@@ -9,6 +9,7 @@ use Nowo\MilkdownEditorBundle\Form\MilkdownEditorType;
 use Nowo\WikiBundle\Attachment\WikiAttachmentLimits;
 use Nowo\WikiBundle\Collaboration\WikiCollabService;
 use Nowo\WikiBundle\Comment\WikiCommentService;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
@@ -857,6 +858,9 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultTrue()->end()
                         ->integerNode('max_upload_bytes')->defaultValue(52428800)->min(1048576)->max(524288000)->end()
                         ->integerNode('max_document_bytes')->defaultValue(WikiArchiveHelper::DEFAULT_MAX_DOCUMENT_BYTES)->min(1024)->max(WikiArchiveHelper::DEFAULT_MAX_UNCOMPRESSED_BYTES)->info('1.21.1: largest Markdown document an import accepts, in bytes. A ZIP entry over it is refused before anything is extracted (or as soon as a lying entry passes it), and a file over it in a directory source (wiki:import) before anything is written.')->end()
+                        ->integerNode('max_json_bytes')->defaultValue(WikiArchiveHelper::DEFAULT_MAX_JSON_BYTES)->min(1024)->max(WikiArchiveHelper::DEFAULT_MAX_UNCOMPRESSED_BYTES)->info('2.11.0: largest JSON file of a JSON outline export an import accepts, in bytes. Refused before anything is extracted (or as soon as a lying entry passes it); the JSON files are also checked against memory_limit from their structure (every object or array counted at 512 bytes once decoded) before any is decoded.')->end()
+                        ->integerNode('max_attachments_per_import')->defaultValue(WikiJsonExportImporter::DEFAULT_MAX_ATTACHMENTS_PER_IMPORT)->min(0)->info('2.11.0: most files one JSON outline import stores as attachments (each file of the export is stored once and linked from every page pointing at it); the others are skipped and reported.')->end()
+                        ->integerNode('max_attachments_per_page')->defaultValue(WikiJsonExportImporter::DEFAULT_MAX_ATTACHMENTS_PER_PAGE)->min(0)->info('2.11.0: most files a JSON outline import stores for one page; the others are skipped and reported.')->end()
                     ->end()
                 ->end()
             ->end();

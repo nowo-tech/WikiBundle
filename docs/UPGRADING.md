@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
@@ -165,6 +166,40 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.11.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** No schema change, no configuration to change. The import gains the JSON outline export format
+(`outline_json`, also found by *Auto-detect*); see [USAGE › JSON outline export](USAGE.md#json-outline-export-2110).
+
+- Images and files of such an export are stored only with `attachments.enabled: true`; otherwise they are skipped and
+  counted. They are held to `attachments.max_file_bytes`, `max_space_bytes`, `allowed_types` and your scanner, like an
+  upload.
+- An export with images is usually larger than a Markdown one: raise `import_export.max_upload_bytes` (and PHP's
+  `upload_max_filesize` / `post_max_size`) to fit it. New `import_export.max_json_bytes` (default 32 MiB) bounds one
+  JSON file of the export.
+- `WikiImportReport` gains `attachmentsImported` and `attachmentsSkipped` (constructor parameters with defaults);
+  `WikiDocumentImporter` gains an optional last constructor parameter `$jsonImporter`;
+  `WikiArchiveHelper::extractZip()` an optional `$jsonExport` and its constructor an optional `$maxJsonBytes`. Existing
+  calls are unchanged.
+- Every ZIP import now refuses entry names nested deeper than 64 levels.
+- New `import_export.max_attachments_per_import` (default 10 000) and `import_export.max_attachments_per_page`
+  (default 200) bound the files a JSON outline import stores; each file of the export is stored once and linked from
+  every page pointing at it.
+- With *Update existing pages*, a JSON outline import also stores the page's files on the matched page. It updates
+  only pages the user may **edit** (`WikiAction::Edit`, checked per page by the dialog) and never uses another page as
+  a parent; the Markdown import is unchanged (it still updates every readable page, as since 1.13.2).
+  `WikiDocumentImporter::import()` gains an optional last parameter `$editablePageIds` for that (null: every page, as
+  the CLI).
+- Import reports keep at most 100 messages (`WikiImportReport::MAX_MESSAGES`, every format); the others are counted in
+  the new `WikiImportReport::$omittedMessages` and shown as one "… and N more" line.
+- Translations: new keys `wiki.import.format_outline_json`, `wiki.import.attachments_report` and
+  `wiki.import.more_messages` (override them if you ship your own translations).
 
 ## To 2.10.0
 

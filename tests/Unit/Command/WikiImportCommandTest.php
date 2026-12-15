@@ -7,9 +7,13 @@ namespace Nowo\WikiBundle\Tests\Unit\Command;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Nowo\WikiBundle\Command\WikiImportCommand;
+use Nowo\WikiBundle\Dto\WikiImportReport;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportReader;
+use Nowo\WikiBundle\Interchange\Json\WikiProseMirrorMarkdownWriter;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
 use Nowo\WikiBundle\Interchange\WikiDocumentTreeReader;
@@ -28,6 +32,8 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+
+use const JSON_THROW_ON_ERROR;
 
 final class WikiImportCommandTest extends TestCase
 {
@@ -90,6 +96,35 @@ MD);
             self::assertStringContainsString('1 created', $tester->getDisplay());
         } finally {
             unlink($root . '/intro.md');
+            rmdir($root);
+        }
+    }
+
+    public function testPrintsTheAttachmentCountsOfAJsonExport(): void
+    {
+        $root = sys_get_temp_dir() . '/wiki-import-cmd-' . bin2hex(random_bytes(4));
+        mkdir($root);
+        file_put_contents($root . '/metadata.json', '{}');
+        // 2.11.0 (audit ZKU-L-3): over WikiImportReport::MAX_MESSAGES messages (one per orphan document).
+        $orphans = [];
+        for ($i = 0; $i <= WikiImportReport::MAX_MESSAGES; ++$i) {
+            $orphans['o' . $i] = ['id' => 'o' . $i, 'title' => 'Orphan ' . $i, 'parentDocumentId' => 'gone', 'data' => ['type' => 'doc']];
+        }
+        file_put_contents($root . '/Docs.json', json_encode(['documents' => ['d' => ['id' => 'd', 'title' => 'Intro', 'data' => ['type' => 'doc', 'content' => [
+            ['type' => 'image', 'attrs' => ['src' => '/api/attachments.redirect?id=11111111-2222-4333-8444-555555555555']],
+        ]]]] + $orphans], JSON_THROW_ON_ERROR));
+
+        try {
+            $tester = new CommandTester($this->command());
+            $status = $tester->execute(['space' => 'docs', 'source' => $root, '--author-id' => 'user-1']);
+
+            self::assertSame(Command::SUCCESS, $status);
+            self::assertStringContainsString('102 created', $tester->getDisplay());
+            self::assertStringContainsString('Attachments: 0 imported, 1 skipped.', $tester->getDisplay());
+            self::assertStringContainsString(' - … and 2 more.', $tester->getDisplay());
+        } finally {
+            unlink($root . '/metadata.json');
+            unlink($root . '/Docs.json');
             rmdir($root);
         }
     }
@@ -163,6 +198,7 @@ MD);
                 $pageRepository,
                 $pageService,
                 new WikiSlugger(),
+                jsonImporter: new WikiJsonExportImporter(new WikiJsonExportReader(new WikiArchiveHelper()), new WikiProseMirrorMarkdownWriter(), new WikiMarkdownConverter(), $pageRepository, $pageService, new WikiSlugger()),
             ),
             $authorResolver,
             $enabled,

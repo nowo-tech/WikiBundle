@@ -45,6 +45,7 @@ final class ConfigurationTest extends TestCase
         self::assertSame([], $config['search']['excluded_spaces']);
         self::assertTrue($config['collaboration']['save_conflict']);
         self::assertSame(8388608, $config['import_export']['max_document_bytes']);
+        self::assertSame(33554432, $config['import_export']['max_json_bytes']);
         self::assertNull($config['security']['import_roles']);
         self::assertNull($config['security']['roles']['import']);
         self::assertSame(['ROLE_ADMIN'], Configuration::resolveRoles($config['security'])['import']);
