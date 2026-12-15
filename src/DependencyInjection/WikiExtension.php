@@ -453,6 +453,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.import_export.enabled', (bool) $config['import_export']['enabled']);
         $container->setParameter('nowo_wiki.import_export.max_document_bytes', $config['import_export']['max_document_bytes']);
         $container->setParameter('nowo_wiki.import_export.max_json_bytes', $config['import_export']['max_json_bytes']);
+        $container->setParameter('nowo_wiki.import_export.max_attachments_per_import', $config['import_export']['max_attachments_per_import']);
+        $container->setParameter('nowo_wiki.import_export.max_attachments_per_page', $config['import_export']['max_attachments_per_page']);
         $container->setParameter('nowo_wiki.attachments.enabled', (bool) $config['attachments']['enabled']);
         $templates = self::templates($config);
         $container->setParameter('nowo_wiki.web_ui', [

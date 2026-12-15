@@ -6,11 +6,17 @@ namespace Nowo\WikiBundle\Tests\Unit\Interchange\Json;
 
 use Nowo\WikiBundle\Interchange\Json\WikiJsonLinkMap;
 use Nowo\WikiBundle\Interchange\Json\WikiProseMirrorMarkdownWriter;
+use Nowo\WikiBundle\Interchange\WikiInterchangeException;
 use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_fill;
+use function memory_get_peak_usage;
+use function memory_get_usage;
+use function memory_reset_peak_usage;
 use function str_repeat;
+use function strlen;
 
 final class WikiProseMirrorMarkdownWriterTest extends TestCase
 {
@@ -167,5 +173,62 @@ final class WikiProseMirrorMarkdownWriterTest extends TestCase
         $map = (new WikiJsonLinkMap(['a' => '/p']))->withAttachments(['b' => '/f']);
 
         self::assertSame([['a' => '/p'], ['b' => '/f']], [$map->pages, $map->attachments]);
+    }
+
+    /** Audit ZKU-L-1: nested lists re-indent every line per level; the writer stops at the limit instead of building it all. */
+    public function testStopsAsSoonAsTheMarkdownIsOverTheLimit(): void
+    {
+        $node = ['type' => 'paragraph', 'content' => array_fill(0, 20000, ['type' => 'br'])];
+        for ($i = 0; $i < 60; ++$i) {
+            $node = ['type' => 'bullet_list', 'content' => [['type' => 'list_item', 'content' => [$node]]]];
+        }
+        $doc    = ['type' => 'doc', 'content' => [$node]];
+        $writer = new WikiProseMirrorMarkdownWriter();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        self::assertGreaterThan(1000000, strlen($writer->write($doc, new WikiJsonLinkMap())), 'unbounded, it is many times its JSON');
+        $unbounded = memory_get_peak_usage() - $before;
+
+        memory_reset_peak_usage();
+
+        try {
+            $writer->write($doc, new WikiJsonLinkMap(maxBytes: 65536));
+            self::fail('Expected the document to be refused.');
+        } catch (WikiInterchangeException $exception) {
+            self::assertSame('The document exceeds the limit of 65536 bytes once converted.', $exception->getMessage());
+        }
+        self::assertLessThan($unbounded / 2, memory_get_peak_usage() - $before, 'stopped near the limit, not after building it all');
+    }
+
+    public function testADocumentWithinTheLimitIsWritten(): void
+    {
+        $doc = ['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => str_repeat('a', 100)]]],
+            ['type' => 'bullet_list', 'content' => [['type' => 'list_item', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'b']]]]]]],
+            ['type' => 'table', 'content' => [
+                ['type' => 'tr', 'content' => [['type' => 'th', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'h']]]]], ['type' => 'th']]],
+                ['type' => 'tr', 'content' => [['type' => 'td', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'c']]]]]]],
+            ]],
+        ]];
+        $writer   = new WikiProseMirrorMarkdownWriter();
+        $markdown = $writer->write($doc, new WikiJsonLinkMap());
+
+        self::assertSame($markdown, $writer->write($doc, new WikiJsonLinkMap(maxBytes: 2 * strlen($markdown))));
+
+        foreach ([60, 106, 140] as $limit) {
+            try {
+                $writer->write($doc, new WikiJsonLinkMap(maxBytes: $limit));
+                self::fail('Expected a refusal at ' . $limit . ' bytes.');
+            } catch (WikiInterchangeException $exception) {
+                self::assertStringContainsString((string) $limit, $exception->getMessage());
+            }
+        }
+    }
+
+    public function testTheLinkMapKeepsItsLimit(): void
+    {
+        $map = (new WikiJsonLinkMap(['a' => '/p'], [], 10))->withAttachments(['b' => '/f'])->withBudget();
+
+        self::assertSame([['a' => '/p'], ['b' => '/f'], 10, 10], [$map->pages, $map->attachments, $map->maxBytes, $map->budget?->maxBytes]);
     }
 }

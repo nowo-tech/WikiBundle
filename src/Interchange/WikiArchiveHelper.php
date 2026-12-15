@@ -77,11 +77,20 @@ final class WikiArchiveHelper implements ResetInterface
     public const MAX_ENTRY_DEPTH = 64;
 
     /**
-     * 2.11.0: what a decoded JSON file costs in memory per byte of JSON, at most (PHP arrays of short strings: measured
-     * between 4 and 8 on ProseMirror documents). A JSON export whose JSON files times this does not fit in
-     * {@code memory_limit} is refused before anything is extracted.
+     * 2.11.0: what a decoded JSON file costs in memory per byte of JSON, at least for real exports (ProseMirror
+     * documents: 4 to 8). Only the cheap check before extraction uses it; dense JSON costs far more (audit ZKU-L-1),
+     * which the reader bounds from the structure ({@see self::estimateDecodedBytes()}).
      */
     public const JSON_MEMORY_FACTOR = 10;
+
+    /**
+     * 2.11.0 (audit ZKU-L-1): what one JSON object or array costs once decoded, at most, in bytes (a PHP array with its
+     * bucket table; measured up to about 430 bytes for `{"type":"br"}`).
+     */
+    public const JSON_CONTAINER_BYTES = 512;
+
+    /** 2.11.0 (audit ZKU-L-1): what one decoded value (a string, number or member) costs at most, in bytes. */
+    public const JSON_VALUE_BYTES = 32;
 
     /** 2.11.0: the files of a JSON outline export: the folder its attachments are under. */
     public const JSON_UPLOADS_DIR = 'uploads/';
@@ -492,8 +501,9 @@ final class WikiArchiveHelper implements ResetInterface
     }
 
     /**
-     * 2.11.0: refuses JSON files that would not fit in {@code memory_limit} once decoded
-     * ({@see self::JSON_MEMORY_FACTOR}), as a clean refusal instead of a fatal error part way through.
+     * 2.11.0: a first, cheap refusal from the sizes the archive declares ({@see self::JSON_MEMORY_FACTOR}, a lower
+     * bound) before anything is extracted; the reader then checks the real structure
+     * ({@see self::assertDecodedJsonFitsInMemory()}) before decoding.
      *
      * @param int $jsonBytes size of the archive's root JSON files
      *
@@ -504,6 +514,38 @@ final class WikiArchiveHelper implements ResetInterface
         $limit = ini_parse_quantity(ini_get('memory_limit'));
         if ($limit > 0 && $jsonBytes * self::JSON_MEMORY_FACTOR > $limit - memory_get_usage()) {
             throw new WikiInterchangeException(sprintf('ZIP archive JSON files (%d bytes) do not fit in the memory limit of this server.', $jsonBytes));
+        }
+    }
+
+    /**
+     * 2.11.0 (audit ZKU-L-1): an upper bound of the memory a JSON text takes once decoded, from its structure rather
+     * than its size: every object or array at {@see self::JSON_CONTAINER_BYTES}, every member or string at
+     * {@see self::JSON_VALUE_BYTES}, plus twice the text. Dense small objects decode at over 50 bytes per byte, which a
+     * size factor alone cannot bound.
+     *
+     * @param string $json JSON text (not decoded)
+     */
+    public static function estimateDecodedBytes(string $json): int
+    {
+        return (substr_count($json, '{') + substr_count($json, '[')) * self::JSON_CONTAINER_BYTES
+            + (substr_count($json, ',') + substr_count($json, '"')) * self::JSON_VALUE_BYTES
+            + strlen($json) * 2;
+    }
+
+    /**
+     * 2.11.0 (audit ZKU-L-1): refuses JSON whose estimated decoded size ({@see self::estimateDecodedBytes()}, summed
+     * over the files) does not fit in {@code memory_limit}, before anything is decoded. Without a memory limit
+     * ({@code -1}) nothing is checked: the host chose no bound.
+     *
+     * @param int $estimatedBytes estimated decoded size of all the JSON files
+     *
+     * @throws WikiInterchangeException when it does not fit
+     */
+    public function assertDecodedJsonFitsInMemory(int $estimatedBytes): void
+    {
+        $limit = ini_parse_quantity(ini_get('memory_limit'));
+        if ($limit > 0 && $estimatedBytes > $limit - memory_get_usage()) {
+            throw new WikiInterchangeException(sprintf('The JSON files of the export would need about %d bytes once decoded, more than the memory limit of this server allows.', $estimatedBytes));
         }
     }
 

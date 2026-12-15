@@ -21,6 +21,7 @@ use function is_link;
 use function is_string;
 use function json_decode;
 use function mb_substr;
+use function min;
 use function preg_match;
 use function preg_replace;
 use function realpath;
@@ -91,15 +92,16 @@ final readonly class WikiJsonExportReader
         $files    = $this->jsonFiles($directory);
         $metadata = $this->metadataFile($files) ?? throw new WikiInterchangeException('Not a JSON outline export: metadata.json is missing.');
 
-        $total = 0;
+        $estimate = 0;
         foreach ($files as $file) {
             $size = (int) @filesize($directory . '/' . $file);
             if ($size > $this->archiveHelper->maxJsonBytes()) {
                 throw new WikiInterchangeException(sprintf('JSON file "%s" exceeds the limit of %d bytes.', $file, $this->archiveHelper->maxJsonBytes()));
             }
-            $total += $size;
+            // Audit ZKU-L-1: the decoded size from the structure, one file in memory at a time, before any decoding.
+            $estimate += WikiArchiveHelper::estimateDecodedBytes($this->raw($directory, $file) ?? '');
         }
-        $this->archiveHelper->assertJsonFitsInMemory($total);
+        $this->archiveHelper->assertDecodedJsonFitsInMemory($estimate);
 
         if (!is_array($this->decode($directory, $metadata))) {
             throw new WikiInterchangeException('Not a JSON outline export: metadata.json is not a JSON object.');
@@ -271,14 +273,22 @@ final readonly class WikiJsonExportReader
     }
 
     /**
+     * The text of a root JSON file, never more than the limit plus one byte read; null when it cannot be read or is over.
+     */
+    private function raw(string $directory, string $file): ?string
+    {
+        // A length reserves its buffer up front: ask for the file's own size (plus one byte), never the whole limit.
+        $raw = @file_get_contents($directory . '/' . $file, false, null, 0, min((int) @filesize($directory . '/' . $file), $this->archiveHelper->maxJsonBytes()) + 1);
+
+        return $raw === false || strlen($raw) > $this->archiveHelper->maxJsonBytes() ? null : $raw;
+    }
+
+    /**
      * @throws WikiInterchangeException when the file cannot be read or is not JSON within the depth limit
      */
     private function decode(string $directory, string $file): mixed
     {
-        $raw = @file_get_contents($directory . '/' . $file, false, null, 0, $this->archiveHelper->maxJsonBytes() + 1);
-        if ($raw === false || strlen($raw) > $this->archiveHelper->maxJsonBytes()) {
-            throw new WikiInterchangeException(sprintf('%s: cannot be read.', $file));
-        }
+        $raw = $this->raw($directory, $file) ?? throw new WikiInterchangeException(sprintf('%s: cannot be read.', $file));
 
         try {
             return json_decode($raw, true, self::MAX_JSON_DEPTH, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);

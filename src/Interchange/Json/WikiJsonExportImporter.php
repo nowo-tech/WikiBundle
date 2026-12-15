@@ -43,10 +43,14 @@ use function substr;
  *   (or, with "update existing", receive a revision): a re-import is idempotent.
  * - Bodies: ProseMirror → Markdown ({@see WikiProseMirrorMarkdownWriter}) → the wiki's own pipeline (Markdown stored as
  *   is, or converted to HTML; the page service sanitizes either). Internal links point at the imported pages.
- * - Attachments: each file a page points at is stored for that page through {@see WikiAttachmentService} (its size,
- *   type sniffing, quota and scanner; same access as the page) and the image or link points at it. Unreferenced files
- *   are ignored. A new page with attachments gets two revisions: the text, then the text with its attachments (an
- *   attachment needs its page first).
+ * - Attachments: each file of the export is stored once, for the first page that points at it, through
+ *   {@see WikiAttachmentService} (its size, type sniffing, quota and scanner; same access as that page); every page
+ *   pointing at it links to that copy (audit ZKU-L-2). At most `max_attachments_per_import` files are stored, and
+ *   `max_attachments_per_page` for one page; the others are skipped, reported once. Unreferenced files are ignored. A
+ *   new page with attachments gets two revisions: the text, then the text with its attachments (an attachment needs
+ *   its page first).
+ * - Access (audit ZKU-I-1): with the ids of the pages the importing user may edit, an existing page they may not edit
+ *   is never updated, given attachments or used as a parent (its child documents fail, reported).
  *
  * Each page is written in its own transaction by the page and attachment services; nothing here clears or flushes an
  * entity manager. A page that fails is reported and the import goes on; a lock conflict
@@ -56,6 +60,12 @@ final readonly class WikiJsonExportImporter
 {
     /** Longest slug base taken from a title, so that a `-<n>` suffix still fits the 120-character column. */
     private const MAX_SLUG_BASE = 100;
+
+    /** 2.11.0 (audit ZKU-L-2): default most files one import stores. */
+    public const DEFAULT_MAX_ATTACHMENTS_PER_IMPORT = 10000;
+
+    /** 2.11.0 (audit ZKU-L-2): default most files stored for one page. */
+    public const DEFAULT_MAX_ATTACHMENTS_PER_PAGE = 200;
 
     /** Suffixes tried for a slug before the document fails. */
     private const MAX_SLUG_SUFFIX = 1000;
@@ -74,6 +84,8 @@ final readonly class WikiJsonExportImporter
      * @param bool $attachmentsEnabled `nowo_wiki.attachments.enabled` (off: attachments skipped)
      * @param string $editorType `nowo_wiki.editor.type`: Markdown editors store Markdown, the others HTML
      * @param int $maxDocumentBytes largest converted document, in bytes (`import_export.max_document_bytes`)
+     * @param int $maxAttachmentsPerImport most files one import stores (`import_export.max_attachments_per_import`)
+     * @param int $maxAttachmentsPerPage most files stored for one page (`import_export.max_attachments_per_page`)
      */
     public function __construct(
         private WikiJsonExportReader $reader,
@@ -88,6 +100,8 @@ final readonly class WikiJsonExportImporter
         private bool $attachmentsEnabled = false,
         private string $editorType = Configuration::EDITOR_TIPTAP,
         private int $maxDocumentBytes = WikiArchiveHelper::DEFAULT_MAX_DOCUMENT_BYTES,
+        private int $maxAttachmentsPerImport = self::DEFAULT_MAX_ATTACHMENTS_PER_IMPORT,
+        private int $maxAttachmentsPerPage = self::DEFAULT_MAX_ATTACHMENTS_PER_PAGE,
     ) {
     }
 
@@ -123,6 +137,8 @@ final readonly class WikiJsonExportImporter
      * @param bool $dryRun count without writing anything
      * @param array<string, true>|null $readablePageIds ids of the pages the importing user may read (null: every page)
      * @param WikiImportReport $report counters and messages
+     * @param array<string, true>|null $editablePageIds ids of the pages the importing user may edit (null: every
+     *                                                  page): any other existing page is skipped (audit ZKU-I-1)
      *
      * @throws WikiInterchangeException when the export cannot be read
      */
@@ -134,6 +150,7 @@ final readonly class WikiJsonExportImporter
         bool $dryRun,
         ?array $readablePageIds,
         WikiImportReport $report,
+        ?array $editablePageIds = null,
     ): void {
         $export = $this->reader->read($directory);
         foreach ($export->failures as $failure) {
@@ -170,7 +187,8 @@ final readonly class WikiJsonExportImporter
                 $pageUrls[$urlId] = $url;
             }
         }
-        $links = new WikiJsonLinkMap($pageUrls);
+        $links       = new WikiJsonLinkMap($pageUrls, [], $this->maxDocumentBytes);
+        $attachments = new WikiJsonImportAttachments($this->maxAttachmentsPerImport, $this->maxAttachmentsPerPage);
 
         /** @var array<string, WikiPage> $pages imported (or matched) page of each document */
         $pages = [];
@@ -179,7 +197,7 @@ final readonly class WikiJsonExportImporter
 
             try {
                 $slug = $slugs[$id] ?? throw new WikiInterchangeException('No slug is available for this title.');
-                $page = $this->importDocument($space, $document, $slug, $parents[$id], $pages, $slugMap, $links, $export, $directory, $author, $updateExisting, $dryRun, $report);
+                $page = $this->importDocument($space, $document, $slug, $parents[$id], $pages, $slugMap, $links, $attachments, $export, $directory, $author, $updateExisting, $dryRun, $editablePageIds, $report);
             } catch (InvalidArgumentException $exception) {
                 ++$report->failed;
                 $report->addMessage(sprintf('%s: %s', $document->title, $exception->getMessage()));
@@ -192,16 +210,22 @@ final readonly class WikiJsonExportImporter
                 continue;
             }
 
-            $pages[$id] = $page;
+            if ($page instanceof WikiPage) {
+                $pages[$id] = $page;
+            }
         }
     }
 
     /**
      * @param array<string, WikiPage> $pages
      * @param array<string, WikiPage> $slugMap
+     * @param array<string, true>|null $editablePageIds
      *
      * @throws WikiInterchangeException when the parent failed or the converted body is too large
      * @throws UniqueConstraintViolationException when another create took the slug meanwhile (nothing written)
+     *
+     * @return WikiPage|null the page of the document, or null for an existing page that may not be edited (it is no
+     *                       parent for the documents under it)
      */
     private function importDocument(
         WikiSpace $space,
@@ -211,19 +235,28 @@ final readonly class WikiJsonExportImporter
         array $pages,
         array &$slugMap,
         WikiJsonLinkMap $links,
+        WikiJsonImportAttachments $stored,
         WikiJsonExport $export,
         string $directory,
         object $author,
         bool $updateExisting,
         bool $dryRun,
+        ?array $editablePageIds,
         WikiImportReport $report,
-    ): WikiPage {
+    ): ?WikiPage {
         $parent = null;
         if ($parentId !== null) {
             $parent = $pages[$parentId] ?? throw new WikiInterchangeException(sprintf('Parent document "%s" was not imported.', $export->documents[$parentId]->title));
         }
 
-        $existing    = $slugMap[$slug] ?? null;
+        $existing = $slugMap[$slug] ?? null;
+        if ($existing instanceof WikiPage && $editablePageIds !== null && !isset($editablePageIds[$existing->getId()])) {
+            // Audit ZKU-I-1: neutral message, as for any existing page; not updated and not a parent.
+            ++$report->skipped;
+            $report->addMessage(sprintf('Skipped existing page "%s".', $slug));
+
+            return null;
+        }
         $attachments = $this->writer->attachmentIds($document->data);
         if ($existing instanceof WikiPage && !$updateExisting) {
             ++$report->skipped;
@@ -235,7 +268,7 @@ final readonly class WikiJsonExportImporter
         if ($dryRun) {
             $this->body($document, $links);
             $existing instanceof WikiPage ? ++$report->updated : ++$report->created;
-            $this->countDryRunAttachments($attachments, $export, $directory, $report);
+            $this->countDryRunAttachments($slug, $attachments, $stored, $export, $directory, $report);
 
             return $slugMap[$slug] = $existing ?? new WikiPage($space, $slug, $document->title, $parent);
         }
@@ -247,9 +280,9 @@ final readonly class WikiJsonExportImporter
             ++$report->created;
 
             try {
-                $stored = $this->storeAttachments($space, $page, $attachments, $export, $directory, $author, $report);
-                if ($stored !== []) {
-                    [$content, $format] = $this->body($document, $links->withAttachments($stored));
+                $urls = $this->storeAttachments($space, $page, $attachments, $stored, $export, $directory, $author, $report);
+                if ($urls !== []) {
+                    [$content, $format] = $this->body($document, $links->withAttachments($urls));
                     $this->pageService->saveRevision($page, $document->title, $content, $author, $format);
                 }
             } catch (InvalidArgumentException $exception) {
@@ -260,8 +293,8 @@ final readonly class WikiJsonExportImporter
             return $page;
         }
 
-        $stored             = $this->storeAttachments($space, $existing, $attachments, $export, $directory, $author, $report);
-        [$content, $format] = $this->body($document, $links->withAttachments($stored));
+        $urls               = $this->storeAttachments($space, $existing, $attachments, $stored, $export, $directory, $author, $report);
+        [$content, $format] = $this->body($document, $links->withAttachments($urls));
         $this->pageService->saveRevision($existing, $document->title, $content, $author, $format);
         ++$report->updated;
 
@@ -271,16 +304,14 @@ final readonly class WikiJsonExportImporter
     /**
      * The stored body of a document: Markdown for Markdown editors, HTML for the others.
      *
-     * @throws WikiInterchangeException when the converted Markdown is over the document limit
+     * @throws WikiInterchangeException as soon as the converted Markdown is over the document limit (the writer stops
+     *                                  there, audit ZKU-L-1)
      *
      * @return array{string, string} content and revision format
      */
     private function body(WikiJsonExportDocument $document, WikiJsonLinkMap $links): array
     {
         $markdown = $this->writer->write($document->data, $links);
-        if (strlen($markdown) > $this->maxDocumentBytes) {
-            throw new WikiInterchangeException(sprintf('The document exceeds the limit of %d bytes once converted.', $this->maxDocumentBytes));
-        }
 
         return Configuration::storesMarkdown($this->editorType)
             ? [$markdown, WikiPageRevision::FORMAT_MARKDOWN]
@@ -288,13 +319,15 @@ final readonly class WikiJsonExportImporter
     }
 
     /**
-     * Stores the files a page points at; each one refused or missing is skipped with a message.
+     * Stores the files a page points at; each one refused, missing or over a limit is skipped, reported once per page
+     * and reason. A file already stored by this import (for an earlier page) is linked, not stored again (audit
+     * ZKU-L-2).
      *
      * @param list<string> $ids export attachment ids
      *
      * @return array<string, string> export attachment id => URL of the stored attachment
      */
-    private function storeAttachments(WikiSpace $space, WikiPage $page, array $ids, WikiJsonExport $export, string $directory, object $author, WikiImportReport $report): array
+    private function storeAttachments(WikiSpace $space, WikiPage $page, array $ids, WikiJsonImportAttachments $stored, WikiJsonExport $export, string $directory, object $author, WikiImportReport $report): array
     {
         if ($ids === []) {
             return [];
@@ -306,21 +339,32 @@ final readonly class WikiJsonExportImporter
             return [];
         }
 
-        $already = $this->attachmentRepository?->findByPage($page) ?? [];
-        $stored  = [];
+        $already  = null;
+        $urls     = [];
+        $missing  = 0;
+        $overPage = 0;
+        $forPage  = 0;
         foreach ($ids as $id) {
+            if (isset($stored->stored[$id])) {
+                $urls[$id] = $stored->stored[$id];
+
+                continue;
+            }
             $attachment = $export->attachments[$id] ?? null;
             $path       = $attachment instanceof WikiJsonExportAttachment ? $this->reader->resolveFile($directory, $attachment->key) : null;
             if (!$attachment instanceof WikiJsonExportAttachment || $path === null) {
-                ++$report->attachmentsSkipped;
-                $report->addMessage(sprintf('%s: an attachment is missing from the export, skipped.', $page->getSlug()));
+                ++$missing;
 
+                continue;
+            }
+            if (!$this->withinLimits($stored, $forPage, $overPage, $report)) {
                 continue;
             }
 
             $name = WikiAttachmentService::sanitizeName($attachment->name);
 
             try {
+                $already ??= $this->attachmentRepository?->findByPage($page) ?? [];
                 $file = $this->alreadyStored($already, $path, $name) ?? $this->attachmentService->upload($page, $path, $attachment->name, $author);
             } catch (WikiAttachmentRejectedException $exception) {
                 ++$report->attachmentsSkipped;
@@ -336,6 +380,8 @@ final readonly class WikiJsonExportImporter
                 continue;
             }
 
+            ++$forPage;
+            ++$stored->count;
             $url = $this->urls->attachmentUrl($space, $file->getId());
             if ($url === null) {
                 // @codeCoverageIgnoreStart
@@ -345,10 +391,49 @@ final readonly class WikiJsonExportImporter
                 // @codeCoverageIgnoreEnd
             }
             ++$report->attachmentsImported;
-            $stored[$id] = $url;
+            $urls[$id] = $stored->stored[$id] = $url;
+        }
+        $this->reportSkipped($page->getSlug(), $missing, $overPage, $stored, $report);
+
+        return $urls;
+    }
+
+    /**
+     * Whether one more file may be stored, for this page and this import; counts it as skipped when not.
+     */
+    private function withinLimits(WikiJsonImportAttachments $stored, int $forPage, int &$overPage, WikiImportReport $report): bool
+    {
+        if ($stored->count >= $stored->maxPerImport) {
+            ++$report->attachmentsSkipped;
+            if (!$stored->limitReported) {
+                $stored->limitReported = true;
+                $report->addMessage(sprintf('The import stores at most %d attachments; the others are skipped.', $stored->maxPerImport));
+            }
+
+            return false;
+        }
+        if ($forPage >= $stored->maxPerPage) {
+            ++$report->attachmentsSkipped;
+            ++$overPage;
+
+            return false;
         }
 
-        return $stored;
+        return true;
+    }
+
+    /**
+     * One message per page and reason for the attachments skipped as missing or over the per-page limit.
+     */
+    private function reportSkipped(string $slug, int $missing, int $overPage, WikiJsonImportAttachments $stored, WikiImportReport $report): void
+    {
+        if ($missing > 0) {
+            $report->attachmentsSkipped += $missing;
+            $report->addMessage(sprintf('%s: %d attachment(s) missing from the export, skipped.', $slug, $missing));
+        }
+        if ($overPage > 0) {
+            $report->addMessage(sprintf('%s: %d attachment(s) skipped: a page gets at most %d.', $slug, $overPage, $stored->maxPerPage));
+        }
     }
 
     /**
@@ -372,18 +457,38 @@ final readonly class WikiJsonExportImporter
     }
 
     /**
+     * The dry-run counterpart of {@see self::storeAttachments()}: same sharing and limits, nothing written.
+     *
      * @param list<string> $ids
      */
-    private function countDryRunAttachments(array $ids, WikiJsonExport $export, string $directory, WikiImportReport $report): void
+    private function countDryRunAttachments(string $slug, array $ids, WikiJsonImportAttachments $stored, WikiJsonExport $export, string $directory, WikiImportReport $report): void
     {
+        if (!$this->attachmentsEnabled) {
+            $report->attachmentsSkipped += count($ids);
+
+            return;
+        }
+        $missing  = 0;
+        $overPage = 0;
+        $forPage  = 0;
         foreach ($ids as $id) {
+            if (isset($stored->stored[$id])) {
+                continue;
+            }
             $attachment = $export->attachments[$id] ?? null;
-            if ($this->attachmentsEnabled && $attachment instanceof WikiJsonExportAttachment && $this->reader->resolveFile($directory, $attachment->key) !== null) {
+            if (!$attachment instanceof WikiJsonExportAttachment || $this->reader->resolveFile($directory, $attachment->key) === null) {
+                ++$missing;
+
+                continue;
+            }
+            if ($this->withinLimits($stored, $forPage, $overPage, $report)) {
+                ++$forPage;
+                ++$stored->count;
                 ++$report->attachmentsImported;
-            } else {
-                ++$report->attachmentsSkipped;
+                $stored->stored[$id] = '';
             }
         }
+        $this->reportSkipped($slug, $missing, $overPage, $stored, $report);
     }
 
     /**

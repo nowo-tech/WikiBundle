@@ -1634,15 +1634,21 @@ final class WikiManageController extends AbstractController
                 }
             }
 
-            $report = $this->documentImporter->import(
+            // DJ-L1: pages the user may not read are never matched, updated or used as parents.
+            $readable = $this->visiblePages($user, $space, $this->pageRepository->findActiveBySpace($space));
+            $report   = $this->documentImporter->import(
                 $space,
                 $zipTempPath,
                 $format,
                 $user,
                 $form->get('update_existing')->getData() === true,
                 false,
-                // DJ-L1: pages the user may not read are never matched, updated or used as parents.
-                array_fill_keys(array_map(static fn (WikiPage $page): string => $page->getId(), $this->visiblePages($user, $space, $this->pageRepository->findActiveBySpace($space))), true),
+                array_fill_keys(array_map(static fn (WikiPage $page): string => $page->getId(), $readable), true),
+                // 2.11.0 (audit ZKU-I-1), JSON outline exports: and pages they may not edit are never updated or parents.
+                array_fill_keys(array_map(
+                    static fn (WikiPage $page): string => $page->getId(),
+                    array_filter($readable, fn (WikiPage $page): bool => $this->spaceGuard->isGranted($user, WikiAction::Edit, $space, $page)),
+                ), true),
             );
         } catch (WikiInterchangeException $exception) {
             // 1.41: a refused archive only (audit SH-L1): an ORM error is not reported as a bad archive.
@@ -1671,6 +1677,10 @@ final class WikiManageController extends AbstractController
 
         foreach ($report->messages as $message) {
             $this->flash('warning', $message);
+        }
+        // 2.11.0 (audit ZKU-L-3): at most WikiImportReport::MAX_MESSAGES flashes; the rest is one line.
+        if ($report->omittedMessages > 0) {
+            $this->flash('warning', new TranslatableMessage('wiki.import.more_messages', ['%count%' => $report->omittedMessages], WikiPages::DOMAIN));
         }
 
         $done = $this->redirectToRoute($this->routes['space']['name'], ['spaceSlug' => $space->getSlug()]);

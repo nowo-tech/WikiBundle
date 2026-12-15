@@ -85,6 +85,10 @@ final readonly class WikiDocumentImporter
      *                                                  matched, updated or used as parents: their slug is "not
      *                                                  available" and a document asking for them is refused; in such an import a `wiki_parent` that
      *                                                  does not exist is refused the same way
+     * @param array<string, true>|null $editablePageIds 2.11.0 (audit ZKU-I-1), JSON outline exports only: ids of the
+     *                                                  pages the importing user may edit (null: every page). Another
+     *                                                  existing page is skipped: not updated, given attachments or used
+     *                                                  as a parent. The Markdown import does not use it (as before)
      *
      * @throws WikiInterchangeException when the source is neither a directory nor a ZIP archive
      *
@@ -98,6 +102,7 @@ final readonly class WikiDocumentImporter
         bool $updateExisting = false,
         bool $dryRun = false,
         ?array $readablePageIds = null,
+        ?array $editablePageIds = null,
     ): WikiImportReport {
         $logContext = [
             'bundle'          => 'nowo_wiki',
@@ -110,7 +115,7 @@ final readonly class WikiDocumentImporter
         $this->logger->info('Wiki import started.', $logContext);
 
         try {
-            $report = $this->doImport($space, $sourcePath, $format, $author, $updateExisting, $dryRun, $readablePageIds);
+            $report = $this->doImport($space, $sourcePath, $format, $author, $updateExisting, $dryRun, $readablePageIds, $editablePageIds);
         } catch (Throwable $exception) {
             $this->logger->error('Wiki import failed.', $logContext + ['exception_class' => $exception::class]);
 
@@ -164,6 +169,7 @@ final readonly class WikiDocumentImporter
 
     /**
      * @param array<string, true>|null $readablePageIds
+     * @param array<string, true>|null $editablePageIds
      */
     private function doImport(
         WikiSpace $space,
@@ -173,6 +179,7 @@ final readonly class WikiDocumentImporter
         bool $updateExisting,
         bool $dryRun,
         ?array $readablePageIds,
+        ?array $editablePageIds,
     ): WikiImportReport {
         $report      = new WikiImportReport();
         $cleanupDir  = null;
@@ -180,14 +187,14 @@ final readonly class WikiDocumentImporter
 
         if ($this->archiveHelper->isZipPath($sourcePath)) {
             if ($this->isJsonZip($sourcePath, $format)) {
-                return $this->importJson($space, $this->archiveHelper->extractZip($sourcePath, true), true, $author, $updateExisting, $dryRun, $readablePageIds, $report);
+                return $this->importJson($space, $this->archiveHelper->extractZip($sourcePath, true), true, $author, $updateExisting, $dryRun, $readablePageIds, $editablePageIds, $report);
             }
             $workingPath = $this->archiveHelper->extractZip($sourcePath);
             $cleanupDir  = $workingPath;
         } elseif (!is_dir($sourcePath)) {
             throw new WikiInterchangeException('Import source must be a directory or ZIP archive.');
         } elseif ($format === WikiInterchangeFormat::OutlineJson || ($format === WikiInterchangeFormat::Auto && $this->jsonImporter?->isJsonExport($sourcePath) === true)) {
-            return $this->importJson($space, $sourcePath, false, $author, $updateExisting, $dryRun, $readablePageIds, $report);
+            return $this->importJson($space, $sourcePath, false, $author, $updateExisting, $dryRun, $readablePageIds, $editablePageIds, $report);
         }
 
         try {
@@ -288,6 +295,7 @@ final readonly class WikiDocumentImporter
      * 2.11.0: imports a JSON outline export from a directory, removing it afterwards when it is an extracted archive.
      *
      * @param array<string, true>|null $readablePageIds
+     * @param array<string, true>|null $editablePageIds
      */
     private function importJson(
         WikiSpace $space,
@@ -297,10 +305,11 @@ final readonly class WikiDocumentImporter
         bool $updateExisting,
         bool $dryRun,
         ?array $readablePageIds,
+        ?array $editablePageIds,
         WikiImportReport $report,
     ): WikiImportReport {
         try {
-            $this->jsonImporter()->import($space, $directory, $author, $updateExisting, $dryRun, $readablePageIds, $report);
+            $this->jsonImporter()->import($space, $directory, $author, $updateExisting, $dryRun, $readablePageIds, $report, $editablePageIds);
         } finally {
             if ($extracted) {
                 // @igor-ignore - Not shared worker service state.

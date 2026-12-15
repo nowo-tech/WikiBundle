@@ -47,6 +47,8 @@ services:
             - '../../Interchange/Json/WikiJsonExportDocument.php'
             - '../../Interchange/Json/WikiJsonExportAttachment.php'
             - '../../Interchange/Json/WikiJsonLinkMap.php'
+            - '../../Interchange/Json/WikiJsonImportAttachments.php'
+            - '../../Interchange/Json/WikiMarkdownBudget.php'
             - '../../Markdown/WikiTaskListNormalizer.php'
             # 1.24: one per render, made by WikiRenderContext, never a shared service.
             - '../../Markdown/WikiRenderFrame.php'
@@ -111,6 +113,8 @@ services:
             $attachmentsEnabled: '%nowo_wiki.attachments.enabled%'
             $editorType: '%nowo_wiki.editor.type%'
             $maxDocumentBytes: '%nowo_wiki.import_export.max_document_bytes%'
+            $maxAttachmentsPerImport: '%nowo_wiki.import_export.max_attachments_per_import%'
+            $maxAttachmentsPerPage: '%nowo_wiki.import_export.max_attachments_per_page%'
 
     Nowo\WikiBundle\Interchange\WikiMarkdownFileReader:
         arguments:

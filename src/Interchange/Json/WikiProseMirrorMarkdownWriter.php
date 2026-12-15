@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Interchange\Json;
 
+use Nowo\WikiBundle\Interchange\WikiInterchangeException;
+
 use function array_is_list;
 use function array_key_last;
 use function array_slice;
@@ -60,11 +62,16 @@ final readonly class WikiProseMirrorMarkdownWriter
      * The Markdown of a ProseMirror document.
      *
      * @param array<mixed> $document ProseMirror document (`{type: doc, content: [...]}`)
-     * @param WikiJsonLinkMap $links where internal links and attachments go
+     * @param WikiJsonLinkMap $links where internal links and attachments go, and the most bytes the Markdown may take
+     *
+     * @throws WikiInterchangeException as soon as the Markdown being built passes
+     *                                  {@see WikiJsonLinkMap::$maxBytes}
+     *                                  (audit ZKU-L-1: nested lists repeat their indentation on every line, so the
+     *                                  output can be many times its JSON; it is never built whole first)
      */
     public function write(array $document, WikiJsonLinkMap $links): string
     {
-        return trim($this->blocks($this->children($document), $links, 0));
+        return trim($this->blocks($this->children($document), $links->withBudget(), 0));
     }
 
     /**
@@ -76,6 +83,7 @@ final readonly class WikiProseMirrorMarkdownWriter
      */
     public function attachmentIds(array $document): array
     {
+        /** @var array<string, true> $ids */
         $ids   = [];
         $stack = [$document];
         while ($stack !== []) {
@@ -85,8 +93,9 @@ final readonly class WikiProseMirrorMarkdownWriter
                 $urls[] = self::attrs($mark)['href'] ?? null;
             }
             foreach ($urls as $url) {
-                if (is_string($url) && preg_match(self::ATTACHMENT_URL, $url, $m) === 1 && !in_array($m[1], $ids, true)) {
-                    $ids[] = $m[1];
+                if (is_string($url) && preg_match(self::ATTACHMENT_URL, $url, $m) === 1) {
+                    // Keyed: a document with thousands of references stays linear (audit ZKU-L-2).
+                    $ids[$m[1]] = true;
                 }
             }
             foreach (array_reverse($this->children($node)) as $child) {
@@ -94,7 +103,7 @@ final readonly class WikiProseMirrorMarkdownWriter
             }
         }
 
-        return $ids;
+        return array_map(strval(...), array_keys($ids));
     }
 
     /**
@@ -103,6 +112,7 @@ final readonly class WikiProseMirrorMarkdownWriter
     private function blocks(array $nodes, WikiJsonLinkMap $links, int $depth): string
     {
         $out    = [];
+        $size   = 0;
         $inline = [];
         foreach ($nodes as $node) {
             if (in_array($this->type($node), self::INLINE, true)) {
@@ -111,14 +121,18 @@ final readonly class WikiProseMirrorMarkdownWriter
                 continue;
             }
             if ($inline !== []) {
-                $out[]  = $this->paragraph($this->inline($inline, $links));
+                $out[] = $this->paragraph($this->inline($inline, $links));
+                $size += $this->hold($links, $out[array_key_last($out)]);
                 $inline = [];
             }
             $out[] = $this->block($node, $links, $depth);
+            $size += $this->hold($links, $out[array_key_last($out)]);
         }
         if ($inline !== []) {
             $out[] = $this->paragraph($this->inline($inline, $links));
+            $size += $this->hold($links, $out[array_key_last($out)]);
         }
+        $links->budget?->release($size);
 
         return implode("\n\n", array_filter($out, static fn (string $block): bool => trim($block) !== ''));
     }
@@ -177,7 +191,8 @@ final readonly class WikiProseMirrorMarkdownWriter
      */
     private function items(array $items, WikiJsonLinkMap $links, int $depth, callable $marker): string
     {
-        $out = [];
+        $out  = [];
+        $size = 0;
         foreach ($items as $index => $item) {
             $prefix = $marker($item, $index);
             $lines  = explode("\n", $this->blocks($this->children($item), $links, $depth + 1));
@@ -187,7 +202,9 @@ final readonly class WikiProseMirrorMarkdownWriter
                 $text[] = $line === '' ? '' : $pad . $line;
             }
             $out[] = implode("\n", $text);
+            $size += $this->hold($links, $out[array_key_last($out)]);
         }
+        $links->budget?->release($size);
 
         return implode("\n", $out);
     }
@@ -197,15 +214,20 @@ final readonly class WikiProseMirrorMarkdownWriter
      */
     private function table(array $rows, WikiJsonLinkMap $links, int $depth): string
     {
-        $grid = [];
+        $grid  = [];
+        $sizes = [];
+        $size  = 0;
         foreach ($rows as $row) {
-            $cells = [];
+            $cells     = [];
+            $cellsSize = 0;
             foreach ($this->children($row) as $cell) {
                 $text    = trim((string) preg_replace('/\s*\\\\?\n\s*/', ' ', $this->blocks($this->children($cell), $links, $depth + 1)));
                 $cells[] = (string) preg_replace('/(?<!\\\\)\|/', '\\|', $text);
+                $cellsSize += $this->hold($links, $cells[array_key_last($cells)]);
             }
             if ($cells !== []) {
-                $grid[] = $cells;
+                $grid[]  = $cells;
+                $sizes[] = $cellsSize;
             }
         }
         if ($grid === []) {
@@ -215,11 +237,16 @@ final readonly class WikiProseMirrorMarkdownWriter
         $columns = max(array_map(count(...), $grid));
         $lines   = [];
         foreach ($grid as $index => $cells) {
+            // Empty cells padded to the widest row: 4 bytes each, counted too.
             $lines[] = '| ' . implode(' | ', [...$cells, ...array_fill(0, $columns - count($cells), '')]) . ' |';
+            $size += $this->hold($links, $lines[array_key_last($lines)]);
+            $links->budget?->release($sizes[$index]); // the cells are in the line now
             if ($index === 0) {
                 $lines[] = '|' . str_repeat(' --- |', $columns);
+                $size += $this->hold($links, $lines[array_key_last($lines)]);
             }
         }
+        $links->budget?->release($size);
 
         return implode("\n", $lines);
     }
@@ -256,8 +283,11 @@ final readonly class WikiProseMirrorMarkdownWriter
 
         $out = '';
         foreach ($merged as $node) {
-            $out .= $this->inlineNode($node, $links);
+            $part = $this->inlineNode($node, $links);
+            $out .= $part;
+            $links->budget?->add(strlen($part));
         }
+        $links->budget?->release(strlen($out));
 
         return $out;
     }
@@ -359,6 +389,19 @@ final readonly class WikiProseMirrorMarkdownWriter
         }
 
         return preg_match($image ? '#^https?://[^/]#i' : '#^(?:https?://[^/]|mailto:[^/])#i', $href) === 1 ? $href : null;
+    }
+
+    /**
+     * Counts a part just built against the document's budget (audit ZKU-L-1) and returns its size plus a separator.
+     *
+     * @throws WikiInterchangeException as soon as the document is over the limit
+     */
+    private function hold(WikiJsonLinkMap $links, string $part): int
+    {
+        $bytes = strlen($part) + 2;
+        $links->budget?->add($bytes);
+
+        return $bytes;
     }
 
     /** A link destination in angle brackets: nothing in it can end it or start a new construct. */

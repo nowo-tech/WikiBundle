@@ -4,13 +4,21 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Dto;
 
+use function count;
+
 /**
  * Summary of a wiki import run.
  */
 final class WikiImportReport
 {
+    /** 2.11.0 (audit ZKU-L-3): most messages kept; the others are only counted ({@see self::$omittedMessages}). */
+    public const MAX_MESSAGES = 100;
+
     /** @var list<string> */
     public array $messages = [];
+
+    /** 2.11.0 (audit ZKU-L-3): messages left out once {@see self::MAX_MESSAGES} were kept. */
+    public int $omittedMessages = 0;
 
     /**
      * Creates an import report with initial counters.
@@ -35,12 +43,19 @@ final class WikiImportReport
     }
 
     /**
-     * Appends a per-document message to the report.
+     * Appends a per-document message to the report; past {@see self::MAX_MESSAGES} it is only counted, so a crafted
+     * archive cannot fill the session with flash messages (2.11.0, audit ZKU-L-3).
      *
      * @param string $message human-readable message to record
      */
     public function addMessage(string $message): void
     {
+        if (count($this->messages) >= self::MAX_MESSAGES) {
+            // @igor-ignore - Not shared worker service state.
+            ++$this->omittedMessages;
+
+            return;
+        }
         // @igor-ignore - Not shared worker service state.
         $this->messages[] = $message;
     }

@@ -279,6 +279,7 @@ wiki:
     failed: "Importazione non riuscita: %reason%"
     report: "%created% create, %updated% aggiornate, %skipped% saltate, %failed% non riuscite."
     attachments_report: "Allegati: %imported% importati, %skipped% saltati."
+    more_messages: "… e altri %count% messaggi."
   export:
     outline: Esporta (ZIP Outline)
     notion: Esporta (ZIP Notion)

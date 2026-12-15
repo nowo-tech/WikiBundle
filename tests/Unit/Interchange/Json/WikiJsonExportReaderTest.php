@@ -13,9 +13,13 @@ use Symfony\Component\Filesystem\Filesystem;
 use function array_keys;
 use function chmod;
 use function file_put_contents;
+use function ini_get;
+use function ini_set;
 use function json_encode;
+use function memory_get_usage;
 use function mkdir;
 use function str_repeat;
+use function strlen;
 use function symlink;
 use function sys_get_temp_dir;
 use function uniqid;
@@ -130,6 +134,36 @@ final class WikiJsonExportReaderTest extends TestCase
         $this->expectException(WikiInterchangeException::class);
         $this->expectExceptionMessage('JSON file "Big.json" exceeds the limit of 1024 bytes.');
         (new WikiJsonExportReader(new WikiArchiveHelper(maxJsonBytes: 1024)))->read($this->dir);
+    }
+
+    /** Audit ZKU-L-1: dense JSON (small objects decode at over 50 bytes per byte) is refused before it is decoded. */
+    public function testDenseJsonThatWouldNotFitInMemoryIsRefusedCleanly(): void
+    {
+        file_put_contents($this->dir . '/metadata.json', '{}');
+        // About 4 MiB of {"a":1}: under the JSON file limit and under 10 times the free memory, but about 200 MiB decoded.
+        $dense = '{"documents": {}, "x": [' . str_repeat('{"a":1},', 524288) . '{"a":1}]}';
+        file_put_contents($this->dir . '/Dense.json', $dense);
+        self::assertGreaterThan(64 * strlen($dense), WikiArchiveHelper::estimateDecodedBytes($dense));
+
+        $limit = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage() + 10 * strlen($dense) + 16777216));
+
+        try {
+            $this->reader()->read($this->dir);
+            self::fail('Expected the dense JSON to be refused.');
+        } catch (WikiInterchangeException $exception) {
+            self::assertStringContainsString('more than the memory limit of this server allows', $exception->getMessage());
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+
+        ini_set('memory_limit', '-1');
+
+        try {
+            self::assertSame([], $this->reader()->read($this->dir)->documents, 'no memory limit: nothing to check');
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
     }
 
     public function testAnUnreadableCollectionIsAFailure(): void

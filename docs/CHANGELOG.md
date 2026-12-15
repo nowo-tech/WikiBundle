@@ -382,6 +382,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file under `uploads/` of the export (no `..`, no links out of it), files type-sniffed by the attachment service (an
   SVG or script named `.png` is refused). Pages the importing user may not read are never matched, updated or used.
 - ZIP imports (every format) refuse entry names nested deeper than 64 levels (`WikiArchiveHelper::MAX_ENTRY_DEPTH`).
+- Pre-tag audit ZKU:
+  - **ZKU-L-1:** the JSON memory check estimates the decoded size from the structure (every object or array at 512
+    bytes, `WikiArchiveHelper::estimateDecodedBytes()`) before anything is decoded, instead of 10 times the size, which
+    dense JSON beat about 5 times over (a fatal error instead of a clean refusal). The Markdown writer stops as soon as
+    a page passes `import_export.max_document_bytes`, counting every nesting level at once, instead of building the
+    whole (nested lists multiplied it) first. JSON files are read into buffers of their own size, not the limit.
+  - **ZKU-L-2:** each file of the export is stored once per import (for the first page pointing at it; the others
+    link to it), at most `import_export.max_attachments_per_import` (10 000) per import and
+    `import_export.max_attachments_per_page` (200) per page; the rest are skipped and reported once.
+  - **ZKU-L-3:** import reports keep at most 100 messages (every format), the rest counted ("… and N more") in the
+    dialog flashes and the command output; missing attachments are reported once per page.
+  - **ZKU-I-1:** with *Update existing pages*, the JSON outline import skips existing pages the user may not edit
+    (not updated, no files stored on them, not used as parents). The Markdown import is unchanged.
 
 ## [2.10.0] - 2026-12-15
 

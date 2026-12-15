@@ -155,8 +155,13 @@ final class WikiJsonExportImportTest extends TestCase
 
     public function testStoresMarkdownForMarkdownEditors(): void
     {
-        $space  = $this->space('md');
-        $report = $this->importer(editorType: 'markdown')->import($space, $this->export($this->sampleDocuments(), []), WikiInterchangeFormat::OutlineJson, $this->author);
+        $space = $this->space('md');
+        $zip   = $this->export($this->sampleDocuments(), []);
+        $dry   = $this->importer(editorType: 'markdown')->import($space, $zip, WikiInterchangeFormat::OutlineJson, $this->author, false, true);
+        self::assertSame([3, 0, 1], [$dry->created, $dry->attachmentsImported, $dry->attachmentsSkipped]);
+        self::assertSame(['child-page: 1 attachment(s) missing from the export, skipped.'], $dry->messages);
+
+        $report = $this->importer(editorType: 'markdown')->import($space, $zip, WikiInterchangeFormat::OutlineJson, $this->author);
 
         self::assertSame(3, $report->created);
         // The image points at an attachment the export lacks: its alt text stays.
@@ -216,7 +221,7 @@ final class WikiJsonExportImportTest extends TestCase
         self::assertSame([1, 0, 0, 4], [$report->created, $report->failed, $report->attachmentsImported, $report->attachmentsSkipped]);
         self::assertContains('files: attachment "evil.png" refused (type_mismatch).', $report->messages);
         self::assertContains('files: attachment "spec.pdf" refused (scanner_rejected).', $report->messages);
-        self::assertContains('files: an attachment is missing from the export, skipped.', $report->messages);
+        self::assertContains('files: 2 attachment(s) missing from the export, skipped.', $report->messages);
         self::assertSame([], $this->em->getRepository(WikiAttachment::class)->findAll());
         $page = $this->page($space, 'files');
         self::assertSame(1, $page->getCurrentRevision()?->getRevisionNumber());
@@ -466,6 +471,84 @@ final class WikiJsonExportImportTest extends TestCase
         self::assertSame(['Alpha: another write took its slug meanwhile; import it again.'], $report->messages);
     }
 
+    /** Audit ZKU-L-2: a file several pages point at is stored once, for the first; the others link to that copy. */
+    public function testAFileSharedByPagesIsStoredOnce(): void
+    {
+        $space = $this->space('shared');
+        $image = static fn (): array => ['type' => 'image', 'attrs' => ['src' => '/api/attachments.redirect?id=' . self::IMAGE_ID]];
+        $zip   = $this->export([
+            'a' => $this->document('a', 'First', null, [$this->paragraph([$image()])]),
+            'b' => $this->document('b', 'Second', null, [$this->paragraph([$image(), $image()])]),
+        ], [self::IMAGE_ID => ['id' => self::IMAGE_ID, 'documentId' => 'b', 'name' => 'logo.png', 'key' => 'uploads/logo.png']], ['uploads/logo.png' => base64_decode(self::PNG, true)]);
+
+        $dry = $this->importer()->import($space, $zip, WikiInterchangeFormat::OutlineJson, $this->author, false, true);
+        self::assertSame([2, 1, 0], [$dry->created, $dry->attachmentsImported, $dry->attachmentsSkipped]);
+
+        $report = $this->importer()->import($space, $zip, WikiInterchangeFormat::OutlineJson, $this->author);
+        self::assertSame([2, 1, 0], [$report->created, $report->attachmentsImported, $report->attachmentsSkipped]);
+        $attachments = $this->em->getRepository(WikiAttachment::class)->findAll();
+        self::assertCount(1, $attachments);
+        self::assertSame($this->page($space, 'first')->getId(), $attachments[0]->getPage()->getId());
+        self::assertStringContainsString('/attachments/' . $attachments[0]->getId(), (string) $this->page($space, 'second')->getCurrentRevision()?->getContentHtml());
+    }
+
+    /** Audit ZKU-L-2: files over the per-page and per-import limits are skipped, each limit reported once. */
+    public function testTheAttachmentLimitsSkipTheRest(): void
+    {
+        $files       = [];
+        $attachments = [];
+        $images      = [];
+        foreach (['1', '2', '3', '4', '5'] as $n) {
+            $id                               = '11111111-2222-4333-8444-00000000000' . $n;
+            $attachments[$id]                 = ['id' => $id, 'name' => 'f' . $n . '.png', 'key' => 'uploads/f' . $n . '.png'];
+            $files['uploads/f' . $n . '.png'] = base64_decode(self::PNG, true) . $n;
+            $images[$n]                       = ['type' => 'image', 'attrs' => ['src' => '/api/attachments.redirect?id=' . $id]];
+        }
+        $zip = $this->export([
+            'a' => $this->document('a', 'A', null, [$this->paragraph([$images['1'], $images['2'], $images['3']])]),
+            'b' => $this->document('b', 'B', null, [$this->paragraph([$images['4'], $images['5']])]),
+            'c' => $this->document('c', 'C', null, [$this->paragraph([$images['1'], $images['5']])]),
+        ], $attachments, $files);
+        $expected = [
+            'a: 2 attachment(s) skipped: a page gets at most 1.',
+            'The import stores at most 2 attachments; the others are skipped.',
+        ];
+
+        foreach ([true, false] as $dryRun) {
+            $space  = $this->space($dryRun ? 'limits-dry' : 'limits');
+            $report = $this->jsonImporter(maxPerImport: 2, maxPerPage: 1);
+            $result = new WikiImportReport();
+            $report->import($space, $this->extract($zip), $this->author, false, $dryRun, null, $result);
+
+            // a: 1 stored, 2 over the page limit; b: 1 stored, 1 over the import limit; c: links f1, f5 over the limit.
+            self::assertSame([3, 2, 4], [$result->created, $result->attachmentsImported, $result->attachmentsSkipped], implode("\n", $result->messages));
+            self::assertSame($expected, $result->messages);
+        }
+        self::assertCount(2, $this->em->getRepository(WikiAttachment::class)->findAll());
+    }
+
+    /** Audit ZKU-I-1: an existing page the user may not edit is not updated, given files or used as a parent. */
+    public function testAnExistingPageTheUserMayNotEditIsSkipped(): void
+    {
+        $space = $this->space('edit');
+        $zip   = $this->export($this->sampleDocuments(), [self::IMAGE_ID => ['id' => self::IMAGE_ID, 'name' => 'logo.png', 'key' => 'uploads/logo.png']], ['uploads/logo.png' => base64_decode(self::PNG, true)]);
+        $this->importer()->import($space, $this->export(['parent' => $this->document('parent', 'Parent', null, [])], []), WikiInterchangeFormat::OutlineJson, $this->author);
+        $parent = $this->page($space, 'parent');
+
+        $report = new WikiImportReport();
+        $this->jsonImporter()->import($space, $this->extract($zip), $this->author, true, false, null, $report, []);
+
+        self::assertSame([0, 0, 1, 2], [$report->created, $report->updated, $report->skipped, $report->failed]);
+        self::assertSame('Skipped existing page "parent".', $report->messages[0]);
+        self::assertSame(1, $this->page($space, 'parent')->getCurrentRevision()?->getRevisionNumber());
+        self::assertSame([], $this->em->getRepository(WikiAttachment::class)->findAll());
+
+        // Editable: updated as before.
+        $editable = new WikiImportReport();
+        $this->jsonImporter()->import($space, $this->extract($zip), $this->author, true, false, null, $editable, [$parent->getId() => true]);
+        self::assertSame([2, 1, 0], [$editable->created, $editable->updated, $editable->failed]);
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
@@ -516,6 +599,12 @@ final class WikiJsonExportImportTest extends TestCase
             'metadata.json' => json_encode(['exportVersion' => 1, 'version' => '0.0.0'], JSON_THROW_ON_ERROR),
             'Docs.json'     => json_encode(['collection' => ['name' => 'Docs'], 'documents' => $documents, 'attachments' => $attachments], JSON_THROW_ON_ERROR),
         ] + $files);
+    }
+
+    /** The export of a ZIP extracted to a directory (as {@see WikiDocumentImporter} does). */
+    private function extract(string $zip): string
+    {
+        return (new WikiArchiveHelper())->extractZip($zip, true);
     }
 
     /**
@@ -572,6 +661,8 @@ final class WikiJsonExportImportTest extends TestCase
         ?WikiAttachmentScannerInterface $scanner = null,
         int $maxDocumentBytes = WikiArchiveHelper::DEFAULT_MAX_DOCUMENT_BYTES,
         ?WikiAttachmentStorageInterface $storage = null,
+        int $maxPerImport = WikiJsonExportImporter::DEFAULT_MAX_ATTACHMENTS_PER_IMPORT,
+        int $maxPerPage = WikiJsonExportImporter::DEFAULT_MAX_ATTACHMENTS_PER_PAGE,
     ): WikiJsonExportImporter {
         $routes = new RouteCollection();
         $routes->add('page_view_route', new Route('/wiki/{spaceSlug}/pages/{pageSlug}'));
@@ -601,6 +692,8 @@ final class WikiJsonExportImportTest extends TestCase
             $attachments,
             $editorType,
             $maxDocumentBytes,
+            $maxPerImport,
+            $maxPerPage,
         );
     }
 

@@ -28,6 +28,7 @@ use Nowo\WikiBundle\Collaboration\WikiCollabService;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiManageController;
+use Nowo\WikiBundle\Dto\WikiImportReport;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageReference;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
@@ -2103,9 +2104,14 @@ MD);
         $zip     = new ZipArchive();
         $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         $zip->addFromString('metadata.json', '{"exportVersion": 1}');
+        // 2.11.0 (audit ZKU-L-3): over WikiImportReport::MAX_MESSAGES messages (one per orphan document).
+        $orphans = [];
+        for ($i = 0; $i < WikiImportReport::MAX_MESSAGES + 4; ++$i) {
+            $orphans['o' . $i] = ['id' => 'o' . $i, 'title' => 'Orphan ' . $i, 'parentDocumentId' => 'gone', 'data' => ['type' => 'doc']];
+        }
         $zip->addFromString('Docs.json', json_encode(['documents' => ['d' => ['id' => 'd', 'title' => 'Intro', 'data' => ['type' => 'doc', 'content' => [
             ['type' => 'image', 'attrs' => ['src' => '/api/attachments.redirect?id=11111111-2222-4333-8444-555555555555']],
-        ]]]]], JSON_THROW_ON_ERROR));
+        ]]]] + $orphans], JSON_THROW_ON_ERROR));
         $zip->close();
 
         $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
@@ -2127,6 +2133,9 @@ MD);
 
         self::assertTrue($response->isRedirect('/generated/nowo_wiki_space'));
         $this->assertTranslatable($this->flashes($container, 'info')[1], 'wiki.import.attachments_report', ['%imported%' => 0, '%skipped%' => 1]);
+        $warnings = $this->flashes($container, 'warning');
+        self::assertCount(WikiImportReport::MAX_MESSAGES + 1, $warnings);
+        $this->assertTranslatable($warnings[WikiImportReport::MAX_MESSAGES], 'wiki.import.more_messages', ['%count%' => 5]);
         @unlink($zipPath);
     }
 

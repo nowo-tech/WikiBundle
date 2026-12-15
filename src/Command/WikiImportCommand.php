@@ -129,6 +129,9 @@ final class WikiImportCommand extends Command
         foreach ($report->messages as $message) {
             $io->writeln(' - ' . $message);
         }
+        if ($report->omittedMessages > 0) {
+            $io->writeln(sprintf(' - … and %d more.', $report->omittedMessages));
+        }
 
         return $report->failed > 0 ? Command::FAILURE : Command::SUCCESS;
     }

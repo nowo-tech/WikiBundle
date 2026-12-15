@@ -188,8 +188,18 @@ php bin/console cache:clear
   `WikiArchiveHelper::extractZip()` an optional `$jsonExport` and its constructor an optional `$maxJsonBytes`. Existing
   calls are unchanged.
 - Every ZIP import now refuses entry names nested deeper than 64 levels.
-- Translations: new keys `wiki.import.format_outline_json` and `wiki.import.attachments_report` (override them if you
-  ship your own translations).
+- New `import_export.max_attachments_per_import` (default 10 000) and `import_export.max_attachments_per_page`
+  (default 200) bound the files a JSON outline import stores; each file of the export is stored once and linked from
+  every page pointing at it.
+- With *Update existing pages*, a JSON outline import also stores the page's files on the matched page. It updates
+  only pages the user may **edit** (`WikiAction::Edit`, checked per page by the dialog) and never uses another page as
+  a parent; the Markdown import is unchanged (it still updates every readable page, as since 1.13.2).
+  `WikiDocumentImporter::import()` gains an optional last parameter `$editablePageIds` for that (null: every page, as
+  the CLI).
+- Import reports keep at most 100 messages (`WikiImportReport::MAX_MESSAGES`, every format); the others are counted in
+  the new `WikiImportReport::$omittedMessages` and shown as one "… and N more" line.
+- Translations: new keys `wiki.import.format_outline_json`, `wiki.import.attachments_report` and
+  `wiki.import.more_messages` (override them if you ship your own translations).
 
 ## To 2.10.0
 
