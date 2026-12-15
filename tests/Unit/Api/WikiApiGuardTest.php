@@ -160,6 +160,9 @@ final class WikiApiGuardTest extends TestCase
         $guard->require($this->principal(WikiApiLevel::Edit), WikiAction::Edit, $this->eng, $this->page);
         $this->refused(403, 'TOKEN_001', fn () => $guard->require($this->principal(WikiApiLevel::Read), WikiAction::Edit, $this->eng, $this->page));
         $this->refused(403, 'ACCESS_002', fn () => $guard->require($this->principal(WikiApiLevel::Full), WikiAction::Restore, $this->eng, $this->page));
+        // 2.8 (audit ZKP-L-1): the person step alone does not look at the level; callers check it first.
+        $guard->requirePersonAfterLevel($this->principal(WikiApiLevel::Read), WikiAction::Edit, $this->eng, $this->page);
+        $this->refused(403, 'ACCESS_002', fn () => $guard->requirePersonAfterLevel($this->principal(WikiApiLevel::Read), WikiAction::Restore, $this->eng, $this->page));
 
         $this->granted = WikiAction::cases();
         foreach ([

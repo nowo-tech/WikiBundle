@@ -916,7 +916,8 @@ nothing is registered. See [API.md](API.md) for the hooks, the firewall, the lev
 | `api.quota_listener_required` | `true` | Page creates and unarchives are refused unless a `nowo_wiki.quota.check` listener exists |
 | `api.max_body_bytes` | `1048576` | Largest JSON body (413 above) |
 | `api.search_candidates` | `500` | Rows a search reads at most before filtering |
-| `api.hooks.*` | `~` | `authenticator`, `directory`, `rate_limiter`, `plan_gate`, `users`, `wiki_management`, `files`, `idempotency_store` |
+| `api.read_level_comments` | `false` | 2.8: a Read token may start threads and reply where its person may comment; resolving, editing or deleting one's own comment stay at Edit, moderation at Full ([API › Comment levels](API.md#comment-levels)) |
+| `api.hooks.*` | `~` | `authenticator`, `directory`, `rate_limiter`, `plan_gate`, `users`, `wiki_management`, `files`, `idempotency_store`, `comment_level` (2.8) |
 
 ## Roles per action (REQ-UI-003)
 

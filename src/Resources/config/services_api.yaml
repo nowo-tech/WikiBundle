@@ -104,6 +104,11 @@ services:
     Nowo\WikiBundle\Api\Command\WikiApiPurgeIdempotencyCommand: ~
 
     # S5: comment writes.
+    # 2.8: the level step of starting a thread and replying (api.hooks.comment_level replaces it).
+    Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy:
+        arguments:
+            $readLevelComments: '%nowo_wiki.api.read_level_comments%'
+
     Nowo\WikiBundle\Api\Operation\WikiApiCommentWriteOperations:
         public: true
         arguments:

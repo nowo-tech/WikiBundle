@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Api;
 
+use InvalidArgumentException;
 use Nowo\WikiBundle\Api\Hook\WikiApiRequestAuthenticatorInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
@@ -11,6 +12,8 @@ use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\Security\Core\User\UserInterface;
 
+use function preg_match;
+use function sprintf;
 use function trigger_deprecation;
 
 /**
@@ -75,12 +78,19 @@ final readonly class WikiApiPrincipal
      * @param WikiApiWhere $where the token's reach
      * @param string $tokenId token id (audit)
      * @param string $tokenName token name (audit)
-     * @param string $channel `api` or `mcp`
+     * @param string $channel `api` or `mcp`; set by the host's authenticator or in-process caller, never taken from
+     *                        request input. 2.8: a lowercase slug (`^[a-z][a-z0-9_-]{0,31}$`)
+     *
+     * @throws InvalidArgumentException when the channel is not a lowercase slug
      *
      * @return self the principal
      */
     public static function of(WikiUserRef $user, WikiApiLevel $level, WikiApiWhere $where, string $tokenId, string $tokenName, string $channel = 'api'): self
     {
+        // 2.8 (audit ZKP-L-2): a host policy may decide on the channel, so it is a fixed, recognisable word.
+        if (preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $channel) !== 1) {
+            throw new InvalidArgumentException(sprintf('A wiki API principal\'s channel must be a lowercase slug (such as "api" or "mcp"), "%s" given.', $channel));
+        }
         // Without the deprecated constructor (3.0 keeps only this path): the readonly members are set once, by reflection.
         $principal = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
         foreach (['user' => WikiUserRefs::securityUser($user), 'level' => $level, 'where' => $where, 'tokenId' => $tokenId, 'tokenName' => $tokenName, 'channel' => $channel] as $name => $value) {

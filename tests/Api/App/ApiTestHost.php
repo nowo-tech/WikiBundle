@@ -47,7 +47,7 @@ use function strtolower;
  */
 final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirectoryInterface, WikiApiWikiManagementInterface, WikiApiRateLimiterInterface, WikiApiPlanGateInterface, WikiApiUsersInterface, WikiSpaceAccessCheckerInterface
 {
-    /** @var array<string, array{user: string, level: WikiApiLevel|null, where: WikiApiWhere, name?: string, foreign?: true, adapter?: true}|string> secret => token, or 'disabled'; `foreign`: a back-office user of another identity domain with that id (audit JX-W1, PQ-D1-L1) */
+    /** @var array<string, array{user: string, level: WikiApiLevel|null, where: WikiApiWhere, name?: string, channel?: string, foreign?: true, adapter?: true}|string> secret => token, or 'disabled'; `foreign`: a back-office user of another identity domain with that id (audit JX-W1, PQ-D1-L1); `channel` (2.8): `api` by default */
     public static array $tokens = [];
 
     /** @var array<string, array{name?: string, restricted?: bool, archived?: bool, can_open?: bool, owner?: string, unopened?: bool}> slug => flags */
@@ -113,7 +113,7 @@ final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirecto
         $user = isset($token['foreign']) ? new WikiForeignAdminUser($token['user'], 'foreign-' . $token['user']) : $this->doctrine->getManager()->find(TestUserEntity::class, $token['user']);
 
         return $user instanceof TestUserEntity || $user instanceof WikiForeignAdminUser
-            ? WikiApiPrincipal::of(WikiUserRefs::fromUser($user), $token['level'], $token['where'], 'tok-' . $token['user'], $token['name'] ?? 'test token')
+            ? WikiApiPrincipal::of(WikiUserRefs::fromUser($user), $token['level'], $token['where'], 'tok-' . $token['user'], $token['name'] ?? 'test token', $token['channel'] ?? 'api')
             : WikiApiAuthFailure::Invalid;
     }
 
