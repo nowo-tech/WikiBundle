@@ -8,6 +8,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Nowo\WikiBundle\Api\WikiApiWhere;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientContextPolicyInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientContext;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
@@ -29,7 +30,7 @@ use function in_array;
  * people's contexts and the *where* of each, and the web URLs. Tokens are looked up by hash and compared in constant time,
  * as a host should.
  */
-final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiClientContextPolicyInterface, WikiClientWebUrlResolverInterface
+final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiClientContextPolicyInterface, WikiClientWebUrlResolverInterface, WikiClientTokenRevokerInterface
 {
     /** @var array<string, array{user: string, scopes: list<string>, context?: string, module_forbidden?: true, family?: string}> token hash => token */
     public static array $tokens = [];
@@ -43,6 +44,9 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
     /** The resolver's answer to every call: the requests it saw (no token). @var list<WikiClientRequest> */
     public static array $seen = [];
 
+    /** The revoker fails (a transient storage error). */
+    public static bool $revokerFails = false;
+
     /** `none`: no web URL; `bad`: a relative URL; `throw`: the resolver fails; `ok`: absolute URLs. */
     public static string $webUrls = 'ok';
 
@@ -52,11 +56,12 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
 
     public static function reset(): void
     {
-        self::$tokens   = [];
-        self::$contexts = [];
-        self::$revoked  = [];
-        self::$seen     = [];
-        self::$webUrls  = 'ok';
+        self::$tokens       = [];
+        self::$contexts     = [];
+        self::$revoked      = [];
+        self::$seen         = [];
+        self::$webUrls      = 'ok';
+        self::$revokerFails = false;
     }
 
     /**
@@ -101,6 +106,16 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
         }
 
         return null;
+    }
+
+    public function revoke(#[SensitiveParameter] string $bearer, WikiClientPrincipal $principal, WikiClientRequest $request): void
+    {
+        if (self::$revokerFails) {
+            throw new RuntimeException('token store down');
+        }
+        if (!in_array($principal->tokenId, self::$revoked, true)) {
+            self::$revoked[] = $principal->tokenId;
+        }
     }
 
     public function contextsFor(WikiClientPrincipal $principal): array

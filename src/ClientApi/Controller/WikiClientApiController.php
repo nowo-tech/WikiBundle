@@ -9,7 +9,9 @@ use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
 use Nowo\WikiBundle\Api\WikiApiInput;
 use Nowo\WikiBundle\Api\WikiApiQuery;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
+use Nowo\WikiBundle\ClientApi\WikiClientApiException;
 use Nowo\WikiBundle\ClientApi\WikiClientCall;
+use Nowo\WikiBundle\ClientApi\WikiClientLogout;
 use Nowo\WikiBundle\ClientApi\WikiClientReader;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,7 +34,14 @@ final readonly class WikiClientApiController
         private WikiClientReader $reader,
         private WikiApiCommentWriteOperations $writes,
         private int $maxBodyBytes,
+        private ?WikiClientLogout $logout = null,
     ) {
+    }
+
+    /** `POST logout`: always `204` (no scope, account, module or context check). */
+    public function logout(Request $request): Response
+    {
+        return ($this->logout ?? new WikiClientLogout())->signOut($request);
     }
 
     public function me(Request $request): JsonResponse
@@ -87,8 +96,14 @@ final readonly class WikiClientApiController
     /** `POST …/threads` `{body}`: a page-level thread. */
     public function createThread(Request $request, string $wiki, string $page): JsonResponse
     {
-        $call                      = WikiClientCall::of($request);
-        $input                     = $this->input($request, $call, $wiki, $page);
+        $call  = WikiClientCall::of($request);
+        $input = $this->input($request, $call, $wiki, $page);
+        foreach (['anchor', 'quote'] as $field) {
+            // Spec 281: inline (anchored) comments stay in the web editor; a page-level thread only.
+            if ($input->hasValue($field)) {
+                throw new WikiClientApiException('inline_not_supported', Response::HTTP_FORBIDDEN, ['field' => $field]);
+            }
+        }
         [$body, $target, $written] = $this->writes->create($call->commentPrincipal(), $wiki, $page, $input);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
@@ -99,7 +114,7 @@ final readonly class WikiClientApiController
     public function reply(Request $request, string $wiki, string $page, string $thread): JsonResponse
     {
         $call                      = WikiClientCall::of($request);
-        $input                     = $this->input($request, $call, $wiki, $page);
+        $input                     = $this->input($request, $call, $wiki, $page, $thread);
         [$body, $target, $written] = $this->writes->reply($call->commentPrincipal(), $wiki, $page, $thread, $input);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
@@ -110,7 +125,7 @@ final readonly class WikiClientApiController
     public function editComment(Request $request, string $wiki, string $page, string $comment): JsonResponse
     {
         $call                      = WikiClientCall::of($request);
-        $input                     = $this->input($request, $call, $wiki, $page);
+        $input                     = $this->input($request, $call, $wiki, $page, null, $comment);
         [$body, $target, $written] = $this->writes->edit($call->commentPrincipal(), $wiki, $page, $comment, $input);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
@@ -121,7 +136,7 @@ final readonly class WikiClientApiController
     public function deleteComment(Request $request, string $wiki, string $page, string $comment): Response
     {
         $call = WikiClientCall::of($request);
-        $this->reader->commentPage($call, $wiki, $page);
+        $this->reader->commentPage($call, $wiki, $page, null, $comment);
         [$target, $written] = $this->writes->delete($call->commentPrincipal(), $wiki, $page, $comment);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
@@ -134,9 +149,9 @@ final readonly class WikiClientApiController
      *
      * @throws WikiApiRefusal
      */
-    private function input(Request $request, WikiClientCall $call, string $wiki, string $page): WikiApiInput
+    private function input(Request $request, WikiClientCall $call, string $wiki, string $page, ?string $thread = null, ?string $comment = null): WikiApiInput
     {
-        $this->reader->commentPage($call, $wiki, $page);
+        $this->reader->commentPage($call, $wiki, $page, $thread, $comment);
 
         return WikiApiInput::fromRequest($request, $this->maxBodyBytes);
     }

@@ -818,6 +818,7 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->scalarNode('principal_resolver')->defaultNull()->info('Service id of a ClientApi\\Contract\\WikiClientPrincipalResolverInterface. null: no client API (no route, service, listener or parameter).')->end()
                         ->scalarNode('context_policy')->defaultNull()->info('Required with principal_resolver: ClientApi\\Contract\\WikiClientContextPolicyInterface (contexts, and the where of each).')->end()
+                        ->scalarNode('token_revoker')->defaultNull()->info('ClientApi\\Contract\\WikiClientTokenRevokerInterface: POST logout revokes the presented token (spec 281 FR-014). null: logout answers 204 but the token stays valid until it expires (me.features.server_logout false).')->end()
                         ->scalarNode('web_url_resolver')->defaultNull()->info('ClientApi\\Contract\\WikiClientWebUrlResolverInterface: absolute web_url of wikis, pages, threads and comments. null: every web_url is null.')->end()
                         ->scalarNode('prefix')
                             ->defaultValue('/api/wiki-client/v1')

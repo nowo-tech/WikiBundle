@@ -85,6 +85,18 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
     /** Route default marking the client API's routes, with the scopes the route needs (a list). */
     public const ROUTE_SCOPE = '_nowo_wiki_client_scope';
 
+    /**
+     * The scopes of `POST logout`: none. No scope, account, module or context check (a token may always be given up,
+     * also after its person lost the wiki); a budget of its own ({@see self::LOGOUT_KEY_PREFIX}).
+     */
+    public const NO_SCOPE = [];
+
+    /** `POST logout` spends the rate limiter under `logout:<tokenId>`, apart from the token's other requests. */
+    public const LOGOUT_KEY_PREFIX = 'logout:';
+
+    /** The body fields of `403 module_forbidden`. */
+    private const MODULE_FORBIDDEN_BODY = ['message' => 'The wiki is not available for this account.', 'module' => 'wiki'];
+
     private const RATE_LIMIT = '_nowo_wiki_client_rate_limit';
 
     public function __construct(
@@ -121,6 +133,13 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
             return;
         }
         try {
+            if ($scopes === self::NO_SCOPE) {
+                // Logout: the principal and a budget of its own, so the token's reads never starve its sign-out.
+                $client = $this->client($request);
+                $this->spend($request, $client, WikiClientAuthenticator::network($request->getClientIp()), self::LOGOUT_KEY_PREFIX);
+
+                return;
+            }
             $request->attributes->set(WikiClientCall::ATTRIBUTE, $this->enter($request, $scopes));
         } catch (WikiClientApiException $refusal) {
             $event->setResponse($this->answer($refusal));
@@ -174,7 +193,7 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
         }
         if ($request->attributes->get(WikiClientAuthenticator::MODULE_FORBIDDEN) === true) {
             // Only the host's explicit signal means "module lost": 403, the client hides the wiki and keeps its session.
-            $this->deny('module_forbidden', Response::HTTP_FORBIDDEN, $client, $network, [], null, ['message' => 'The wiki is not available for this account.', 'module' => 'wiki']);
+            $this->deny('module_forbidden', Response::HTTP_FORBIDDEN, $client, $network, [], null, self::MODULE_FORBIDDEN_BODY);
         }
         foreach ($scopes as $scope) {
             if (!is_string($scope) || !$client->hasScope($scope)) {
@@ -219,9 +238,9 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
      *
      * @throws WikiClientApiException 429 when spent
      */
-    private function spend(Request $request, WikiClientPrincipal $client, ?string $network): void
+    private function spend(Request $request, WikiClientPrincipal $client, ?string $network, string $keyPrefix = ''): void
     {
-        $state = $this->rateLimiter->consume(WikiApiPrincipal::of($client->user, WikiApiLevel::Read, WikiApiWhere::limitedTo([], []), $client->tokenId, $this->tokenName($client), WikiClientCall::CHANNEL));
+        $state = $this->rateLimiter->consume(WikiApiPrincipal::of($client->user, WikiApiLevel::Read, WikiApiWhere::limitedTo([], []), $keyPrefix . $client->tokenId, $this->tokenName($client), WikiClientCall::CHANNEL));
         $request->attributes->set(self::RATE_LIMIT, $state);
         if (!$state->accepted) {
             $this->deny('rate_limited', Response::HTTP_TOO_MANY_REQUESTS, $client, $network, ['Retry-After' => (string) max(1, $state->resetAt - time())]);
@@ -342,23 +361,24 @@ final readonly class WikiClientApiListener implements EventSubscriberInterface
         return match ($refusal->ecode) {
             'ACCESS_001', 'API_001'               => $this->notFound($request),
             'ACCESS_002', 'TOKEN_001', 'WIKI_002' => new WikiClientApiException('forbidden', Response::HTTP_FORBIDDEN),
-            'PLAN_001'                            => new WikiClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'wiki_module']),
-            'PLAN_002'                            => new WikiClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'limit']),
-            'INPUT_001'                           => new WikiClientApiException('invalid_json', Response::HTTP_BAD_REQUEST),
-            'INPUT_002'                           => new WikiClientApiException('invalid_field', Response::HTTP_BAD_REQUEST, ['field' => $this->field($refusal->getMessage())]),
-            'INPUT_003'                           => new WikiClientApiException('too_large', Response::HTTP_REQUEST_ENTITY_TOO_LARGE),
-            'INPUT_005'                           => new WikiClientApiException('unsupported_media_type', Response::HTTP_UNSUPPORTED_MEDIA_TYPE),
-            'RATE_001', 'RATE_002', 'RATE_003'    => new WikiClientApiException('rate_limited', Response::HTTP_TOO_MANY_REQUESTS, [], $retry),
-            'COMMENT_001'                         => new WikiClientApiException('comment_limit', Response::HTTP_UNPROCESSABLE_ENTITY),
-            'COMMENT_002'                         => new WikiClientApiException('conflict', Response::HTTP_CONFLICT),
-            'IDEMP_001'                           => new WikiClientApiException('idempotency_in_flight', Response::HTTP_CONFLICT, [], $retry),
-            'IDEMP_002'                           => new WikiClientApiException('idempotency_mismatch', Response::HTTP_CONFLICT),
-            'IDEMP_003'                           => new WikiClientApiException('invalid_field', Response::HTTP_BAD_REQUEST, ['field' => WikiApiIdempotencyListener::HEADER]),
-            'IDEMP_004'                           => new WikiClientApiException('idempotency_unavailable', Response::HTTP_SERVICE_UNAVAILABLE, [], $retry),
-            'AUDIT_001'                           => new WikiClientApiException('audit_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
-            ConflictCode::RetrySafe->value        => $this->conflict(ConflictCode::RetrySafe, $refusal->status, $refusal->headers),
-            ConflictCode::Committed->value        => $this->conflict(ConflictCode::Committed, $refusal->status, $refusal->headers),
-            default                               => $this->byStatus($refusal->status),
+            // Spec 281 FR-018: a plan without the wiki is the module lost, as the resolver's signal.
+            'PLAN_001'                         => new WikiClientApiException('module_forbidden', Response::HTTP_FORBIDDEN, self::MODULE_FORBIDDEN_BODY),
+            'PLAN_002'                         => new WikiClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'limit']),
+            'INPUT_001'                        => new WikiClientApiException('invalid_json', Response::HTTP_BAD_REQUEST),
+            'INPUT_002'                        => new WikiClientApiException('invalid_field', Response::HTTP_BAD_REQUEST, ['field' => $this->field($refusal->getMessage())]),
+            'INPUT_003'                        => new WikiClientApiException('too_large', Response::HTTP_REQUEST_ENTITY_TOO_LARGE),
+            'INPUT_005'                        => new WikiClientApiException('unsupported_media_type', Response::HTTP_UNSUPPORTED_MEDIA_TYPE),
+            'RATE_001', 'RATE_002', 'RATE_003' => new WikiClientApiException('rate_limited', Response::HTTP_TOO_MANY_REQUESTS, [], $retry),
+            'COMMENT_001'                      => new WikiClientApiException('comment_limit', Response::HTTP_UNPROCESSABLE_ENTITY),
+            'COMMENT_002'                      => new WikiClientApiException('conflict', Response::HTTP_CONFLICT),
+            'IDEMP_001'                        => new WikiClientApiException('idempotency_in_flight', Response::HTTP_CONFLICT, [], $retry),
+            'IDEMP_002'                        => new WikiClientApiException('idempotency_mismatch', Response::HTTP_CONFLICT),
+            'IDEMP_003'                        => new WikiClientApiException('invalid_field', Response::HTTP_BAD_REQUEST, ['field' => WikiApiIdempotencyListener::HEADER]),
+            'IDEMP_004'                        => new WikiClientApiException('idempotency_unavailable', Response::HTTP_SERVICE_UNAVAILABLE, [], $retry),
+            'AUDIT_001'                        => new WikiClientApiException('audit_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
+            ConflictCode::RetrySafe->value     => $this->conflict(ConflictCode::RetrySafe, $refusal->status, $refusal->headers),
+            ConflictCode::Committed->value     => $this->conflict(ConflictCode::Committed, $refusal->status, $refusal->headers),
+            default                            => $this->byStatus($refusal->status),
         };
     }
 

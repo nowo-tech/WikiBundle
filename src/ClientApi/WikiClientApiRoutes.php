@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\ClientApi;
 use Nowo\WikiBundle\Api\Security\WikiApiGuard;
 use Nowo\WikiBundle\ClientApi\Controller\WikiClientApiController;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
+use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
 
 /**
@@ -25,10 +26,11 @@ final class WikiClientApiRoutes
     /**
      * name => [path after the prefix, controller method, HTTP method, scopes].
      *
-     * @var array<string, array{0: string, 1: string, 2: string, 3: list<string>}>
+     * @var array<string, array{0: string, 1: string, 2: string, 3: list<string>}> (no scope: `POST logout`)
      */
     public const ROUTES = [
         'me'             => ['/me', 'me', 'GET', self::READ],
+        'logout'         => ['/logout', 'logout', 'POST', WikiClientApiListener::NO_SCOPE],
         'wikis'          => ['/wikis', 'wikis', 'GET', self::READ],
         'wiki'           => ['/wikis/{wiki}', 'wiki', 'GET', self::READ],
         'pages'          => ['/wikis/{wiki}/pages', 'pages', 'GET', self::READ],
@@ -52,10 +54,11 @@ final class WikiClientApiRoutes
      * @var array<string, string>
      */
     public const REQUIREMENTS = [
-        'wiki'    => WikiApiGuard::SLUG_ROUTE,
-        'page'    => WikiApiGuard::UUID,
-        'file'    => WikiApiGuard::UUID,
-        'thread'  => '[A-Za-z0-9_-]{1,64}',
-        'comment' => '[A-Za-z0-9_-]{1,64}',
+        'wiki' => WikiApiGuard::SLUG_ROUTE,
+        'page' => WikiApiGuard::UUID,
+        'file' => WikiApiGuard::UUID,
+        // Thread and comment ids are uuids (the REST API keeps its wider pattern).
+        'thread'  => WikiApiGuard::UUID,
+        'comment' => WikiApiGuard::UUID,
     ];
 }

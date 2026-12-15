@@ -34,6 +34,7 @@ abstract class ClientApiTestCase extends ApiTestCase
         'principal_resolver' => 'app.client_host',
         'context_policy'     => 'app.client_host',
         'web_url_resolver'   => 'app.client_host',
+        'token_revoker'      => 'app.client_host',
     ]];
 
     protected function setUp(): void

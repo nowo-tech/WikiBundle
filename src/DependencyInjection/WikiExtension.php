@@ -46,6 +46,7 @@ use Nowo\WikiBundle\Backlink\WikiPageReferenceIndex;
 use Nowo\WikiBundle\Backlink\WikiPageReferenceListener;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientContextPolicyInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
 use Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver;
 use Nowo\WikiBundle\Collaboration\DoctrineWikiCollabStateStore;
@@ -104,6 +105,7 @@ use Nowo\WikiBundle\Markdown\WikiMarkdownReferenceExtractor;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
+use Nowo\WikiBundle\Markdown\WikiViewerMarkdownView;
 use Nowo\WikiBundle\Member\NullWikiMemberBadgeProvider;
 use Nowo\WikiBundle\Member\WikiMemberBadgeProviderInterface;
 use Nowo\WikiBundle\Member\WikiMemberBadges;
@@ -882,7 +884,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerClientApi(ContainerBuilder $container, YamlFileLoader $loader, array $config): void
     {
-        /** @var array{principal_resolver: string|null, context_policy: string|null, web_url_resolver: string|null, prefix: string, context_header: string} $client */
+        /** @var array{principal_resolver: string|null, context_policy: string|null, token_revoker: string|null, web_url_resolver: string|null, prefix: string, context_header: string} $client */
         $client = $config['client_api'];
         if (!is_string($client['principal_resolver']) || $client['principal_resolver'] === '') {
             return;
@@ -901,6 +903,11 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
 
         $container->setParameter('nowo_wiki.client_api.prefix', $client['prefix']);
         $container->setParameter('nowo_wiki.client_api.context_header', $client['context_header']);
+        $revoker = is_string($client['token_revoker']) && $client['token_revoker'] !== '' ? $client['token_revoker'] : null;
+        $container->setParameter('nowo_wiki.client_api.server_logout', $revoker !== null);
+        if ($revoker !== null) {
+            $container->setAlias(WikiClientTokenRevokerInterface::class, $revoker);
+        }
         $loader->load('services_client_api.yaml');
         $container->setAlias(WikiClientPrincipalResolverInterface::class, $client['principal_resolver']);
         $container->setAlias(WikiClientContextPolicyInterface::class, $client['context_policy']);
@@ -1000,6 +1007,11 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if ($filePreviews) {
             $container->setDefinition(WikiFilePreviewFrames::class, (new Definition(WikiFilePreviewFrames::class))
                 ->addTag('kernel.reset', ['method' => 'reset']));
+        }
+
+        // 2.10.0: plain-URL host files of the viewer view point to the client API's download.
+        if ($container->hasDefinition(WikiViewerMarkdownView::class)) {
+            $container->getDefinition(WikiViewerMarkdownView::class)->setArgument('$hostSchemes', new Reference(HostSchemes::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
         }
 
         // 1.40 (owner O3): `Title › Section text` labels of page links, for pages resolved for the viewer in this render.

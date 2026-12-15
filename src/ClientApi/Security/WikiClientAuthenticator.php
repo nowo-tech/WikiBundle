@@ -59,8 +59,10 @@ use const FILTER_VALIDATE_IP;
  *    ({@see self::ATTRIBUTE}).
  *
  * Anything else (no token, unknown, expired, revoked, another family) answers `401 invalid_token` with
- * `WWW-Authenticate: Bearer`, never a redirect, counts a failed token for the IP (`registerFailedToken()`) and dispatches
- * {@see WikiClientApiDeniedEvent}. Cookies and sessions are never read. Stateless: nothing of a request is kept on the
+ * `WWW-Authenticate: Bearer`, never a redirect, counts a failed token for the IP (`registerFailedToken()`; a request
+ * without an `Authorization` header is not counted) and dispatches {@see WikiClientApiDeniedEvent}. On `POST logout` a
+ * token the resolver refuses answers the logout's `204` instead (nothing to revoke; counted and reported as
+ * `logout_unknown_token`), so a retry after a lost answer is harmless and no answer tells a live token from a dead one. Cookies and sessions are never read. Stateless: nothing of a request is kept on the
  * service.
  */
 final class WikiClientAuthenticator extends AbstractAuthenticator implements AuthenticationEntryPointInterface
@@ -73,6 +75,12 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
 
     /** Longest Bearer token passed to the resolver (bytes). */
     public const MAX_TOKEN_LENGTH = 4096;
+
+    /** The denied-event reason of a logout whose token the resolver refused (answered 204, nothing revoked). */
+    public const REASON_LOGOUT_UNKNOWN_TOKEN = 'logout_unknown_token';
+
+    /** The message of a logout whose token the resolver refused. */
+    private const NOTHING_TO_REVOKE = 'nothing_to_revoke';
 
     /** Longest context header passed on (bytes); a longer one is `invalid_context` later. */
     public const MAX_CONTEXT_LENGTH = 128;
@@ -107,6 +115,12 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
         }
         $bearer = self::bearer($request);
         if ($bearer === null) {
+            // A malformed credential (not Bearer, blank, too long) counts as a failed token; no header at all does not.
+            if ($request->headers->has('Authorization')) {
+                // @igor-ignore - Failed-token counter is meant to persist across requests (host rate limiter storage).
+                $this->rateLimiter->registerFailedToken((string) $request->getClientIp());
+            }
+
             throw new CustomUserMessageAuthenticationException('invalid_token');
         }
         $header = $request->headers->get($this->contextHeader);
@@ -126,7 +140,8 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
             // @igor-ignore - Failed-token counter is meant to persist across requests (host rate limiter storage).
             $this->rateLimiter->registerFailedToken((string) $request->getClientIp());
 
-            throw new CustomUserMessageAuthenticationException('invalid_token');
+            // A logout with an unknown, expired or revoked token answers the same 204 as a real one (never an oracle).
+            throw new CustomUserMessageAuthenticationException($request->attributes->get(WikiClientApiListener::ROUTE_SCOPE) === WikiClientApiListener::NO_SCOPE ? self::NOTHING_TO_REVOKE : 'invalid_token');
         }
         $user = WikiUserRefs::securityUser($principal->user);
         $request->attributes->set(self::ATTRIBUTE, $principal);
@@ -152,6 +167,12 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
 
             return new JsonResponse($refusal->body(), $refusal->status, $refusal->headers + ['Cache-Control' => 'no-store, private']);
         }
+        if ($exception->getMessageKey() === self::NOTHING_TO_REVOKE) {
+            // Nothing to sign out: the same 204, counted against the IP above and reported, so probing is visible.
+            $this->events?->dispatch(new WikiClientApiDeniedEvent(self::REASON_LOGOUT_UNKNOWN_TOKEN, null, null, $network), WikiEvents::CLIENT_API_DENIED);
+
+            return self::signedOut();
+        }
         $this->events?->dispatch(new WikiClientApiDeniedEvent('invalid_token', null, null, $network), WikiEvents::CLIENT_API_DENIED);
 
         return self::invalidToken();
@@ -160,6 +181,12 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
     public function start(Request $request, ?AuthenticationException $authException = null): JsonResponse
     {
         return self::invalidToken();
+    }
+
+    /** The answer of `POST logout`: `204` with no body. */
+    public static function signedOut(): Response
+    {
+        return new Response(null, Response::HTTP_NO_CONTENT, ['Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     /** `401 invalid_token` with `WWW-Authenticate: Bearer`. */

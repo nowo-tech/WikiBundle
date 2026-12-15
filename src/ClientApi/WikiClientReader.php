@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\ClientApi;
 
 use DateTimeImmutable;
+use LogicException;
 use Nowo\WikiBundle\Api\Hook\WikiApiUsersInterface;
 use Nowo\WikiBundle\Api\Operation\WikiApiComments;
 use Nowo\WikiBundle\Api\Operation\WikiApiDelegatedOperations;
@@ -26,6 +27,7 @@ use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface;
 use Nowo\WikiBundle\User\WikiUsers;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -65,6 +67,8 @@ final readonly class WikiClientReader
         private WikiAuthorLabel $labels,
         private string $prefix,
         private ?WikiUsers $directory = null,
+        private ?WikiCommentRepositoryInterface $commentRepository = null,
+        private bool $serverLogout = false,
     ) {
     }
 
@@ -81,7 +85,7 @@ final readonly class WikiClientReader
             'scopes'      => $call->client->scopes,
             'context'     => $call->contextKey,
             'contexts'    => array_map(static fn (WikiClientContext $context): array => $context->toArray(), $this->contexts->contextsFor($call->client)),
-            'features'    => ['comments' => $this->commentsEnabled(), 'comment_writes' => $this->commentsEnabled() && $call->client->hasScope(WikiClientPrincipal::SCOPE_COMMENT)],
+            'features'    => ['comments' => $this->commentsEnabled(), 'comment_writes' => $this->commentsEnabled() && $call->client->hasScope(WikiClientPrincipal::SCOPE_COMMENT), 'server_logout' => $this->serverLogout],
         ];
     }
 
@@ -189,6 +193,10 @@ final readonly class WikiClientReader
         $links         = $this->fileLinks($request, $wiki->slug);
         $threads       = [];
         foreach ($all['threads'] as $thread) {
+            // Spec 281: page-level threads only; inline (anchored) ones stay in the web editor.
+            if (!$thread->isPageLevel()) {
+                continue;
+            }
             $threads[] = $this->thread($call, $wiki, $page, $thread, $all['comments'][$thread->getId()] ?? [], $mayChange, $links);
         }
 
@@ -207,6 +215,9 @@ final readonly class WikiClientReader
         [$wiki, $page] = $this->commentPage($call, $slug, $pageId);
         $user          = WikiUserRefs::securityUser($call->principal->userRef());
         $one           = $this->comments->call(fn (): array => $this->comments->service()->threadEntity($user, $page->getSpace(), $page, $threadId));
+        if (!$one['thread']->isPageLevel()) {
+            throw WikiApiRefusal::notFound();
+        }
 
         return $this->thread($call, $wiki, $page, $one['thread'], $one['comments'], $this->mayChangeOwn($call, $wiki, $page), $this->fileLinks($request, $wiki->slug));
     }
@@ -219,7 +230,14 @@ final readonly class WikiClientReader
      */
     public function file(WikiClientCall $call, string $slug, string $fileUuid): Response
     {
-        return $this->files->download($call->principal, $slug, $fileUuid);
+        $response = $this->files->download($call->principal, $slug, $fileUuid);
+        // Spec 281: the bytes as a 2xx, never a redirect (a storage URL must not reach the client). A files hook that
+        // answers anything else is a host error: fail closed (500, logged by class).
+        if (!$response->isSuccessful()) {
+            throw new LogicException('The wiki files hook must stream the file (2xx), never redirect.');
+        }
+
+        return $response;
     }
 
     /**
@@ -230,14 +248,37 @@ final readonly class WikiClientReader
      *
      * @return array{0: WikiApiWiki, 1: WikiPage}
      */
-    public function commentPage(WikiClientCall $call, string $slug, string $pageId): array
+    public function commentPage(WikiClientCall $call, string $slug, string $pageId, ?string $threadId = null, ?string $commentId = null): array
     {
         $this->comments->service();
         $wiki = $this->guard->wiki($call->principal, $slug);
         $page = $this->guard->page($call->principal, $wiki, $pageId);
         $this->guard->require($call->principal, WikiAction::ViewComments, $page->getSpace(), $page);
+        if ($threadId !== null) {
+            $user = WikiUserRefs::securityUser($call->principal->userRef());
+            $this->pageLevel($this->comments->call(fn (): array => $this->comments->service()->threadEntity($user, $page->getSpace(), $page, $threadId))['thread']);
+        }
+        if ($commentId !== null) {
+            $comment = $this->commentRepository?->comment($page, $commentId);
+            // An unknown comment is left to the write, which answers its own 404.
+            if ($comment instanceof WikiComment) {
+                $this->pageLevel($comment->getThread());
+            }
+        }
 
         return [$wiki, $page];
+    }
+
+    /**
+     * Spec 281: the client API never reads nor writes an inline (anchored) thread: it does not exist here (404).
+     *
+     * @throws WikiApiRefusal
+     */
+    private function pageLevel(WikiCommentThread $thread): void
+    {
+        if (!$thread->isPageLevel()) {
+            throw WikiApiRefusal::notFound();
+        }
     }
 
     /**
@@ -363,7 +404,8 @@ final readonly class WikiClientReader
     /** The absolute file links of a render of this wiki's pages and comments. */
     private function fileLinks(Request $request, string $slug): WikiClientFileLinks
     {
-        return new WikiClientFileLinks($request->getSchemeAndHttpHost() . $this->prefix, $slug);
+        // The request's scheme, host and base path (behind a proxy: trusted_proxies / trusted_headers, so the scheme is https).
+        return new WikiClientFileLinks($request->getUriForPath($this->prefix), $slug);
     }
 
     private function text(mixed $value): string

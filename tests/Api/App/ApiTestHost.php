@@ -84,18 +84,19 @@ final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirecto
 
     public static function reset(): void
     {
-        self::$tokens         = [];
-        self::$wikis          = [];
-        self::$grants         = [];
-        self::$hiddenPages    = [];
-        self::$noPlan         = [];
-        self::$rateLimited    = false;
-        self::$ipBlocked      = false;
-        self::$failedIps      = [];
-        self::$provisioned    = [];
-        self::$race           = null;
-        self::$raceOnView     = null;
-        ApiTestFiles::$stored = [];
+        self::$tokens           = [];
+        self::$wikis            = [];
+        self::$grants           = [];
+        self::$hiddenPages      = [];
+        self::$noPlan           = [];
+        self::$rateLimited      = false;
+        self::$ipBlocked        = false;
+        self::$failedIps        = [];
+        self::$provisioned      = [];
+        self::$race             = null;
+        self::$raceOnView       = null;
+        ApiTestFiles::$stored   = [];
+        ApiTestFiles::$redirect = false;
     }
 
     public function authenticate(Request $request): WikiApiPrincipal|WikiApiAuthFailure

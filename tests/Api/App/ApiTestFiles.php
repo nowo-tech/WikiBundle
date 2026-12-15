@@ -12,6 +12,7 @@ use Nowo\WikiBundle\Api\WikiApiRefusal;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Port\Internal\WikiApiFilesInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 use function count;
@@ -27,6 +28,9 @@ final class ApiTestFiles implements WikiApiFilesInterface
 {
     /** @var array<string, string> uuid => file name */
     public static array $stored = [];
+
+    /** 2.10.0: the download answers a redirect to the storage. */
+    public static bool $redirect = false;
 
     /** @var array<string, string> 1.25: uuid => slug of the wiki the file belongs to ({@see ApiHostFiles}) */
     public static array $wikis = [];
@@ -54,6 +58,10 @@ final class ApiTestFiles implements WikiApiFilesInterface
 
     public function download(WikiApiPrincipal $principal, WikiApiWiki $wiki, string $fileUuid): ?Response
     {
+        // 2.10.0: an internal files hook that redirects (the client API refuses to pass it on).
+        if (self::$redirect) {
+            return new RedirectResponse('https://storage.example/signed?sig=x');
+        }
         // 2.10.0: a file known to belong to another wiki is not this wiki's (the client API's file reach).
         if (isset(self::$wikis[$fileUuid]) && self::$wikis[$fileUuid] !== $wiki->slug) {
             return null;

@@ -30,6 +30,11 @@ interface WikiApiFileStoreInterface
     /** @throws WikiApiRefusal a refusal stores nothing */
     public function upload(WikiApiPrincipal $principal, WikiApiWiki $wiki, WikiApiUpload $file): WikiApiUploadedFile;
 
-    /** The file, for readers of that wiki only; null: not one of this wiki's files (404). */
+    /**
+     * The file, for readers of that wiki only; null: not one of this wiki's files (404).
+     *
+     * The bundle streams the bytes itself (`200`, an attachment): a download is never a redirect to the storage, so a
+     * signed storage URL never reaches the client and the client API (2.10.0) can promise a `2xx` with the bytes.
+     */
     public function download(WikiApiPrincipal $principal, WikiApiWiki $wiki, string $fileUuid): ?WikiApiDownload;
 }

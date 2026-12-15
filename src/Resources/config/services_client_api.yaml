@@ -38,9 +38,18 @@ services:
         arguments:
             $prefix: '%nowo_wiki.client_api.prefix%'
             $directory: '@?Nowo\WikiBundle\User\WikiUsers'
+            $commentRepository: '@?Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface'
+            $serverLogout: '%nowo_wiki.client_api.server_logout%'
+
+    # POST logout; the revoker is aliased by WikiExtension with client_api.token_revoker only.
+    Nowo\WikiBundle\ClientApi\WikiClientLogout:
+        arguments:
+            $revoker: '@?Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface'
+            $events: '@?event_dispatcher'
 
     Nowo\WikiBundle\ClientApi\Controller\WikiClientApiController:
         public: true
         tags: ['controller.service_arguments']
         arguments:
             $maxBodyBytes: '%nowo_wiki.api.max_body_bytes%'
+            $logout: '@Nowo\WikiBundle\ClientApi\WikiClientLogout'

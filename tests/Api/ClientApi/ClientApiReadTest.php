@@ -22,7 +22,7 @@ final class ClientApiReadTest extends ClientApiTestCase
         self::assertSame(['wiki:read', 'wiki:comment'], $body['scopes']);
         self::assertSame('org:one', $body['context']);
         self::assertSame([['key' => 'org:one', 'label' => 'Context org:one'], ['key' => 'org:two', 'label' => 'Context org:two']], $body['contexts']);
-        self::assertSame(['comments' => true, 'comment_writes' => true], $body['features']);
+        self::assertSame(['comments' => true, 'comment_writes' => true, 'server_logout' => true], $body['features']);
         self::assertSame('no-store, private', $response->headers->get('Cache-Control'));
         self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
         self::assertSame([], $response->headers->getCookies());
