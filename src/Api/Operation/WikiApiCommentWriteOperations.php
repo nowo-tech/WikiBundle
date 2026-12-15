@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Api\Operation;
 
+use Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy;
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\Api\Security\WikiApiGuard;
 use Nowo\WikiBundle\Api\Serializer\WikiApiContent;
 use Nowo\WikiBundle\Api\Value\WikiApiWiki;
@@ -24,6 +26,9 @@ use Nowo\WikiBundle\Service\WikiEventDeferral;
  * comments at Edit; deleting anyone's comment and whole threads only at Full with `ModerateComments`. New threads are
  * page-level: inline anchors need the editor's position data and stay in the UI (FR-035). Others' comments are never
  * edited through the API.
+ *
+ * 2.8: starting a thread and replying take the level from {@see WikiApiCommentLevelPolicyInterface} (default: Edit,
+ * and Read with `api.read_level_comments`); every other check stays.
  */
 final readonly class WikiApiCommentWriteOperations
 {
@@ -34,6 +39,7 @@ final readonly class WikiApiCommentWriteOperations
         private WikiApiAudit $audit,
         private WikiEventDeferral $deferral,
         private ?WikiCommentRepositoryInterface $repository = null,
+        private ?WikiApiCommentLevelPolicyInterface $levelPolicy = null,
     ) {
     }
 
@@ -46,7 +52,7 @@ final readonly class WikiApiCommentWriteOperations
      */
     public function create(WikiApiPrincipal $principal, string $slug, string $pageId, WikiApiInput $input): array
     {
-        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment);
+        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment, true);
         $body          = $input->string('body', true) ?? '';
         $input->ignore('anchor');
         $this->audit->requireAudit();
@@ -66,7 +72,7 @@ final readonly class WikiApiCommentWriteOperations
      */
     public function reply(WikiApiPrincipal $principal, string $slug, string $pageId, string $threadId, WikiApiInput $input): array
     {
-        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment);
+        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment, true);
         $body          = $input->string('body', true) ?? '';
         $this->audit->requireAudit();
         $this->comments->call(fn (): array => $this->deferral->run(fn (): array => $this->comments->service()->reply(WikiUserRefs::securityUser($principal->userRef()), $page->getSpace(), $page, $threadId, $body)));
@@ -161,21 +167,27 @@ final readonly class WikiApiCommentWriteOperations
     /**
      * The page a comment write targets: reach, the archived wiki, then level and person for the action.
      *
+     * @param bool $byPolicy 2.8: the level comes from the comment level policy (start a thread, reply), else from the
+     *                       fixed table ({@see WikiApiCapability::allows()})
+     *
      * @throws WikiApiRefusal
      *
      * @return array{0: WikiApiWiki, 1: WikiPage}
      */
-    private function target(WikiApiPrincipal $principal, string $slug, string $pageId, WikiAction $action): array
+    private function target(WikiApiPrincipal $principal, string $slug, string $pageId, WikiAction $action, bool $byPolicy = false): array
     {
         $this->comments->service();
         $wiki = $this->guard->wiki($principal, $slug);
         $page = $this->guard->page($principal, $wiki, $pageId);
         $this->guard->requireWritable($wiki);
-        if (!WikiApiCapability::allows($principal->level, $action)) {
+        $allowed = $byPolicy
+            ? ($this->levelPolicy ?? new ConfiguredWikiApiCommentLevelPolicy())->allowsComment($principal, $wiki)
+            : WikiApiCapability::allows($principal->level, $action);
+        if (!$allowed) {
             throw WikiApiRefusal::levelRefused();
         }
         $this->guard->require($principal, WikiAction::ViewComments, $page->getSpace(), $page);
-        $this->guard->require($principal, $action, $page->getSpace(), $page);
+        $this->guard->requirePerson($principal, $action, $page->getSpace(), $page);
 
         return [$wiki, $page];
     }

@@ -187,6 +187,17 @@ final readonly class WikiApiGuard
         if (!WikiApiCapability::allows($principal->level, $action)) {
             throw WikiApiRefusal::levelRefused();
         }
+        $this->requirePerson($principal, $action, $space, $page);
+    }
+
+    /**
+     * 2.8: the person only (the space checker and the role gate the UI asks for `$action`), for a caller that decided
+     * the level itself (the comment level policy).
+     *
+     * @throws WikiApiRefusal
+     */
+    public function requirePerson(WikiApiPrincipal $principal, WikiAction $action, WikiSpace $space, ?WikiPage $page = null): void
+    {
         if (!$this->roleAllows($principal, $action) || !$this->checker->isGranted(WikiUserRefs::securityUser($principal->userRef()), $action, $space, $page)) {
             throw WikiApiRefusal::permissionRefused();
         }

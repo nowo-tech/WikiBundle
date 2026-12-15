@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Unit\DependencyInjection;
 
 use LogicException;
+use Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiPlanGate;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiRateLimiter;
 use Nowo\WikiBundle\Api\Hook\NullWikiApiUsers;
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiRateLimiterInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiUsersInterface;
@@ -59,11 +61,18 @@ final class WikiExtensionApiTest extends TestCase
         self::assertTrue($container->getDefinition(WikiApiGuard::class)->isPublic());
         self::assertSame('/api/kb', $container->getDefinition(WikiRouteLoader::class)->getArgument('$apiPrefix'));
         self::assertSame(1048576, $container->getParameter('nowo_wiki.api.max_body_bytes'));
+        // 2.8: comments keep the Edit level unless the host opts in, and the default policy follows the option.
+        self::assertFalse($container->getParameter('nowo_wiki.api.read_level_comments'));
+        self::assertSame(ConfiguredWikiApiCommentLevelPolicy::class, (string) $container->getAlias(WikiApiCommentLevelPolicyInterface::class));
+        self::assertSame('%nowo_wiki.api.read_level_comments%', $container->getDefinition(ConfiguredWikiApiCommentLevelPolicy::class)->getArgument('$readLevelComments'));
 
         $hosted = $this->load(['enabled' => true, 'hooks' => ['authenticator' => 'a', 'directory' => 'd', 'rate_limiter' => 'r', 'plan_gate' => 'p', 'users' => 'u']]);
         self::assertSame('r', (string) $hosted->getAlias(WikiApiRateLimiterInterface::class));
         self::assertSame('p', (string) $hosted->getAlias(WikiApiPlanGateInterface::class));
         self::assertSame('u', (string) $hosted->getAlias(WikiApiUsersInterface::class));
+        $commenting = $this->load(['enabled' => true, 'read_level_comments' => true, 'hooks' => ['authenticator' => 'a', 'directory' => 'd', 'comment_level' => 'app.comment_level']]);
+        self::assertTrue($commenting->getParameter('nowo_wiki.api.read_level_comments'));
+        self::assertSame('app.comment_level', (string) $commenting->getAlias(WikiApiCommentLevelPolicyInterface::class));
 
         // The bundle's idempotency table only with its own store.
         self::assertTrue($container->getDefinition(WikiMetadataListener::class)->getArgument('$apiIdempotencyEnabled'));

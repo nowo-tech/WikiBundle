@@ -13,6 +13,7 @@ listener or parameter, and adds no table. The full contract is [`openapi.yaml`](
 - [Access](#access)
 - [Bodies](#bodies)
 - [Endpoints](#endpoints)
+  - [Comment levels](#comment-levels)
 - [Creating a page](#creating-a-page)
 - [Saving a page](#saving-a-page)
 - [Idempotency](#idempotency)
@@ -41,6 +42,7 @@ nowo_wiki:
         quota_listener_required: true
         max_body_bytes: 1048576
         search_candidates: 500
+        read_level_comments: false      # 2.8: true lets Read tokens start threads and reply
         hooks:
             authenticator: App\Api\WikiApiAuthenticator
             directory: App\Wiki\Api\WikiApiDirectory
@@ -50,6 +52,7 @@ nowo_wiki:
             wiki_management: App\Wiki\Api\WikiApiManagement
             files: App\Files\Api\WikiApiFiles
             idempotency_store: ~
+            comment_level: ~            # 2.8: WikiApiCommentLevelPolicyInterface
 ```
 
 The build refuses `api.enabled` in three cases:
@@ -71,6 +74,7 @@ The bundle stores no tokens. Each hook is an interface in `Nowo\WikiBundle\Api\H
 | `wiki_management` | `WikiApiWikiManagementInterface`: the owner key of a new wiki, then create; rename, archive and unarchive wikis | 403 `WIKI_001` |
 | `files` | `WikiApiFileStoreInterface`: list, upload and download, with every check of the file | No files (403 `FILE_001`, empty lists) |
 | `idempotency_store` | `WikiApiIdempotencyStoreInterface` | The bundle's table |
+| `comment_level` (2.8) | `WikiApiCommentLevelPolicyInterface`: the level step of starting a thread and replying ([Comment levels](#comment-levels)) | `api.read_level_comments` decides |
 
 Every operation is a public service in `Nowo\WikiBundle\Api\Operation`: `WikiApiWikiOperations`,
 `WikiApiPageReadOperations`, `WikiApiRevisionOperations`, `WikiApiSearchOperations`,
@@ -114,7 +118,8 @@ this order, and the first one that fails answers:
 | `WikiAction` | Read | Edit | Full |
 |---|---|---|---|
 | View, History, ViewComments | yes | yes | yes |
-| Create, Edit, Comment, ResolveComment | no | yes | yes |
+| Create, Edit, ResolveComment | no | yes | yes |
+| Comment | no (yes for new threads and replies with `api.read_level_comments`, 2.8) | yes | yes |
 | Archive | no | own pages | any page |
 | Delete (2.4: the trash, `trash.enabled`) | no | own pages | any page |
 | Restore, ModerateComments, Manage | no | no | yes |
@@ -197,7 +202,8 @@ Write provenance (spec 234, additive fields; see [USAGE](USAGE.md#member-badges-
 | `POST …/revisions/{number}/restore` | Full |
 | `GET /search?q=&wiki=` | Read |
 | `GET …/threads`, `GET …/threads/{thread}` | Read |
-| `POST …/threads`, `POST …/threads/{thread}/comments`, `PATCH …/threads/{thread}`, `PATCH …/comments/{comment}` (your own) | Edit |
+| `POST …/threads`, `POST …/threads/{thread}/comments` | Edit (2.8: Read with `api.read_level_comments`, or as `api.hooks.comment_level` decides) |
+| `PATCH …/threads/{thread}`, `PATCH …/comments/{comment}` (your own) | Edit |
 | `DELETE …/comments/{comment}` | Edit for your own comments, Full with `ModerateComments` for anyone's |
 | `DELETE …/threads/{thread}` | Full with `ModerateComments` |
 | `GET …/pages/{page}/files`, `GET /wikis/{wiki}/files/{file}` (host hook) | Read |
@@ -224,6 +230,52 @@ against the page, its ancestors and its space. Each request reads at most `api.s
 
 **Comments.** New threads are page-level; an `anchor` field is answered with a `not_supported` warning. Other people's
 comments are never edited through the API.
+
+### Comment levels
+
+The level each comment write needs (2.8). The person's rights, reach, the page, an archived wiki (`WIKI_002`),
+`ViewComments` and the audit apply at every level; the level only decides whether the token may ask.
+
+| Comment write | Read | Edit | Full |
+|---|---|---|---|
+| Read threads (`GET …/threads`, `GET …/threads/{thread}`) | yes | yes | yes |
+| Start a thread (`POST …/threads`) | with `api.read_level_comments` | yes | yes |
+| Reply (`POST …/threads/{thread}/comments`) | with `api.read_level_comments` | yes | yes |
+| Resolve or reopen (`PATCH …/threads/{thread}`) | no | yes | yes |
+| Edit your own comment (`PATCH …/comments/{comment}`) | no | yes | yes |
+| Delete your own comment (`DELETE …/comments/{comment}`) | no | yes | yes |
+| Edit someone else's comment | no | no | no |
+| Delete someone else's comment | no | no | with `ModerateComments` |
+| Delete a thread (`DELETE …/threads/{thread}`) | no | no | with `ModerateComments` |
+
+A refused level answers 403 `TOKEN_001`; a refused person 403 `ACCESS_002`.
+
+`api.read_level_comments` (default `false`, the 1.24 table) lets a Read token start threads and reply where its person
+may comment (`Comment` granted by the space checker, and the role gate). Use it when everyone who may read a page may
+also ask on it.
+
+To decide per channel or per wiki, implement `WikiApiCommentLevelPolicyInterface` and name it in
+`api.hooks.comment_level`. It replaces the option and answers the level step of `POST …/threads` and
+`POST …/threads/{thread}/comments` (and of `WikiApiCommentWriteOperations::create()` / `reply()` in process). The
+default, `ConfiguredWikiApiCommentLevelPolicy`, follows the option. Every other comment write ignores the hook.
+
+```php
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
+use Nowo\WikiBundle\Api\Value\WikiApiWiki;
+use Nowo\WikiBundle\Api\WikiApiLevel;
+use Nowo\WikiBundle\Api\WikiApiPrincipal;
+
+final class McpReadersComment implements WikiApiCommentLevelPolicyInterface
+{
+    public function allowsComment(WikiApiPrincipal $principal, WikiApiWiki $wiki): bool
+    {
+        // Read tokens comment through the in-process MCP channel only; REST keeps Edit.
+        return $principal->level !== WikiApiLevel::Read || $principal->channel === 'mcp';
+    }
+}
+```
+
+Keep the hook stateless across requests (worker mode): decide from its arguments and request-scoped services only.
 
 **Creating a wiki.** The hook names the new wiki's owner key. If that owner is outside the token's *where*, the answer is
 404 and nothing is created. The token that creates a restricted wiki gets it back in the answer. After that, the usual
