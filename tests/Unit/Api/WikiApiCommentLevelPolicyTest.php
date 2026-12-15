@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Unit\Api;
 
+use InvalidArgumentException;
 use Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy;
 use Nowo\WikiBundle\Api\Value\WikiApiWiki;
 use Nowo\WikiBundle\Api\WikiApiCapability;
@@ -14,6 +15,8 @@ use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
 use PHPUnit\Framework\TestCase;
+
+use function str_repeat;
 
 /**
  * 2.8 (WK-API-READ-COMMENT): `api.read_level_comments` opens `Comment` to Read tokens and nothing else.
@@ -49,6 +52,21 @@ final class WikiApiCommentLevelPolicyTest extends TestCase
         self::assertTrue($on->allowsComment($this->principal(WikiApiLevel::Read), $wiki));
         self::assertTrue($on->allowsComment($this->principal(WikiApiLevel::Read, 'mcp'), $wiki));
         self::assertTrue($on->allowsComment($this->principal(WikiApiLevel::Edit), $wiki));
+    }
+
+    public function testThePrincipalChannelIsALowercaseSlug(): void
+    {
+        foreach (['api', 'mcp', 'cli', 'web', 'a', 'my_agent-2', 'a' . str_repeat('b', 31)] as $channel) {
+            self::assertSame($channel, $this->principal(WikiApiLevel::Read, $channel)->channel);
+        }
+        foreach (['', 'MCP', 'Api', '2mcp', '-mcp', '_mcp', 'mcp ', ' mcp', "mcp\n", 'mc p', 'mcp/rest', 'mcp.x', 'é', 'a' . str_repeat('b', 32)] as $channel) {
+            try {
+                $this->principal(WikiApiLevel::Read, $channel);
+                self::fail('Channel accepted: ' . $channel);
+            } catch (InvalidArgumentException $e) {
+                self::assertStringContainsString('lowercase slug', $e->getMessage());
+            }
+        }
     }
 
     private function principal(WikiApiLevel $level, string $channel = 'api'): WikiApiPrincipal

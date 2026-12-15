@@ -360,7 +360,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thread and replying, per channel (`WikiApiPrincipal::$channel`, `api` or `mcp`) or per wiki. It replaces the option;
   the default `ConfiguredWikiApiCommentLevelPolicy` follows it. The other comment writes never ask it.
 - `WikiApiCapability::allows()` takes an optional `$readLevelComments` (default `false`) that opens only `Comment` to
-  Read; `WikiApiGuard::requirePerson()` checks the person without the level.
+  Read; `WikiApiGuard::requirePersonAfterLevel()` (`@internal`) checks the person after a level check of the caller's
+  own and is never the only gate.
+- When `api.hooks.comment_level` is set, `api.read_level_comments` is ignored.
+- `WikiApiPrincipal::of()` refuses a channel that is not a lowercase slug (`^[a-z][a-z0-9_-]{0,31}$`) with an
+  `InvalidArgumentException` (audit ZKP-L-2).
 - API docs: a level table for every comment write ([API › Comment levels](API.md#comment-levels)).
 
 ## [2.7.0] - 2026-12-14

@@ -177,7 +177,8 @@ php bin/console cache:clear
 (`WikiApiCommentWriteOperations::create()` / `reply()`) wherever their person may comment; resolving, editing or
 deleting one's own comment stay at Edit and moderation at Full. To decide per channel (REST versus an in-process MCP
 caller) or per wiki, name a `WikiApiCommentLevelPolicyInterface` service in `api.hooks.comment_level` instead: it
-replaces the option. A caller that repeated the comment checks itself to let Read tokens comment can now call the
+replaces the option. Set `WikiApiPrincipal::$channel` in your authenticator or in-process caller, never from request
+input; `WikiApiPrincipal::of()` now refuses a channel that is not a lowercase slug (`^[a-z][a-z0-9_-]{0,31}$`). A caller that repeated the comment checks itself to let Read tokens comment can now call the
 operations and drop its copy. Reword any token-form hint that says Read tokens cannot comment. See
 [API › Comment levels](API.md#comment-levels).
 

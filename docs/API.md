@@ -277,6 +277,11 @@ final class McpReadersComment implements WikiApiCommentLevelPolicyInterface
 
 Keep the hook stateless across requests (worker mode): decide from its arguments and request-scoped services only.
 
+`WikiApiPrincipal::$channel` must be set by your authenticator or your in-process caller, from where the request
+came in (the REST firewall, your MCP server). Never take it from request input: no header, query parameter or token
+claim the client chooses, or any token could claim the channel your policy trusts. `WikiApiPrincipal::of()` accepts a
+lowercase slug only (`^[a-z][a-z0-9_-]{0,31}$`) and throws `InvalidArgumentException` on anything else.
+
 **Creating a wiki.** The hook names the new wiki's owner key. If that owner is outside the token's *where*, the answer is
 404 and nothing is created. The token that creates a restricted wiki gets it back in the answer. After that, the usual
 reach applies: a restricted wiki must be named in *where*.

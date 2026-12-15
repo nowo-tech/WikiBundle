@@ -187,7 +187,7 @@ final readonly class WikiApiCommentWriteOperations
             throw WikiApiRefusal::levelRefused();
         }
         $this->guard->require($principal, WikiAction::ViewComments, $page->getSpace(), $page);
-        $this->guard->requirePerson($principal, $action, $page->getSpace(), $page);
+        $this->guard->requirePersonAfterLevel($principal, $action, $page->getSpace(), $page);
 
         return [$wiki, $page];
     }
