@@ -23,11 +23,13 @@ use Nowo\WikiBundle\Ai\NullWikiAiAssistant;
 use Nowo\WikiBundle\Ai\SymfonyAiWikiAssistant;
 use Nowo\WikiBundle\Ai\Tool\WikiKnowledgeSearchTool;
 use Nowo\WikiBundle\Ai\WikiContextRetriever;
+use Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiFiles;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiPlanGate;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiRateLimiter;
 use Nowo\WikiBundle\Api\Hook\DenyingWikiApiWikiManagement;
 use Nowo\WikiBundle\Api\Hook\NullWikiApiUsers;
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiRateLimiterInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiUsersInterface;
@@ -833,7 +835,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerApi(ContainerBuilder $container, YamlFileLoader $loader, array $config): void
     {
-        /** @var array{enabled: bool, prefix: string, quota_listener_required: bool, max_body_bytes: int, search_candidates: int, hooks: array<string, string|null>} $api */
+        /** @var array{enabled: bool, prefix: string, quota_listener_required: bool, max_body_bytes: int, search_candidates: int, read_level_comments: bool, hooks: array<string, string|null>} $api */
         $api = $config['api'];
         if (!$api['enabled']) {
             return;
@@ -851,6 +853,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.api.quota_listener_required', $api['quota_listener_required']);
         $container->setParameter('nowo_wiki.api.max_body_bytes', $api['max_body_bytes']);
         $container->setParameter('nowo_wiki.api.search_candidates', $api['search_candidates']);
+        $container->setParameter('nowo_wiki.api.read_level_comments', $api['read_level_comments']);
         $loader->load('services_api.yaml');
         $container->setAlias(WikiApiAuthenticatorInterface::class, (string) $api['hooks']['authenticator']);
         $container->setAlias(WikiApiDirectoryInterface::class, (string) $api['hooks']['directory']);
@@ -859,6 +862,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setAlias(WikiApiUsersInterface::class, $this->serviceOr($api['hooks']['users'], NullWikiApiUsers::class));
         $container->setAlias(WikiApiWikiManagementInterface::class, $this->serviceOr($api['hooks']['wiki_management'], DenyingWikiApiWikiManagement::class));
         $container->setAlias(WikiApiFilesInterface::class, $this->serviceOr($api['hooks']['files'], DenyingWikiApiFiles::class));
+        $container->setAlias(WikiApiCommentLevelPolicyInterface::class, $this->serviceOr($api['hooks']['comment_level'], ConfiguredWikiApiCommentLevelPolicy::class));
         $container->getDefinition(WikiRouteLoader::class)->setArgument('$apiPrefix', $api['prefix']);
 
         $table = rtrim((string) $config['table_prefix'], '_') . '_api_idempotency';

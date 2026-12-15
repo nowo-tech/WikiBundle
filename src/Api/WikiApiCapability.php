@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Api;
 
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\Enum\WikiAction;
 
 /**
@@ -12,11 +13,18 @@ use Nowo\WikiBundle\Enum\WikiAction;
  */
 final class WikiApiCapability
 {
-    public static function allows(WikiApiLevel $level, WikiAction $action): bool
+    /**
+     * @param bool $readLevelComments 2.8 (`api.read_level_comments`): a Read token may start a thread and reply
+     *                                (`Comment`). Only the comment level policy
+     *                                ({@see WikiApiCommentLevelPolicyInterface}) passes it, for those two writes:
+     *                                resolving, editing or deleting one's own comment and moderation keep their levels.
+     */
+    public static function allows(WikiApiLevel $level, WikiAction $action, bool $readLevelComments = false): bool
     {
         return match ($action) {
-            WikiAction::View, WikiAction::History, WikiAction::ViewComments                                            => true,
-            WikiAction::Create, WikiAction::Edit, WikiAction::Comment, WikiAction::ResolveComment, WikiAction::Archive => $level !== WikiApiLevel::Read,
+            WikiAction::View, WikiAction::History, WikiAction::ViewComments                       => true,
+            WikiAction::Create, WikiAction::Edit, WikiAction::ResolveComment, WikiAction::Archive => $level !== WikiApiLevel::Read,
+            WikiAction::Comment                                                                   => $readLevelComments || $level !== WikiApiLevel::Read,
             // 2.4 (Beacon spec 274): move to the trash and restore, as archive (one's own pages at Edit, anyone's at Full).
             WikiAction::Delete                                                    => $level !== WikiApiLevel::Read,
             WikiAction::Restore, WikiAction::ModerateComments, WikiAction::Manage => $level === WikiApiLevel::Full,

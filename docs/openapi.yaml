@@ -1027,7 +1027,7 @@ paths:
     post:
       operationId: thread_create
       summary: Start a page-level thread
-      description: 'Level: Edit. The person''s access and the token''s where still apply.'
+      description: 'Level: Edit (2.8: Read with api.read_level_comments, or as api.hooks.comment_level decides). The person''s access and the token''s where still apply.'
       responses:
         '201':
           description: Created
@@ -1229,7 +1229,7 @@ paths:
     post:
       operationId: thread_reply
       summary: Reply to a thread
-      description: 'Level: Edit. The person''s access and the token''s where still apply.'
+      description: 'Level: Edit (2.8: Read with api.read_level_comments, or as api.hooks.comment_level decides). The person''s access and the token''s where still apply.'
       responses:
         '201':
           description: Created

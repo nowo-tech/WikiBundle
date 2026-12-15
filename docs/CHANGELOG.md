@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.8.0, Unreleased)](#added-280-unreleased)
 - [[2.7.0] - 2026-12-14](#270---2026-12-14)
   - [Added (2.7.0)](#added-270)
   - [Security (2.7.0, pre-tag audit ZJO)](#security-270-pre-tag-audit-zjo)
@@ -346,6 +347,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.8.0, Unreleased)
+
+- **Read-level API comments (WK-API-READ-COMMENT, opt-in `api.read_level_comments`).** With the option on, a Read
+  token may start a thread (`POST …/threads`) and reply (`POST …/threads/{thread}/comments`) where its person may
+  comment, through REST and in process (`WikiApiCommentWriteOperations::create()` / `reply()`). Reach, the page, the
+  archived wiki (`WIKI_002`), `ViewComments`, the person's `Comment` (space checker and role gate) and the audit still
+  apply. Resolving, editing or deleting one's own comment stay at Edit, deleting others' comments and threads at Full
+  with `ModerateComments`. Off (default): the 1.24 table, nothing changes.
+- **`WikiApiCommentLevelPolicyInterface` (`api.hooks.comment_level`).** A host decides the level step of starting a
+  thread and replying, per channel (`WikiApiPrincipal::$channel`, `api` or `mcp`) or per wiki. It replaces the option;
+  the default `ConfiguredWikiApiCommentLevelPolicy` follows it. The other comment writes never ask it.
+- `WikiApiCapability::allows()` takes an optional `$readLevelComments` (default `false`) that opens only `Comment` to
+  Read; `WikiApiGuard::requirePersonAfterLevel()` (`@internal`) checks the person after a level check of the caller's
+  own and is never the only gate.
+- When `api.hooks.comment_level` is set, `api.read_level_comments` is ignored.
+- `WikiApiPrincipal::of()` refuses a channel that is not a lowercase slug (`^[a-z][a-z0-9_-]{0,31}$`) with an
+  `InvalidArgumentException` (audit ZKP-L-2).
+- API docs: a level table for every comment write ([API › Comment levels](API.md#comment-levels)).
 
 ## [2.7.0] - 2026-12-14
 

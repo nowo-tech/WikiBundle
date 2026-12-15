@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
   - [Creator-only spaces (opt-in)](#creator-only-spaces-opt-in)
   - [Schema (only with `creator_only.enabled`)](#schema-only-with-creator_onlyenabled)
@@ -163,6 +164,23 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.8.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** Nothing changes unless you set `api.read_level_comments: true` or `api.hooks.comment_level`. With
+`api.read_level_comments: true`, Read tokens may start threads and reply through the REST API and in process
+(`WikiApiCommentWriteOperations::create()` / `reply()`) wherever their person may comment; resolving, editing or
+deleting one's own comment stay at Edit and moderation at Full. To decide per channel (REST versus an in-process MCP
+caller) or per wiki, name a `WikiApiCommentLevelPolicyInterface` service in `api.hooks.comment_level` instead: it
+replaces the option. Set `WikiApiPrincipal::$channel` in your authenticator or in-process caller, never from request
+input; `WikiApiPrincipal::of()` now refuses a channel that is not a lowercase slug (`^[a-z][a-z0-9_-]{0,31}$`). A caller that repeated the comment checks itself to let Read tokens comment can now call the
+operations and drop its copy. Reword any token-form hint that says Read tokens cannot comment. See
+[API › Comment levels](API.md#comment-levels).
 
 ## To 2.7.0
 

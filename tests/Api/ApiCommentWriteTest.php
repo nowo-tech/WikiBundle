@@ -96,6 +96,19 @@ final class ApiCommentWriteTest extends ApiTestCase
         self::assertContains(['comment', 0], ApiAuditRecorder::$heard);
     }
 
+    public function testByDefaultAReadTokenNeitherStartsNorReplies(): void
+    {
+        // 2.8: api.read_level_comments is off by default, the 1.24 table (Comment at Edit).
+        $page                     = $this->page($this->eng, 'Guide', 'x');
+        $path                     = '/wikis/eng/pages/' . $page->getId() . '/threads';
+        $thread                   = $this->json($this->call('POST', $path, 'bob', ['body' => 'x']))['id'];
+        ApiAuditRecorder::$events = [];
+
+        $this->assertRefusal($this->call('POST', $path, 'bob-read', ['body' => 'x']), 403, 'TOKEN_001');
+        $this->assertRefusal($this->call('POST', $path . '/' . $thread . '/comments', 'bob-read', ['body' => 'x']), 403, 'TOKEN_001');
+        self::assertSame([], ApiAuditRecorder::$events);
+    }
+
     public function testRefusals(): void
     {
         $page = $this->page($this->eng, 'Guide', 'x');

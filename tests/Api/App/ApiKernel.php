@@ -176,6 +176,8 @@ final class ApiKernel extends Kernel
             $hostPorts = 'app.api_twin';
             $filesPort = 'app.api_files_twin';
         }
+        // 2.8: a comment level policy for the tests that set api.hooks.comment_level.
+        $services->set('app.comment_level', ApiCommentLevelPolicy::class);
         $services->set('app.api_firewall', ApiFirewallAuthenticator::class)->args([service('app.api_host')]);
         if ($this->legacySpaceChecker || $this->slugLocator) {
             $services->set('app.slug_locator', ApiSlugLocator::class)->args([service(WikiSpaceRepositoryInterface::class)]);
@@ -226,7 +228,8 @@ final class ApiKernel extends Kernel
             'history'    => ['timeline' => true],
             'tree'       => ['enabled' => true],
             'security'   => ['access_roles' => ['ROLE_USER']],
-            'api'        => $this->api + ['enabled' => true, 'hooks' => [
+            // 2.8: a test's own hooks (comment_level) join the host's.
+            'api' => ['hooks' => (array) ($this->api['hooks'] ?? []) + [
                 'authenticator'   => $hostPorts,
                 'directory'       => $hostPorts,
                 'rate_limiter'    => $hostPorts,
@@ -234,7 +237,7 @@ final class ApiKernel extends Kernel
                 'users'           => $hostPorts,
                 'wiki_management' => $hostPorts,
                 'files'           => $filesPort,
-            ]],
+            ]] + $this->api + ['enabled' => true],
         ], $this->wiki));
     }
 
