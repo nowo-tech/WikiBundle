@@ -18,6 +18,9 @@ class TestUserEntity implements UserInterface
      * hydrates entities loaded from the database without the constructor (PHP 8.4 native lazy objects). */
     private ?string $displayName = null;
 
+    /** 2.10.0: display names by id for entities a request loads itself (functional tests); emptied by the test. @var array<string, string> */
+    public static array $names = [];
+
     /** 1.17: an unmapped mention handle (wiki:comments:erase-user reads getHandle() when it exists). */
     private ?string $handle = null;
 
@@ -38,7 +41,7 @@ class TestUserEntity implements UserInterface
 
     public function getDisplayName(): ?string
     {
-        return $this->displayName;
+        return $this->displayName ?? self::$names[$this->id] ?? null;
     }
 
     /** 1.17: sets the unmapped mention handle (fluent). */

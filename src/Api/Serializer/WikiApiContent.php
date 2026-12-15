@@ -9,6 +9,7 @@ use Nowo\WikiBundle\Api\WikiApiPrincipal;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Markdown\WikiHeadingOutline;
+use Nowo\WikiBundle\Markdown\WikiRenderFileLinks;
 use Nowo\WikiBundle\Markdown\WikiViewerMarkdownView;
 use Nowo\WikiBundle\Search\WikiPlainText;
 
@@ -40,10 +41,11 @@ final readonly class WikiApiContent
     /**
      * @param bool $sections 1.40: also `sections` (`[{id, level, text}]`, the page body): from the source's render for the
      *                       source view, from the reader's render (with the token's reach) for the viewer view
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0 (client API): where the viewer view's host files point to
      *
      * @return array{format: string, content_view: string, content_markdown: string|null, content_text?: string, sections?: list<array{id: string, level: int, text: string}>}
      */
-    public function revision(WikiApiPrincipal $principal, WikiPage $page, WikiPageRevision $revision, string $view, bool $sections = false): array
+    public function revision(WikiApiPrincipal $principal, WikiPage $page, WikiPageRevision $revision, string $view, bool $sections = false, ?WikiRenderFileLinks $fileLinks = null): array
     {
         $markdown = $revision->getContentMarkdown();
         if ($markdown === null) {
@@ -62,7 +64,7 @@ final readonly class WikiApiContent
                 'content_markdown' => $markdown,
             ] + ($sections ? ['sections' => WikiHeadingOutline::fromHtml($revision->getContentHtml())] : []);
         }
-        $reader = $this->view->view($page->getSpace(), $page, $markdown, $this->guard->reach($principal));
+        $reader = $this->view->view($page->getSpace(), $page, $markdown, $this->guard->reach($principal), $fileLinks);
 
         return [
             'format'           => WikiPageRevision::FORMAT_MARKDOWN,
@@ -71,9 +73,12 @@ final readonly class WikiApiContent
         ] + ($sections ? ['sections' => $reader['sections']] : []);
     }
 
-    /** A Markdown body (a revision's or a comment's) in the given view. */
-    public function markdown(WikiApiPrincipal $principal, WikiPage $page, string $markdown, string $view): string
+    /**
+     * A Markdown body (a revision's or a comment's) in the given view. 2.10.0: `$fileLinks` (client API) says where the
+     * viewer view's host files point to.
+     */
+    public function markdown(WikiApiPrincipal $principal, WikiPage $page, string $markdown, string $view, ?WikiRenderFileLinks $fileLinks = null): string
     {
-        return $view === self::SOURCE ? $markdown : $this->view->markdown($page->getSpace(), $page, $markdown, $this->guard->reach($principal));
+        return $view === self::SOURCE ? $markdown : $this->view->markdown($page->getSpace(), $page, $markdown, $this->guard->reach($principal), $fileLinks);
     }
 }

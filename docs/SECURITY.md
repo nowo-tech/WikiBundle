@@ -14,6 +14,7 @@
 - [SearchKit provider (1.44)](#searchkit-provider-144)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Client API (2.10.0)](#client-api-2100)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Limits and DoS](#limits-and-dos)
@@ -454,6 +455,41 @@ Protect database credentials and backups accordingly; the bundle does not encryp
 notifications, mentions, templates, feeds, global search and APIs, and passes the viewer to the host-trusted reads
 (`WikiSpaceCriteria::$visibleTo`, `WikiTrashService::entriesOf(viewer:)`). `WikiSpaceQuery::usage()` (quotas) still
 counts creator-only spaces.
+
+## Client API (2.10.0)
+
+The desktop client API ([CLIENT-API.md](CLIENT-API.md)) is off until a principal resolver is configured and has its own
+prefix and stateless firewall. Decisions:
+
+- **Tokens.** Bearer only, ≤ 4096 bytes, resolved once per request by the host (never cached); REST API tokens and client
+  tokens are separate families. A failed or malformed credential counts against the IP; an IP over budget is `429`
+  before the resolver. The resolver may answer its own `429`; any other exception status fails closed (`500`).
+- **Reach.** Every call is a REST API principal at level `read` with the context's *where* (never `everything()`:
+  `500`), the person's access through the space checker and role gate, and the `wiki:read` / `wiki:comment` scopes.
+  Out of reach, another context's object, a malformed id and a wrong method answer the same `404`.
+- **Comments.** No Edit principal exists. `WikiClientCommentLevelPolicy` lets only the current call's own principal
+  (identity, not the channel name) start threads, reply and edit or delete its own comments, with `wiki:comment`;
+  moderation, resolving, page writes, archive, trash and the page source are out of reach (kit test
+  `ClientApiLevelTest`). Inline threads are invisible; `anchor` / `quote` are refused.
+- **Bodies.** Page and comment bodies are the viewer view: page links the viewer cannot open and host files the host's
+  resolver refuses read *Content not visible* (no URL, alt text or name). `author.id` only beside a real name or for
+  oneself.
+- **Files.** Links point to the client API's download, built from `client_api.base_url` or the request's base URI
+  (configure `trusted_proxies` and `trusted_hosts`: a forged `Host` must not pick the links' host). The download checks
+  the context, the person's `View` and the host's file-to-wiki check, answers the bytes as an attachment with a
+  sandboxing CSP, and never passes a redirect on.
+- **Web URLs.** Only absolute `http(s)` URLs with a host, ≤ 2048 bytes, without whitespace or controls; anything else,
+  or a failing resolver, is `null`.
+- **Logout.** Always `204` with a Bearer token (no oracle; unknown tokens counted and reported); forgets the token's
+  idempotency scope first, then revokes only the presented token, so no failure leaves kept answers behind a `500`
+  (ZKR-L-2).
+- **Clients (ZKR-L-1, ZKR-I-7).** A client sends its token only to the configured origin and prefix, never by the shape
+  of a path in an author-written URL, and renders bodies with raw HTML disabled.
+- **Token ids (ZKR-I-4).** The REST API and the client API share the idempotency scope and the rate-limit key by token
+  id: hosts keep ids unique across both families.
+- **`base_url` (ZKR-I-6).** `https` only, except `http://localhost` and `http://127.0.0.1`, checked at build time.
+- **Answers.** `no-store, private`, `nosniff`, no cookie, `request_id`; logs carry exception classes only, events ids
+  and `/24` / `/64` networks only.
 
 ## Secrets and cryptography
 

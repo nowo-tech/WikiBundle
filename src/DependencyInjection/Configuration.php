@@ -772,7 +772,7 @@ final class Configuration implements ConfigurationInterface
     }
 
     /**
-     * Adds the `api` to `import_export` settings.
+     * Adds the `api`, `client_api` (2.10.0) and `import_export` settings.
      */
     private function addApiToImportExportSections(ArrayNodeDefinition $rootNode): void
     {
@@ -813,6 +813,40 @@ final class Configuration implements ConfigurationInterface
                                 ->scalarNode('wiki_management')->defaultNull()->info('Api\\Hook\\WikiApiWikiManagementInterface. null: 403 WIKI_001.')->end()
                                 ->scalarNode('files')->defaultNull()->info('Api\\Hook\\WikiApiFilesInterface. null: no files (403 FILE_001, empty lists).')->end()
                                 ->scalarNode('comment_level')->defaultNull()->info('2.8: Api\\Hook\\WikiApiCommentLevelPolicyInterface, the level step of starting a thread and replying (per channel, per wiki). null: api.read_level_comments decides.')->end()
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('client_api')
+                    ->info('2.10.0 (Beacon spec 281 D1): the stateless client API v1 for a first-party desktop app, with its own prefix, firewall and family tokens (scopes wiki:read, wiki:comment). Off until principal_resolver is set; needs api.enabled. See docs/CLIENT-API.md.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('principal_resolver')->defaultNull()->info('Service id of a ClientApi\\Contract\\WikiClientPrincipalResolverInterface. null: no client API (no route, service, listener or parameter).')->end()
+                        ->scalarNode('context_policy')->defaultNull()->info('Required with principal_resolver: ClientApi\\Contract\\WikiClientContextPolicyInterface (contexts, and the where of each).')->end()
+                        ->scalarNode('token_revoker')->defaultNull()->info('ClientApi\\Contract\\WikiClientTokenRevokerInterface: POST logout revokes the presented token (spec 281 FR-014). null: logout answers 204 but the token stays valid until it expires (me.features.server_logout false).')->end()
+                        ->scalarNode('web_url_resolver')->defaultNull()->info('ClientApi\\Contract\\WikiClientWebUrlResolverInterface: absolute web_url of wikis, pages, threads and comments. null: every web_url is null.')->end()
+                        ->scalarNode('prefix')
+                            ->defaultValue('/api/wiki-client/v1')
+                            ->info('Base path of the client API (exposed as %nowo_wiki.client_api.prefix% for security.yaml). Must not overlap api.prefix.')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => !is_string($value) || preg_match('#^(/[a-z0-9][a-z0-9._-]*)+$#D', $value) !== 1)
+                                ->thenInvalid('client_api.prefix must be a path such as /api/wiki-client/v1, without a trailing slash.')
+                            ->end()
+                        ->end()
+                        ->scalarNode('base_url')
+                            ->defaultNull()
+                            ->info('Absolute URL the app is served from (scheme, host and base path, no trailing slash), such as https://wiki.example (https; http only for localhost or 127.0.0.1): file links are <base_url><prefix>/wikis/{wiki}/files/{uuid}. null: the request\'s (configure framework.trusted_proxies and trusted_hosts).')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => $value !== null && (!is_string($value) || preg_match('#^(?:https://[A-Za-z0-9.-]+|http://(?:localhost|127\.0\.0\.1))(?::\d{1,5})?(?:/[A-Za-z0-9._~-]+)*$#D', $value) !== 1))
+                                ->thenInvalid('client_api.base_url must be an absolute https URL (http only for localhost or 127.0.0.1) without a trailing slash, query or fragment, such as https://wiki.example.')
+                            ->end()
+                        ->end()
+                        ->scalarNode('context_header')
+                            ->defaultValue('X-Beacon-Context')
+                            ->info('The header naming the context of a request (personal, org:<uuid>), unless the token is bound to one.')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $value): bool => !is_string($value) || preg_match('/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/D', $value) !== 1)
+                                ->thenInvalid('client_api.context_header must be an HTTP header name such as X-Beacon-Context.')
                             ->end()
                         ->end()
                     ->end()

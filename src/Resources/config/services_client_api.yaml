@@ -1,0 +1,57 @@
+# 2.10.0 (Beacon spec 281 D1): the client API v1, loaded only with `client_api.principal_resolver` (and `api.enabled`).
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+
+    Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver: ~
+
+    # The firewall's authenticator: `custom_authenticators: [nowo_wiki.client_api.authenticator]`.
+    nowo_wiki.client_api.authenticator:
+        class: Nowo\WikiBundle\ClientApi\Security\WikiClientAuthenticator
+        autoconfigure: false
+        arguments:
+            $prefix: '%nowo_wiki.client_api.prefix%'
+            $contextHeader: '%nowo_wiki.client_api.context_header%'
+            $events: '@?event_dispatcher'
+
+    Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener:
+        arguments:
+            $prefix: '%nowo_wiki.client_api.prefix%'
+            $contextHeader: '%nowo_wiki.client_api.context_header%'
+            $events: '@?event_dispatcher'
+            $logger: '@?logger'
+            $conflictPolicy: '@?nowo_transaction_doctrine.conflict_response_policy'
+            $correlation: '@Nowo\WikiBundle\Correlation\WikiRequestCorrelation'
+        tags:
+            - { name: monolog.logger, channel: nowo_wiki }
+
+    Nowo\WikiBundle\ClientApi\WikiClientWebUrls:
+        arguments:
+            $logger: '@?logger'
+        tags:
+            - { name: monolog.logger, channel: nowo_wiki }
+
+    Nowo\WikiBundle\ClientApi\WikiClientReader:
+        public: true
+        arguments:
+            $prefix: '%nowo_wiki.client_api.prefix%'
+            $directory: '@?Nowo\WikiBundle\User\WikiUsers'
+            $commentRepository: '@?Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface'
+            $serverLogout: '%nowo_wiki.client_api.server_logout%'
+            $baseUrl: '%nowo_wiki.client_api.base_url%'
+
+    # POST logout; the revoker is aliased by WikiExtension with client_api.token_revoker only.
+    Nowo\WikiBundle\ClientApi\WikiClientLogout:
+        arguments:
+            $revoker: '@?Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface'
+            $idempotency: '@?Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface'
+            $events: '@?event_dispatcher'
+
+    Nowo\WikiBundle\ClientApi\Controller\WikiClientApiController:
+        public: true
+        tags: ['controller.service_arguments']
+        arguments:
+            $maxBodyBytes: '%nowo_wiki.api.max_body_bytes%'
+            $logout: '@Nowo\WikiBundle\ClientApi\WikiClientLogout'

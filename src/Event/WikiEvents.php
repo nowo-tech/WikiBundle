@@ -167,4 +167,17 @@ final class WikiEvents
      * values before and after. After commit. {@see WikiSpaceAccessChangedEvent}.
      */
     public const SPACE_ACCESS_CHANGED = 'nowo_wiki.space.access_changed';
+
+    /**
+     * 2.10.0 (client API v1): a client API request refused from authentication on — unknown token, inactive account,
+     * lost wiki module, scope, context, budget, or an object out of reach — with the reason, the token id and the person's
+     * id when known and the client's network (`/24` or `/64`). Ids and codes only. {@see WikiClientApiDeniedEvent}.
+     */
+    public const CLIENT_API_DENIED = 'nowo_wiki.client_api.denied';
+
+    /**
+     * 2.10.0 (client API v1, spec 281 FR-014): a client signed out with `POST logout` (token id, person id, whether a
+     * revoker revoked the token, network). {@see WikiClientLoggedOutEvent}.
+     */
+    public const CLIENT_API_LOGGED_OUT = 'nowo_wiki.client_api.logged_out';
 }

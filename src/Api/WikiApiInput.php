@@ -82,6 +82,12 @@ final class WikiApiInput
         return array_key_exists($name, $this->fields);
     }
 
+    /** 2.10.0: whether the field was sent with a value other than null. */
+    public function hasValue(string $name): bool
+    {
+        return ($this->fields[$name] ?? null) !== null;
+    }
+
     /**
      * @throws WikiApiRefusal
      */

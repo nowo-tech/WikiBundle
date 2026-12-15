@@ -6,6 +6,8 @@ namespace Nowo\WikiBundle\Routing;
 
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
 use Nowo\WikiBundle\Api\WikiApiRoutes;
+use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
+use Nowo\WikiBundle\ClientApi\WikiClientApiRoutes;
 use Nowo\WikiBundle\Controller\WikiAttachmentController;
 use Nowo\WikiBundle\Controller\WikiCollabController;
 use Nowo\WikiBundle\Controller\WikiCommentController;
@@ -53,6 +55,8 @@ final class WikiRouteLoader extends Loader
      * @param WikiTenantPaths|null $tenantPaths tenant copies of the space-scoped routes (1.9)
      * @param bool $enabled web_ui.enabled: false registers no route (1.10)
      * @param string|null $apiPrefix 1.24: `api.prefix` with `api.enabled`; null adds no API route
+     * @param string|null $clientApiPrefix 2.10.0: `client_api.prefix` with `client_api.principal_resolver`; null adds no
+     *                                     client API route
      */
     public function __construct(
         private readonly array $routes,
@@ -60,6 +64,7 @@ final class WikiRouteLoader extends Loader
         private readonly ?WikiTenantPaths $tenantPaths = null,
         private readonly bool $enabled = true,
         private readonly ?string $apiPrefix = null,
+        private readonly ?string $clientApiPrefix = null,
     ) {
     }
 
@@ -85,6 +90,7 @@ final class WikiRouteLoader extends Loader
         $this->loaded = true;
         $collection   = new RouteCollection();
         $this->addApiRoutes($collection);
+        $this->addClientApiRoutes($collection);
         if (!$this->enabled) {
             return $collection;
         }
@@ -120,6 +126,28 @@ final class WikiRouteLoader extends Loader
                 $this->apiPrefix . $path,
                 ['_controller' => $controller . '::' . $method, WikiApiRequestListener::ROUTE_FLAG => true, '_stateless' => true],
                 WikiApiRoutes::REQUIREMENTS,
+                [],
+                '',
+                [],
+                [$httpMethod],
+            ));
+        }
+    }
+
+    /**
+     * 2.10.0 (Beacon spec 281 D1): the client API v1, stateless, under its own prefix (not `route_prefix`, not the tenant
+     * paths), whatever `web_ui.enabled` says. Each route names the scopes it needs ({@see WikiClientApiListener::ROUTE_SCOPE}).
+     */
+    private function addClientApiRoutes(RouteCollection $collection): void
+    {
+        if ($this->clientApiPrefix === null) {
+            return;
+        }
+        foreach (WikiClientApiRoutes::ROUTES as $name => [$path, $method, $httpMethod, $scopes]) {
+            $collection->add(WikiClientApiRoutes::NAME_PREFIX . $name, new Route(
+                $this->clientApiPrefix . $path,
+                ['_controller' => WikiClientApiRoutes::CONTROLLER . '::' . $method, WikiClientApiListener::ROUTE_SCOPE => $scopes, '_stateless' => true, '_format' => 'json'],
+                WikiClientApiRoutes::REQUIREMENTS,
                 [],
                 '',
                 [],

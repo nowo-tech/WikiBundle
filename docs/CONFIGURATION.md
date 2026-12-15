@@ -73,6 +73,7 @@ Root key: `nowo_wiki`.
 - [Host hooks (1.21)](#host-hooks-121)
 - [Page layout (1.29)](#page-layout-129)
 - [REST API (1.24)](#rest-api-124)
+- [Client API (2.10)](#client-api-210)
 - [Roles per action (REQ-UI-003)](#roles-per-action-req-ui-003)
 - [Pagination (REQ-PERF-001)](#pagination-req-perf-001)
 - [Import / export](#import--export)
@@ -918,6 +919,21 @@ nothing is registered. See [API.md](API.md) for the hooks, the firewall, the lev
 | `api.search_candidates` | `500` | Rows a search reads at most before filtering |
 | `api.read_level_comments` | `false` | 2.8: a Read token may start threads and reply where its person may comment; resolving, editing or deleting one's own comment stay at Edit, moderation at Full ([API › Comment levels](API.md#comment-levels)) |
 | `api.hooks.*` | `~` | `authenticator`, `directory`, `rate_limiter`, `plan_gate`, `users`, `wiki_management`, `files`, `idempotency_store`, `comment_level` (2.8) |
+
+## Client API (2.10)
+
+`nowo_wiki.client_api` (off until `principal_resolver` is set; needs `api.enabled`) turns on the desktop client API
+under its own prefix and firewall. See [CLIENT-API.md](CLIENT-API.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `client_api.principal_resolver` | `~` | `WikiClientPrincipalResolverInterface` service; null: no client API at all |
+| `client_api.context_policy` | `~` | Required with the resolver: `WikiClientContextPolicyInterface` |
+| `client_api.token_revoker` | `~` | `WikiClientTokenRevokerInterface`: `POST logout` revokes the token; null: logout answers 204 without revoking |
+| `client_api.web_url_resolver` | `~` | `WikiClientWebUrlResolverInterface`; null: every `web_url` is `null` |
+| `client_api.prefix` | `/api/wiki-client/v1` | Base path (`%nowo_wiki.client_api.prefix%`); must not overlap `api.prefix` |
+| `client_api.base_url` | `~` | Absolute `https` URL the app is served from (`https://wiki.example`; `http` only for `localhost` / `127.0.0.1`), for file links; null: the request's (configure `trusted_proxies` and `trusted_hosts`) |
+| `client_api.context_header` | `X-Beacon-Context` | Header naming the context of a request |
 
 ## Roles per action (REQ-UI-003)
 

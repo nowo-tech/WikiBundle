@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.10.0, Unreleased)](#added-2100-unreleased)
 - [[2.8.0] - 2026-12-15](#280---2026-12-15)
   - [Added (2.8.0, Unreleased)](#added-280-unreleased)
 - [[2.7.0] - 2026-12-14](#270---2026-12-14)
@@ -348,6 +349,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.10.0, Unreleased)
+
+- **Client API v1 for a first-party desktop app (Beacon spec 281 D1, FR-021..024; opt-in `client_api.*`).** A
+  stateless JSON API under its own prefix (`client_api.prefix`, default `/api/wiki-client/v1`) and firewall
+  (`nowo_wiki.client_api.authenticator`), with tokens of a host-issued client family
+  (`WikiClientPrincipalResolverInterface`), scopes `wiki:read` and `wiki:comment`, and contexts
+  (`WikiClientContextPolicyInterface`, `X-Beacon-Context`). Routes: `me`, `logout`, wikis, pages, a page in the viewer
+  view, page-level threads, search, file downloads, and creating, replying to, editing and deleting one's own
+  comments. Every call runs at level `read`, on channel `app`, within the person's access and the context: a token
+  never widens what its person can see. Errors `{ok: false, error, request_id}`. See
+  [CLIENT-API.md](CLIENT-API.md) and [openapi-client.yaml](openapi-client.yaml).
+- **`web_url`** on wikis, pages, search hits, threads and comments (`WikiClientWebUrlResolverInterface`; always
+  present, `null` without a resolver).
+- **Files of the viewer view** point to the client API's download (`client_api.base_url`, `https` except on
+  `localhost` / `127.0.0.1`, else the request's base URI);
+  files out of reach stay *Content not visible*. Downloads are the bytes (`200`), never a redirect.
+- **Comments** carry `author.id` (beside a real name or for one's own), `can_edit` and `can_delete`. Comment writes use
+  the 2.8 comment level policy through `WikiClientCommentLevelPolicy`, which only the current client call's own
+  principal passes; the host's policy is unchanged for every other token. Inline threads and `anchor` / `quote` on
+  create are not part of the client API (`404`, `403 anchor_not_supported`).
+- **`POST logout`** with an optional `WikiClientTokenRevokerInterface` (`client_api.token_revoker`): always `204`,
+  forgets the token's idempotency scope before revoking it, dispatches `WikiEvents::CLIENT_API_LOGGED_OUT`.
+- `WikiEvents::CLIENT_API_DENIED` (`WikiClientApiDeniedEvent`) for every client API refusal from authentication on.
+- `WikiApiCommentWriteOperations::edit()` / `delete()` take an optional `$ownByPolicy` (default `false`: unchanged);
+  `WikiApiInput::hasValue()`; `WikiApiIdempotencyListener::scopeOfToken()`; `WikiApiWhere::isEverything()`.
 
 ## [2.8.0] - 2026-12-15
 

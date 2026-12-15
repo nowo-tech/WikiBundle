@@ -8,6 +8,7 @@ use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseContext;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponseFormatterInterface;
 use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
 use Nowo\WikiBundle\Api\Security\WikiApiRequestListener;
+use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -18,7 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * A host that lists wiki routes in `nowo_transaction_doctrine.controller_routes` gets the wiki's JSON instead of the
  * library's `{"error": "concurrency_conflict"}`: the REST API answers `{"err", "ECODE": "CONFLICT_001" | "CONFLICT_002"}`
- * (1.48, was `SERVER_002`), the internal JSON endpoints `{"error": "unavailable", "code": "CONFLICT_00x"}`. The code is
+ * (1.48, was `SERVER_002`), the internal JSON endpoints `{"error": "unavailable", "code": "CONFLICT_00x"}`, the client API
+ * (2.10.0) `{"ok": false, "error": "unavailable" | "partial", "code", "request_id"}`. The code is
  * the responder's request-level one (REQ-RUNTIME-003 rule 6); the status, `Retry-After` (none for `CONFLICT_002`),
  * `X-Conflict-Code` and `Cache-Control` stay the responder's. The wiki's requests are recognised the way {@see WikiStorageFailureSubscriber}
  * does; the HTML pages and every other request fall through (`null`).
@@ -46,6 +48,14 @@ final readonly class WikiStorageFailureConflictFormatter implements ConflictResp
             }
 
             return new JsonResponse($body, $context->status);
+        }
+        if ($request->attributes->has(WikiClientApiListener::ROUTE_SCOPE)) {
+            // 2.10.0: the client API's shape (`unavailable` / `partial` with the code); the claim kept as above.
+            if (!$context->code->retrySafe()) {
+                WikiApiIdempotencyListener::keepClaim($request);
+            }
+
+            return new JsonResponse(['ok' => false, 'error' => $context->code->retrySafe() ? 'unavailable' : 'partial', 'code' => $context->code->value, WikiRequestCorrelation::FIELD => $this->correlation?->requestId()], $context->status);
         }
         if (WikiStorageFailureSubscriber::isWikiRequest($request) && WikiStorageFailureSubscriber::wantsJson($request)) {
             // Audit SR-WK-I1: the subscriber's JSON answer sets nosniff too.

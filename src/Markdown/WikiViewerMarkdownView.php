@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Markdown;
 
+use Nowo\MilkdownEditorBundle\Markdown\HostSchemes;
 use Nowo\WikiBundle\Attachment\WikiAttachmentReferenceFilter;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -14,6 +15,7 @@ use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 
 use function explode;
 use function html_entity_decode;
+use function htmlspecialchars;
 use function preg_replace;
 use function preg_replace_callback;
 use function str_starts_with;
@@ -49,6 +51,9 @@ final readonly class WikiViewerMarkdownView
      * reader's Markdown so a card reads `[name](url)` as with the plain link. 1.28: also the *Open* / *Download* actions
      * of a preview card (audit KG-W-L1; the reader view renders without preview frames anyway).
      */
+    /** 2.10.0: the URL attributes of the sanitized render. */
+    private const URL_ATTRIBUTE = '#\\b(href|src)="([^"]*)"#';
+
     private const FILE_CARD_DECORATION = '#<span class="nowo-md-file__(?:badge|size)"[^>]*>[^<]*</span>|<span class="nowo-md-file__actions"[^>]*>.*?</span>#s';
 
     /** An anchor of sanitized HTML, its `href` captured. */
@@ -61,6 +66,7 @@ final readonly class WikiViewerMarkdownView
         private WikiRenderContext $renderContext,
         private ?WikiAttachmentReferenceFilter $attachmentFilter = null,
         private ?WikiFilePreviewFrames $previewFrames = null,
+        private ?HostSchemes $hostSchemes = null,
     ) {
     }
 
@@ -71,10 +77,11 @@ final readonly class WikiViewerMarkdownView
      * @param WikiPage|null $page page the source belongs to (a revision's or a comment's page)
      * @param string $markdown the stored source
      * @param WikiRenderReach|null $reach how far the render may reach beyond the person's access (the API's *where*)
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0: where the host files point to (the client API); null: the host's URLs
      */
-    public function markdown(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null): string
+    public function markdown(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null, ?WikiRenderFileLinks $fileLinks = null): string
     {
-        return $this->view($space, $page, $markdown, $reach)['markdown'];
+        return $this->view($space, $page, $markdown, $reach, $fileLinks)['markdown'];
     }
 
     /**
@@ -85,10 +92,11 @@ final readonly class WikiViewerMarkdownView
      * @param WikiPage|null $page page the source belongs to
      * @param string $markdown the stored source
      * @param WikiRenderReach|null $reach how far the render may reach beyond the person's access (the API's *where*)
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0: where the host files point to (the client API); null: the host's URLs
      *
      * @return array{markdown: string, sections: list<array{id: string, level: int, text: string}>}
      */
-    public function view(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null): array
+    public function view(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null, ?WikiRenderFileLinks $fileLinks = null): array
     {
         if (trim($markdown) === '') {
             return ['markdown' => '', 'sections' => []];
@@ -99,7 +107,7 @@ final readonly class WikiViewerMarkdownView
 
         $renderer       = $this->renderer;
         [$html, $frame] = $renderer instanceof WikiViewerMarkdownRendererInterface
-            ? $this->renderContext->within($space, $page, fn (WikiRenderFrame $frame): array => [$this->previewFrames instanceof WikiFilePreviewFrames ? $this->previewFrames->withoutFrames(static fn (): string => $renderer->renderForViewer($markdown)) : $renderer->renderForViewer($markdown), $frame], $reach)
+            ? $this->renderContext->within($space, $page, fn (WikiRenderFrame $frame): array => [$this->previewFrames instanceof WikiFilePreviewFrames ? $this->previewFrames->withoutFrames(static fn (): string => $renderer->renderForViewer($markdown)) : $renderer->renderForViewer($markdown), $frame], $reach, $fileLinks)
             : [$renderer->render($markdown), null];
 
         $html = $this->sanitizer->sanitize($html);
@@ -115,12 +123,35 @@ final readonly class WikiViewerMarkdownView
         if ($frame instanceof WikiRenderFrame) {
             $html = $this->pageLinksAsTokens($html, $frame);
         }
+        if ($fileLinks instanceof WikiRenderFileLinks && $this->hostSchemes instanceof HostSchemes) {
+            $html = $this->linkedHostUrls($html, $this->hostSchemes, $fileLinks, $space);
+        }
         $html = preg_replace(self::FILE_CARD_DECORATION, '', $html) ?? $html;
 
         return [
             'markdown' => $this->converter->htmlToMarkdown($html),
             'sections' => $sections,
         ];
+    }
+
+    /**
+     * 2.10.0: a host file written as a plain URL (a `host_url_patterns` match, kept as written once the resolver let the
+     * viewer see it) points to the file links too. Only references that survived the render are here: the resolver
+     * refused the others, which already read *Content not visible*. They point to the rendered page's wiki (a plain URL
+     * of a nested render cannot be told apart here): its download checks the file's wiki and the reach again.
+     */
+    private function linkedHostUrls(string $html, HostSchemes $schemes, WikiRenderFileLinks $links, WikiSpace $space): string
+    {
+        return preg_replace_callback(
+            self::URL_ATTRIBUTE,
+            static function (array $match) use ($schemes, $links, $space): string {
+                $reference = $schemes->hostReference(html_entity_decode($match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                $url       = $reference !== null ? $links->urlFor($reference, $space) : null;
+
+                return $url === null ? $match[0] : $match[1] . '="' . htmlspecialchars($url, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '"';
+            },
+            $html,
+        ) ?? $html;
     }
 
     /**

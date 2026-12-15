@@ -18,10 +18,15 @@ final class WikiRenderFrame
     /** @var array<string, string> URL => page id */
     private array $pageLinks = [];
 
+    /**
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0: where the host files of this render point to (the client API);
+     *                                            null: where the host's resolver says
+     */
     public function __construct(
         public readonly WikiSpace $space,
         public readonly ?WikiPage $page = null,
         public readonly ?WikiRenderReach $reach = null,
+        public readonly ?WikiRenderFileLinks $fileLinks = null,
     ) {
     }
 

@@ -46,6 +46,12 @@ use Nowo\WikiBundle\Avatar\WikiAvatars;
 use Nowo\WikiBundle\Backlink\WikiBacklinks;
 use Nowo\WikiBundle\Backlink\WikiPageReferenceIndex;
 use Nowo\WikiBundle\Backlink\WikiPageReferenceListener;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientContextPolicyInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
+use Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver;
+use Nowo\WikiBundle\ClientApi\WikiClientCommentLevelPolicy;
 use Nowo\WikiBundle\Collaboration\DoctrineWikiCollabStateStore;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabPublisher;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabSubscriberAuthorizer;
@@ -102,6 +108,7 @@ use Nowo\WikiBundle\Markdown\WikiMarkdownReferenceExtractor;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
+use Nowo\WikiBundle\Markdown\WikiViewerMarkdownView;
 use Nowo\WikiBundle\Member\NullWikiMemberBadgeProvider;
 use Nowo\WikiBundle\Member\WikiMemberBadgeProviderInterface;
 use Nowo\WikiBundle\Member\WikiMemberBadges;
@@ -647,6 +654,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
 
         $this->registerAiServices($container, $config['ai']);
         $this->registerApi($container, $loader, $config);
+        $this->registerClientApi($container, $loader, $config);
         $this->registerSpaceLifecycle($container, $config);
         $this->registerReadModel($container, $config);
         $this->registerPublishedSpaces($container, $config);
@@ -872,6 +880,53 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         }
     }
 
+    /**
+     * 2.10.0 (Beacon spec 281 D1): `client_api.*`. Without `principal_resolver` nothing is registered: no route, service,
+     * listener or parameter. It runs over the REST API's guard, operations, hooks and idempotency store, so it needs
+     * `api.enabled`, and a context policy.
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerClientApi(ContainerBuilder $container, YamlFileLoader $loader, array $config): void
+    {
+        /** @var array{principal_resolver: string|null, context_policy: string|null, token_revoker: string|null, web_url_resolver: string|null, prefix: string, base_url: string|null, context_header: string} $client */
+        $client = $config['client_api'];
+        if (!is_string($client['principal_resolver']) || $client['principal_resolver'] === '') {
+            return;
+        }
+        /** @var array{enabled: bool, prefix: string} $api */
+        $api = $config['api'];
+        if (!$api['enabled']) {
+            throw new LogicException('nowo_wiki.client_api needs nowo_wiki.api.enabled: the client API runs over the REST API\'s guard, operations and hooks.');
+        }
+        if (!is_string($client['context_policy']) || $client['context_policy'] === '') {
+            throw new LogicException('nowo_wiki.client_api.principal_resolver needs client_api.context_policy: the service id of a Nowo\\WikiBundle\\ClientApi\\Contract\\WikiClientContextPolicyInterface (the where of each context).');
+        }
+        if (str_starts_with($client['prefix'] . '/', $api['prefix'] . '/') || str_starts_with($api['prefix'] . '/', $client['prefix'] . '/')) {
+            throw new LogicException(sprintf('nowo_wiki.client_api.prefix (%s) must not overlap nowo_wiki.api.prefix (%s): each API has its own firewall.', $client['prefix'], $api['prefix']));
+        }
+
+        $container->setParameter('nowo_wiki.client_api.prefix', $client['prefix']);
+        $container->setParameter('nowo_wiki.client_api.context_header', $client['context_header']);
+        $container->setParameter('nowo_wiki.client_api.base_url', $client['base_url']);
+        $revoker = is_string($client['token_revoker']) && $client['token_revoker'] !== '' ? $client['token_revoker'] : null;
+        $container->setParameter('nowo_wiki.client_api.server_logout', $revoker !== null);
+        if ($revoker !== null) {
+            $container->setAlias(WikiClientTokenRevokerInterface::class, $revoker);
+        }
+        $loader->load('services_client_api.yaml');
+        $container->setAlias(WikiClientPrincipalResolverInterface::class, $client['principal_resolver']);
+        $container->setAlias(WikiClientContextPolicyInterface::class, $client['context_policy']);
+        $container->setAlias(WikiClientWebUrlResolverInterface::class, $this->serviceOr($client['web_url_resolver'], NullWikiClientWebUrlResolver::class));
+        $container->getDefinition(WikiRouteLoader::class)->setArgument('$clientApiPrefix', $client['prefix']);
+        // Spec 281 (owner decision): the client's read principal comments through the comment level policy, without
+        // turning api.read_level_comments on for every token; every other principal keeps the host's policy.
+        $container->setDefinition(WikiClientCommentLevelPolicy::class, (new Definition(WikiClientCommentLevelPolicy::class))
+            ->setArgument('$inner', new Reference((string) $container->getAlias(WikiApiCommentLevelPolicyInterface::class)))
+            ->setArgument('$requests', new Reference('request_stack')));
+        $container->setAlias(WikiApiCommentLevelPolicyInterface::class, WikiClientCommentLevelPolicy::class);
+    }
+
     private function serviceOr(?string $id, string $default): string
     {
         return is_string($id) && $id !== '' ? $id : $default;
@@ -964,6 +1019,11 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if ($filePreviews) {
             $container->setDefinition(WikiFilePreviewFrames::class, (new Definition(WikiFilePreviewFrames::class))
                 ->addTag('kernel.reset', ['method' => 'reset']));
+        }
+
+        // 2.10.0: plain-URL host files of the viewer view point to the client API's download.
+        if ($container->hasDefinition(WikiViewerMarkdownView::class)) {
+            $container->getDefinition(WikiViewerMarkdownView::class)->setArgument('$hostSchemes', new Reference(HostSchemes::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
         }
 
         // 1.40 (owner O3): `Title › Section text` labels of page links, for pages resolved for the viewer in this render.

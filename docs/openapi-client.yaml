@@ -1,0 +1,666 @@
+openapi: 3.1.0
+info:
+  title: Wiki client API
+  version: '1'
+  description: |
+    2.10.0: the stateless client API v1 of a first-party desktop app, under `client_api.prefix` (default
+    `/api/wiki-client/v1`), with its own firewall and family tokens (`wiki:read`, `wiki:comment`). Paths below are
+    relative to the prefix. Every answer has `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`;
+    every error is `{ok: false, error, request_id}` plus the fields named below. See docs/CLIENT-API.md.
+
+    A client sends its Bearer token only to the exact origin and prefix of the client API it was configured with, never
+    to a URL because its path looks like `…/wikis/{wiki}/files/{uuid}`: page and comment authors can write absolute URLs
+    of that shape on any host. Bodies are Markdown, rendered with raw HTML disabled.
+servers:
+  - url: /api/wiki-client/v1
+security:
+  - bearer: []
+paths:
+  /me:
+    get:
+      summary: The token, its person, its scopes and contexts
+      parameters:
+        - $ref: '#/components/parameters/Context'
+      responses:
+        '200':
+          description: The token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        default:
+          $ref: '#/components/responses/Error'
+  /logout:
+    post:
+      summary: Sign out (revoke the presented token)
+      description: |
+        Always `204` with a Bearer token, also for a token already revoked, expired or unknown (no oracle). No scope,
+        module or context check. `401` without a Bearer token; `429` when a budget is spent; `500` / `409` when the
+        revoker fails (the token is still valid: retry).
+      responses:
+        '204':
+          description: Signed out (revoked when the host wired a revoker, `features.server_logout`)
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis:
+    get:
+      summary: The wikis of the context the person can open
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: One page of wikis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WikiList'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}:
+    get:
+      summary: One wiki
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+      responses:
+        '200':
+          description: The wiki
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wiki'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages:
+    get:
+      summary: The live pages of a wiki (never archived ones)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/Page'
+        - name: parent
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: updated_since
+          in: query
+          description: Milliseconds since the epoch
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: One page of pages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageList'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages/{page}:
+    get:
+      summary: A page in the viewer view (never the source)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '200':
+          description: The page; its host files point to `GET /wikis/{wiki}/files/{file}` (absolute URLs)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageBody'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages/{page}/threads:
+    get:
+      summary: The page-level comment threads of a page (inline threads are not listed)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '200':
+          description: The threads
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThreadList'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: Start a page-level thread (`wiki:comment`)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '201':
+          description: The new thread
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thread'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages/{page}/threads/{thread}:
+    get:
+      summary: One page-level thread
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/ThreadId'
+      responses:
+        '200':
+          description: The thread
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thread'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages/{page}/threads/{thread}/comments:
+    post:
+      summary: Reply to a page-level thread (`wiki:comment`)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/ThreadId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '201':
+          description: The thread with the reply
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thread'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/pages/{page}/comments/{comment}:
+    patch:
+      summary: Edit one's own comment (`wiki:comment`)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/CommentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '200':
+          description: The thread with the edited comment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thread'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      summary: Delete one's own comment (`wiki:comment`; never someone else's)
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/CommentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /search:
+    get:
+      summary: Search the readable pages of the context
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Page'
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+        - name: wiki
+          in: query
+          description: Repeatable; limits the search to these wikis
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: One page of hits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResult'
+        default:
+          $ref: '#/components/responses/Error'
+  /wikis/{wiki}/files/{file}:
+    get:
+      summary: Download a file the principal can reach
+      description: |
+        The bytes, always `200` with `Content-Disposition: attachment` and a sandboxing `Content-Security-Policy`;
+        never a redirect. A file of another wiki, out of the context or unknown is `404`.
+        Send the Bearer token here only when the URL's origin and prefix are exactly the configured client API's: a
+        file link in a body is author-controlled and can point to any host.
+      parameters:
+        - $ref: '#/components/parameters/Context'
+        - $ref: '#/components/parameters/Wiki'
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: A token of the host's `wiki` client family (never the REST API's token)
+  parameters:
+    Context:
+      name: X-Beacon-Context
+      in: header
+      description: The context (`client_api.context_header`), unless the token is bound to one
+      schema:
+        type: string
+        maxLength: 128
+    Page:
+      name: page
+      in: query
+      description: Zero-based page of the list
+      schema:
+        type: integer
+        minimum: 0
+    Wiki:
+      name: wiki
+      in: path
+      required: true
+      schema:
+        type: string
+    PageId:
+      name: page
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ThreadId:
+      name: thread
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CommentId:
+      name: comment
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Optional, at most 255 bytes; a retry with the same key and body replays the first answer
+      schema:
+        type: string
+        maxLength: 255
+  responses:
+    Error:
+      description: |
+        `400 invalid_json | invalid_field (field) | context_required | invalid_context`,
+        `401 invalid_token` (`WWW-Authenticate: Bearer`),
+        `403 insufficient_scope (WWW-Authenticate) | module_forbidden (message, module: wiki) | context_forbidden | forbidden | plan_limit (reason) | anchor_not_supported (field)`,
+        `404 not_found`, `409 unavailable (code CONFLICT_001, Retry-After) | partial (code CONFLICT_002) | conflict | idempotency_in_flight | idempotency_mismatch`,
+        `413 too_large`, `415 unsupported_media_type`, `422 comment_limit`, `429 rate_limited (Retry-After)`,
+        `500 server_error`, `503 idempotency_unavailable | audit_unavailable`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [ok, error, request_id]
+      properties:
+        ok:
+          const: false
+        error:
+          type: string
+        request_id:
+          type: [string, 'null']
+        code:
+          type: string
+          enum: [CONFLICT_001, CONFLICT_002]
+        field:
+          type: [string, 'null']
+        message:
+          type: string
+        module:
+          type: string
+        reason:
+          type: string
+    Me:
+      type: object
+      required: [api_version, user, scopes, context, contexts, features]
+      properties:
+        api_version:
+          const: 1
+        user:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: [string, 'null']
+        scopes:
+          type: array
+          items:
+            type: string
+        context:
+          type: string
+        contexts:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+        features:
+          type: object
+          required: [comments, comment_writes, server_logout]
+          properties:
+            comments:
+              type: boolean
+            comment_writes:
+              type: boolean
+            server_logout:
+              type: boolean
+    WebUrl:
+      type: [string, 'null']
+      description: The page in the web app (absolute http(s)); null without a web URL resolver
+    Person:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: [string, 'null']
+          description: The host's public id; null beside an opaque name (another person under `history.show_names` off)
+        name:
+          type: string
+    Wiki:
+      type: object
+      required: [id, slug, name, archived, restricted, can_open, web_url]
+      properties:
+        id:
+          type: [string, 'null']
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+        owner_type:
+          type: [string, 'null']
+        owner_id:
+          type: [string, 'null']
+        archived:
+          type: boolean
+        restricted:
+          type: boolean
+        can_open:
+          type: boolean
+        created_at:
+          type: [integer, 'null']
+        updated_at:
+          type: [integer, 'null']
+        page_count:
+          type: [integer, 'null']
+        web_url:
+          $ref: '#/components/schemas/WebUrl'
+    WikiList:
+      type: object
+      required: [wikis, last_page]
+      properties:
+        wikis:
+          type: array
+          items:
+            $ref: '#/components/schemas/Wiki'
+        last_page:
+          type: boolean
+    Page:
+      type: object
+      required: [id, wiki, slug, title, icon, parent, position, archived, revision, created_at, updated_at, updated_by, created_by, channel, token_name, web_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        wiki:
+          type: string
+        slug:
+          type: string
+        title:
+          type: string
+        icon:
+          type: [string, 'null']
+        parent:
+          type: [string, 'null']
+        position:
+          type: integer
+        archived:
+          type: boolean
+        revision:
+          type: integer
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+        updated_by:
+          oneOf:
+            - $ref: '#/components/schemas/Person'
+            - type: 'null'
+        created_by:
+          oneOf:
+            - $ref: '#/components/schemas/Person'
+            - type: 'null'
+        channel:
+          type: [string, 'null']
+        token_name:
+          type: [string, 'null']
+        web_url:
+          $ref: '#/components/schemas/WebUrl'
+    PageList:
+      type: object
+      required: [pages, last_page]
+      properties:
+        pages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Page'
+        last_page:
+          type: boolean
+    PageBody:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [format, content_view, content_markdown, sections]
+          properties:
+            format:
+              type: string
+            content_view:
+              const: viewer
+            content_markdown:
+              type: string
+            sections:
+              type: array
+              items:
+                type: object
+                required: [id, level, text]
+                properties:
+                  id:
+                    type: string
+                  level:
+                    type: integer
+                  text:
+                    type: string
+    Comment:
+      type: object
+      required: [id, author, created_at, edited_at, deleted, content_view, body_markdown, can_edit, can_delete, web_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        author:
+          oneOf:
+            - $ref: '#/components/schemas/Person'
+            - type: 'null'
+        created_at:
+          type: integer
+        edited_at:
+          type: [integer, 'null']
+        deleted:
+          type: boolean
+        content_view:
+          const: viewer
+        body_markdown:
+          type: [string, 'null']
+        can_edit:
+          type: boolean
+          description: One's own comment, `wiki:comment` and the right to comment on a writable wiki
+        can_delete:
+          type: boolean
+          description: As `can_edit` (the client never moderates)
+        web_url:
+          $ref: '#/components/schemas/WebUrl'
+    Thread:
+      type: object
+      required: [id, anchor, quote, resolved, resolved_at, resolved_by, created_at, updated_at, comments, web_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        anchor:
+          type: 'null'
+          description: Always null (page-level threads only)
+        quote:
+          type: 'null'
+        resolved:
+          type: boolean
+        resolved_at:
+          type: [integer, 'null']
+        resolved_by:
+          oneOf:
+            - $ref: '#/components/schemas/Person'
+            - type: 'null'
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field:
+                type: string
+              reason:
+                type: string
+        web_url:
+          $ref: '#/components/schemas/WebUrl'
+    ThreadList:
+      type: object
+      required: [threads, truncated]
+      properties:
+        threads:
+          type: array
+          items:
+            $ref: '#/components/schemas/Thread'
+        truncated:
+          type: boolean
+    CommentInput:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+        anchor:
+          type: 'null'
+          description: Any other value is `403 anchor_not_supported`
+        quote:
+          type: 'null'
+          description: Any other value is `403 anchor_not_supported`
+    SearchResult:
+      type: object
+      required: [hits, total, truncated, last_page]
+      properties:
+        hits:
+          type: array
+          items:
+            type: object
+            required: [page, excerpt, web_url]
+            properties:
+              page:
+                type: object
+                required: [id, wiki, slug, title]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  wiki:
+                    type: string
+                  slug:
+                    type: string
+                  title:
+                    type: string
+              excerpt:
+                type: string
+              web_url:
+                $ref: '#/components/schemas/WebUrl'
+        total:
+          type: integer
+        truncated:
+          type: boolean
+        last_page:
+          type: boolean
