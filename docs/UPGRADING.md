@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
@@ -165,6 +166,30 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.11.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** No schema change, no configuration to change. The import gains the JSON outline export format
+(`outline_json`, also found by *Auto-detect*); see [USAGE › JSON outline export](USAGE.md#json-outline-export-2110).
+
+- Images and files of such an export are stored only with `attachments.enabled: true`; otherwise they are skipped and
+  counted. They are held to `attachments.max_file_bytes`, `max_space_bytes`, `allowed_types` and your scanner, like an
+  upload.
+- An export with images is usually larger than a Markdown one: raise `import_export.max_upload_bytes` (and PHP's
+  `upload_max_filesize` / `post_max_size`) to fit it. New `import_export.max_json_bytes` (default 32 MiB) bounds one
+  JSON file of the export.
+- `WikiImportReport` gains `attachmentsImported` and `attachmentsSkipped` (constructor parameters with defaults);
+  `WikiDocumentImporter` gains an optional last constructor parameter `$jsonImporter`;
+  `WikiArchiveHelper::extractZip()` an optional `$jsonExport` and its constructor an optional `$maxJsonBytes`. Existing
+  calls are unchanged.
+- Every ZIP import now refuses entry names nested deeper than 64 levels.
+- Translations: new keys `wiki.import.format_outline_json` and `wiki.import.attachments_report` (override them if you
+  ship your own translations).
 
 ## To 2.10.0
 

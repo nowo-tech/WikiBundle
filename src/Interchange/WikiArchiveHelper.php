@@ -38,6 +38,8 @@ use function ini_get;
 use function ini_parse_quantity;
 use function is_dir;
 use function is_link;
+use function is_string;
+use function max;
 use function memory_get_usage;
 use function mkdir;
 use function preg_match;
@@ -45,12 +47,14 @@ use function register_shutdown_function;
 use function sprintf;
 use function str_contains;
 use function str_ends_with;
+use function str_starts_with;
 use function strlen;
 use function strtolower;
+use function substr_count;
 use function time;
 
 /**
- * ZIP helpers for Notion exports and wiki download bundles.
+ * ZIP helpers for Notion exports, JSON outline exports (2.11.0) and wiki download bundles.
  */
 final class WikiArchiveHelper implements ResetInterface
 {
@@ -62,6 +66,28 @@ final class WikiArchiveHelper implements ResetInterface
 
     /** Maximum uncompressed size (bytes) of one Markdown document of an imported ZIP archive (8 MiB, audit GV-L3). */
     public const DEFAULT_MAX_DOCUMENT_BYTES = 8388608;
+
+    /**
+     * 2.11.0: maximum uncompressed size (bytes) of one JSON file of a JSON outline export (32 MiB). The import decodes
+     * it whole; see {@see self::JSON_MEMORY_FACTOR}.
+     */
+    public const DEFAULT_MAX_JSON_BYTES = 33554432;
+
+    /** 2.11.0: deepest entry path accepted in an imported ZIP archive, in path segments. */
+    public const MAX_ENTRY_DEPTH = 64;
+
+    /**
+     * 2.11.0: what a decoded JSON file costs in memory per byte of JSON, at most (PHP arrays of short strings: measured
+     * between 4 and 8 on ProseMirror documents). A JSON export whose JSON files times this does not fit in
+     * {@code memory_limit} is refused before anything is extracted.
+     */
+    public const JSON_MEMORY_FACTOR = 10;
+
+    /** 2.11.0: the files of a JSON outline export: the folder its attachments are under. */
+    public const JSON_UPLOADS_DIR = 'uploads/';
+
+    /** 2.11.0: the root file that marks a JSON outline export. */
+    public const JSON_METADATA_FILE = 'metadata.json';
 
     /** Temp files of an import older than this are leftovers of a killed request: a live one reads them in seconds. */
     private const STALE_TEMP_SECONDS = 3600;
@@ -87,11 +113,13 @@ final class WikiArchiveHelper implements ResetInterface
      * @param int $maxEntries maximum number of entries in an imported archive
      * @param int $maxUncompressedBytes maximum declared total uncompressed size in bytes
      * @param int $maxDocumentBytes maximum declared uncompressed size of one Markdown document in bytes
+     * @param int $maxJsonBytes 2.11.0: maximum uncompressed size of one JSON file of a JSON outline export in bytes
      */
     public function __construct(
         private readonly int $maxEntries = self::DEFAULT_MAX_ENTRIES,
         private readonly int $maxUncompressedBytes = self::DEFAULT_MAX_UNCOMPRESSED_BYTES,
         private readonly int $maxDocumentBytes = self::DEFAULT_MAX_DOCUMENT_BYTES,
+        private readonly int $maxJsonBytes = self::DEFAULT_MAX_JSON_BYTES,
     ) {
         // @igor-ignore - One handler per instance (once per worker for the shared service), not per request; it only removes the pending paths, which never accumulate (see removeAtShutdown()).
         register_shutdown_function($this->removePending(...)); // @phpstan-ignore frankenphp.worker.noRegisterShutdownFunction (one handler per instance, only a shutdown function runs after a fatal error)
@@ -110,19 +138,61 @@ final class WikiArchiveHelper implements ResetInterface
     }
 
     /**
+     * 2.11.0: whether a ZIP archive has the layout of a JSON outline export: a root {@code metadata.json} and at least
+     * one other root {@code .json} file. Reads the entry names only; an unreadable archive is not one.
+     *
+     * @param string $zipPath path of the ZIP archive
+     */
+    public function isJsonExport(string $zipPath): bool
+    {
+        $zip = new ZipArchive();
+        if (!is_file($zipPath) || $zip->open($zipPath) !== true) {
+            return false;
+        }
+
+        try {
+            $names = [];
+            for ($i = 0; $i < $zip->numFiles && $i <= $this->maxEntries; ++$i) {
+                $name = $zip->getNameIndex($i);
+                if (is_string($name) && self::isRootJson($name)) {
+                    $names[strtolower($name)] = true;
+                }
+            }
+        } finally {
+            $zip->close();
+        }
+
+        return isset($names[self::JSON_METADATA_FILE]) && count($names) > 1;
+    }
+
+    /**
+     * 2.11.0: whether an entry name is a JSON file at the root of the archive.
+     *
+     * @param string $name entry name, forward slashes
+     */
+    public static function isRootJson(string $name): bool
+    {
+        return !str_contains($name, '/') && !str_contains($name, '\\') && str_ends_with(strtolower($name), '.json');
+    }
+
+    /**
      * Extracts the Markdown documents of a ZIP archive into a new private temporary directory, after checking the
      * limits. Only {@code .md} files are written, the only files an import reads, and every directory an entry names
      * is created, since the reader's layout rules look at them. The limits are applied again to the bytes really
      * written: a ZIP can declare less than it holds (audit GV-M2).
      *
+     * 2.11.0: with $jsonExport, the files of a JSON outline export instead — the root {@code .json} files (each up to
+     * the JSON limit) and the files under {@code uploads/} (only their own directories are created); nothing else.
+     *
      * @param string $zipPath path of the ZIP archive
+     * @param bool $jsonExport 2.11.0: extract a JSON outline export instead of Markdown documents
      *
      * @throws WikiInterchangeException when the archive is missing, unreadable or exceeds the limits
      * @throws RuntimeException when the temporary directory cannot be created or the disk cannot be written
      *
      * @return string path of the temporary directory holding the extracted files
      */
-    public function extractZip(string $zipPath): string
+    public function extractZip(string $zipPath, bool $jsonExport = false): string
     {
         if (!is_file($zipPath)) {
             throw new WikiInterchangeException('Archive file not found.');
@@ -134,7 +204,7 @@ final class WikiArchiveHelper implements ResetInterface
         }
 
         try {
-            $this->assertWithinLimits($zip);
+            $this->assertWithinLimits($zip, $jsonExport);
 
             $targetDir = sys_get_temp_dir() . '/wiki-import-' . bin2hex(random_bytes(8));
             // @codeCoverageIgnoreStart
@@ -147,7 +217,11 @@ final class WikiArchiveHelper implements ResetInterface
             $this->removeStaleTempFiles($targetDir);
 
             try {
-                $this->extractDocuments($zip, $targetDir);
+                if ($jsonExport) {
+                    $this->extractJsonExport($zip, $targetDir);
+                } else {
+                    $this->extractDocuments($zip, $targetDir);
+                }
             } catch (Throwable $e) {
                 $this->removeDirectory($targetDir);
 
@@ -228,11 +302,46 @@ final class WikiArchiveHelper implements ResetInterface
             $document = !str_ends_with($name, '/') && $this->isMarkdown($name);
             $this->createDirectory($targetDir . '/' . (str_ends_with($name, '/') ? $name : dirname($name)), $name);
             if ($document) {
-                $written += $this->writeEntry($zip, $i, $name, $targetDir . '/' . $name, $written);
+                $written += $this->writeEntry($zip, $i, $name, $targetDir . '/' . $name, $written, $this->maxDocumentBytes, 'document');
             }
         }
 
         $this->assertFitsInMemory($written);
+    }
+
+    /**
+     * 2.11.0: writes the root JSON files and the files under {@code uploads/} of a JSON outline export, one bounded
+     * chunk at a time; every other entry is left in the archive.
+     *
+     * @throws WikiInterchangeException when an entry cannot be read or written, or goes over a limit
+     */
+    private function extractJsonExport(ZipArchive $zip, string $targetDir): void
+    {
+        $written = 0;
+        $json    = 0;
+        for ($i = 0; $i < $zip->numFiles; ++$i) {
+            $stat = $zip->statIndex($i);
+            // @codeCoverageIgnoreStart
+            if ($stat === false) {
+                throw new WikiInterchangeException('Unable to read ZIP archive entry.');
+            }
+            // @codeCoverageIgnoreEnd
+
+            $name = $stat['name'];
+            if (str_ends_with($name, '/')) {
+                continue;
+            }
+            if (self::isRootJson($name)) {
+                $bytes = $this->writeEntry($zip, $i, $name, $targetDir . '/' . $name, $written, $this->maxJsonBytes, 'JSON file');
+                $json += $bytes;
+                $written += $bytes;
+            } elseif (str_starts_with($name, self::JSON_UPLOADS_DIR)) {
+                $this->createDirectory($targetDir . '/' . dirname($name), $name);
+                $written += $this->writeEntry($zip, $i, $name, $targetDir . '/' . $name, $written, $this->maxUncompressedBytes, 'file');
+            }
+        }
+
+        $this->assertJsonFitsInMemory($json);
     }
 
     /**
@@ -249,13 +358,15 @@ final class WikiArchiveHelper implements ResetInterface
      * Copies one entry to the disk without holding it in memory, stopping before a limit is passed.
      *
      * @param int $writtenBefore bytes of the archive written so far
+     * @param int $maxBytes 2.11.0: the limit of this entry
+     * @param string $kind 2.11.0: what the entry is, for the message ("document", "JSON file", "file")
      *
      * @throws WikiInterchangeException when the entry cannot be read (encrypted, corrupt) or goes over a limit
      * @throws RuntimeException when the disk cannot be written
      *
      * @return int bytes written
      */
-    private function writeEntry(ZipArchive $zip, int $index, string $name, string $path, int $writtenBefore): int
+    private function writeEntry(ZipArchive $zip, int $index, string $name, string $path, int $writtenBefore, int $maxBytes, string $kind): int
     {
         $source = @$zip->getStreamIndex($index);
         $target = @fopen($path, 'w');
@@ -273,8 +384,8 @@ final class WikiArchiveHelper implements ResetInterface
                 }
 
                 $bytes += strlen($chunk);
-                if ($bytes > $this->maxDocumentBytes) {
-                    throw new WikiInterchangeException(sprintf('ZIP archive entry "%s" exceeds the limit of %d bytes per document.', $name, $this->maxDocumentBytes));
+                if ($bytes > $maxBytes) {
+                    throw new WikiInterchangeException(sprintf('ZIP archive entry "%s" exceeds the limit of %d bytes per %s.', $name, $maxBytes, $kind));
                 }
                 if ($writtenBefore + $bytes > $this->maxUncompressedBytes) {
                     throw new WikiInterchangeException(sprintf('ZIP archive uncompressed size exceeds the limit of %d bytes.', $this->maxUncompressedBytes));
@@ -313,8 +424,11 @@ final class WikiArchiveHelper implements ResetInterface
      * uncompressed size, caps the declared size of each Markdown document and of all of them against
      * {@code memory_limit}, since the import reads them whole (audit GV-L3), and refuses absolute, {@code ..} and NUL
      * entry names. Declared sizes can lie, so {@see self::writeEntry()} applies the same limits to the real bytes.
+     *
+     * 2.11.0: entry names deeper than {@see self::MAX_ENTRY_DEPTH} segments are refused; with $jsonExport the root JSON
+     * files are held to the JSON limit and to {@code memory_limit} instead of the Markdown documents.
      */
-    private function assertWithinLimits(ZipArchive $zip): void
+    private function assertWithinLimits(ZipArchive $zip, bool $jsonExport = false): void
     {
         if ($zip->numFiles > $this->maxEntries) {
             throw new WikiInterchangeException(sprintf('ZIP archive has too many entries (%d, max %d).', $zip->numFiles, $this->maxEntries));
@@ -322,6 +436,7 @@ final class WikiArchiveHelper implements ResetInterface
 
         $total       = 0;
         $markdown    = 0;
+        $json        = 0;
         $directories = [];
         for ($i = 0; $i < $zip->numFiles; ++$i) {
             $stat = $zip->statIndex($i);
@@ -337,10 +452,24 @@ final class WikiArchiveHelper implements ResetInterface
             }
 
             $this->countDirectories($name, $directories);
+            if (substr_count(rtrim($name, '/'), '/') >= self::MAX_ENTRY_DEPTH) {
+                throw new WikiInterchangeException(sprintf('ZIP archive entry "%s" is nested too deep (max %d levels).', $stat['name'], self::MAX_ENTRY_DEPTH));
+            }
 
             $total += $stat['size'];
             if ($total > $this->maxUncompressedBytes) {
                 throw new WikiInterchangeException(sprintf('ZIP archive uncompressed size exceeds the limit of %d bytes.', $this->maxUncompressedBytes));
+            }
+
+            if ($jsonExport) {
+                if (self::isRootJson($name)) {
+                    if ($stat['size'] > $this->maxJsonBytes) {
+                        throw new WikiInterchangeException(sprintf('ZIP archive entry "%s" exceeds the limit of %d bytes per JSON file.', $stat['name'], $this->maxJsonBytes));
+                    }
+                    $json += $stat['size'];
+                }
+
+                continue;
             }
 
             if (!$this->isMarkdown($name)) {
@@ -353,7 +482,39 @@ final class WikiArchiveHelper implements ResetInterface
             $markdown += $stat['size'];
         }
 
+        if ($jsonExport) {
+            $this->assertJsonFitsInMemory($json);
+
+            return;
+        }
+
         $this->assertFitsInMemory($markdown);
+    }
+
+    /**
+     * 2.11.0: refuses JSON files that would not fit in {@code memory_limit} once decoded
+     * ({@see self::JSON_MEMORY_FACTOR}), as a clean refusal instead of a fatal error part way through.
+     *
+     * @param int $jsonBytes size of the archive's root JSON files
+     *
+     * @throws WikiInterchangeException when they do not fit
+     */
+    public function assertJsonFitsInMemory(int $jsonBytes): void
+    {
+        $limit = ini_parse_quantity(ini_get('memory_limit'));
+        if ($limit > 0 && $jsonBytes * self::JSON_MEMORY_FACTOR > $limit - memory_get_usage()) {
+            throw new WikiInterchangeException(sprintf('ZIP archive JSON files (%d bytes) do not fit in the memory limit of this server.', $jsonBytes));
+        }
+    }
+
+    /**
+     * 2.11.0: the largest JSON file of a JSON outline export, in bytes (the reader of a directory source applies it).
+     *
+     * @return positive-int
+     */
+    public function maxJsonBytes(): int
+    {
+        return max(1, $this->maxJsonBytes);
     }
 
     /**

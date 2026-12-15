@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.11.0, Unreleased)](#added-2110-unreleased)
+  - [Security (2.11.0, Unreleased)](#security-2110-unreleased)
 - [[2.10.0] - 2026-12-15](#2100---2026-12-15)
   - [Added (2.10.0, Unreleased)](#added-2100-unreleased)
 - [[2.8.0] - 2026-12-15](#280---2026-12-15)
@@ -350,6 +352,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.11.0, Unreleased)
+
+- **JSON outline import, attachments included (`WikiInterchangeFormat::OutlineJson`, value `outline_json`).** The
+  *Import & export* dialog and `wiki:import --format=outline_json` read a JSON outline export: a ZIP (or, for the
+  command, a directory) with a root `metadata.json`, one JSON file per collection
+  (`{collection, documents, attachments}`, each document a ProseMirror document) and the files under `uploads/`.
+  *Auto-detect* recognises it (a root `metadata.json` and another root `.json` file). Pages keep the hierarchy of
+  `parentDocumentId` (parents first whatever the order of the file; a parent missing from the export or a parent cycle
+  gives a top-level page, reported), slugs come from the titles (unique in the space), internal links
+  (`/doc/<slug>-<urlId>`) point at the imported pages, and every file a page shows or links is stored through the
+  wiki's own attachment service (size, type sniffing, space quota, scanner; same access as the page) with the image or
+  link pointed at it. Unreferenced files are ignored. Paragraphs, headings, bullet / ordered / checkbox lists, code
+  blocks, quotes and notices, rules, tables, images, attachments, embeds (as links) and hard breaks are written as
+  Markdown, then stored as Markdown or converted to HTML through the usual pipeline (raw HTML stripped, the page
+  sanitizer); unknown nodes keep their text. The report adds **attachments imported / skipped** (dialog flash,
+  command output, `Wiki import finished.` log). See [USAGE › JSON outline export](USAGE.md#json-outline-export-2110).
+- `import_export.max_json_bytes` (default 32 MiB): the largest JSON file of such an export; the JSON files are also
+  checked against `memory_limit` before anything is extracted.
+
+### Security (2.11.0, Unreleased)
+
+- The JSON outline import treats the archive and its JSON as untrusted: path traversal, absolute and NUL entry names
+  refused, entry count, directory count, declared and real uncompressed size capped (as for Markdown), only the root
+  JSON files and the files under `uploads/` extracted, JSON decoded with a depth limit (512) and a size limit, documents
+  and attachments capped in number, every text escaped so a document cannot write Markdown or HTML of its own, links
+  kept only for `http`, `https` and `mailto` (images: `http`, `https`), an attachment key resolved only to a regular
+  file under `uploads/` of the export (no `..`, no links out of it), files type-sniffed by the attachment service (an
+  SVG or script named `.png` is refused). Pages the importing user may not read are never matched, updated or used.
+- ZIP imports (every format) refuse entry names nested deeper than 64 levels (`WikiArchiveHelper::MAX_ENTRY_DEPTH`).
 
 ## [2.10.0] - 2026-12-15
 

@@ -51,6 +51,8 @@ final class WikiImportType extends AbstractType
                 'wiki.import.format_auto'    => WikiInterchangeFormat::Auto->value,
                 'wiki.import.format_outline' => WikiInterchangeFormat::Outline->value,
                 'wiki.import.format_notion'  => WikiInterchangeFormat::Notion->value,
+                // 2.11.0: the JSON outline export, attachments included.
+                'wiki.import.format_outline_json' => WikiInterchangeFormat::OutlineJson->value,
             ],
         ]);
         $builder->add('archive', FileType::class, [

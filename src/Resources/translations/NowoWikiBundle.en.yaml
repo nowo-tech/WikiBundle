@@ -267,6 +267,7 @@ wiki:
     format_auto: Auto-detect
     format_outline: Outline
     format_notion: Notion
+    format_outline_json: "JSON export (with attachments)"
     file: ZIP archive
     submit: Import
     update_existing: Update existing pages
@@ -277,6 +278,7 @@ wiki:
     success: Import completed.
     failed: "The import failed: %reason%"
     report: "%created% created, %updated% updated, %skipped% skipped, %failed% failed."
+    attachments_report: "Attachments: %imported% imported, %skipped% skipped."
   export:
     outline: Export (Outline ZIP)
     notion: Export (Notion ZIP)

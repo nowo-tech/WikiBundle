@@ -42,6 +42,11 @@ services:
             - '../../Routing/WikiTenantUrlGenerator.php'
             - '../../Ui/'
             - '../../Interchange/HtmlToMarkdown/'
+            # 2.11.0: per-import values, never shared services.
+            - '../../Interchange/Json/WikiJsonExport.php'
+            - '../../Interchange/Json/WikiJsonExportDocument.php'
+            - '../../Interchange/Json/WikiJsonExportAttachment.php'
+            - '../../Interchange/Json/WikiJsonLinkMap.php'
             - '../../Markdown/WikiTaskListNormalizer.php'
             # 1.24: one per render, made by WikiRenderContext, never a shared service.
             - '../../Markdown/WikiRenderFrame.php'
@@ -90,6 +95,22 @@ services:
     Nowo\WikiBundle\Interchange\WikiArchiveHelper:
         arguments:
             $maxDocumentBytes: '%nowo_wiki.import_export.max_document_bytes%'
+            # 2.11.0: largest JSON file of a JSON outline export.
+            $maxJsonBytes: '%nowo_wiki.import_export.max_json_bytes%'
+
+    # 2.11.0: JSON outline import — page / attachment URLs through the router, files through the attachment service.
+    Nowo\WikiBundle\Interchange\Json\WikiImportUrls:
+        arguments:
+            $urlGenerator: '@?router'
+            $routes: '%nowo_wiki.routes%'
+
+    Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter:
+        arguments:
+            $attachmentService: '@?Nowo\WikiBundle\Attachment\WikiAttachmentService'
+            $attachmentRepository: '@?Nowo\WikiBundle\Repository\WikiAttachmentRepositoryInterface'
+            $attachmentsEnabled: '%nowo_wiki.attachments.enabled%'
+            $editorType: '%nowo_wiki.editor.type%'
+            $maxDocumentBytes: '%nowo_wiki.import_export.max_document_bytes%'
 
     Nowo\WikiBundle\Interchange\WikiMarkdownFileReader:
         arguments:
@@ -100,6 +121,7 @@ services:
         arguments:
             $logger: '@?logger'
             $editorType: '%nowo_wiki.editor.type%'
+            $jsonImporter: '@Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter'
         tags:
             - { name: monolog.logger, channel: nowo_wiki }
 

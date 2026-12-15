@@ -1661,6 +1661,13 @@ final class WikiManageController extends AbstractController
             '%skipped%' => $report->skipped,
             '%failed%'  => $report->failed,
         ], WikiPages::DOMAIN));
+        // 2.11.0: the attachments of a JSON outline export.
+        if ($report->attachmentsImported > 0 || $report->attachmentsSkipped > 0) {
+            $this->flash('info', new TranslatableMessage('wiki.import.attachments_report', [
+                '%imported%' => $report->attachmentsImported,
+                '%skipped%'  => $report->attachmentsSkipped,
+            ], WikiPages::DOMAIN));
+        }
 
         foreach ($report->messages as $message) {
             $this->flash('warning', $message);

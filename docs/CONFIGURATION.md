@@ -35,6 +35,7 @@ Root key: `nowo_wiki`.
 | `import_export.enabled` | `true` | Enable import/export UI and console commands |
 | `import_export.max_upload_bytes` | `52428800` | Max upload size for space import (bytes) |
 | `import_export.max_document_bytes` | `8388608` | Largest Markdown document an import accepts (bytes, 1024 to 536870912). A ZIP entry that declares more is refused before anything is extracted, one that holds more while it is written, and a file over it in a directory source (`wiki:import`) before anything is written. It bounds one document, not the sum: the sum is checked against `memory_limit`, see [SECURITY](SECURITY.md) |
+| `import_export.max_json_bytes` | `33554432` | 2.11.0: largest JSON file of a JSON outline export (bytes, 1024 to 536870912), refused before anything is extracted; the JSON files are also checked against `memory_limit` (about 10 times their size once decoded) |
 | `web_ui.enabled` | `true` | `false`: the `nowo_wiki` route loader registers no route |
 | `web_ui.path_prefix` | null | Prefix of every wiki route path (e.g. `/admin`); null = none |
 | `web_ui.layout_template` | null | Layout the pages extend; null = `nowo_ui_kit.layouts.admin` (see [TEMPLATES](TEMPLATES.md#layout)) |
@@ -969,7 +970,7 @@ Details per page in [USAGE.md](USAGE.md#pagination-and-list-limits-req-perf-001)
 
 ## Import / export
 
-Supports Outline and Notion Markdown directory trees and ZIP archives. Disable entirely with `import_export.enabled: false` if your app does not need interchange.
+Supports Outline and Notion Markdown directory trees and ZIP archives, and (2.11.0, import only) JSON outline exports with their attachments. Disable entirely with `import_export.enabled: false` if your app does not need interchange.
 
 See [USAGE.md](USAGE.md) for routes and console commands.
 

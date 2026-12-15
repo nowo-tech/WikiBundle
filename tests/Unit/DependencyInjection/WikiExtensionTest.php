@@ -32,6 +32,8 @@ use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryThinner;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
+use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
+use Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
 use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
@@ -118,6 +120,20 @@ final class WikiExtensionTest extends TestCase
         foreach ([WikiArchiveHelper::class, WikiMarkdownFileReader::class] as $service) {
             self::assertSame('%nowo_wiki.import_export.max_document_bytes%', $container->getDefinition($service)->getArgument('$maxDocumentBytes'), $service);
         }
+    }
+
+    public function testTheJsonImportIsWired(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new WikiExtension())->load([['user_class' => 'App\\Entity\\User', 'import_export' => ['max_json_bytes' => 2048], 'attachments' => ['enabled' => true]]], $container);
+
+        self::assertSame(2048, $container->getParameter('nowo_wiki.import_export.max_json_bytes'));
+        self::assertTrue($container->getParameter('nowo_wiki.attachments.enabled'));
+        self::assertSame('%nowo_wiki.import_export.max_json_bytes%', $container->getDefinition(WikiArchiveHelper::class)->getArgument('$maxJsonBytes'));
+        self::assertSame('%nowo_wiki.attachments.enabled%', $container->getDefinition(WikiJsonExportImporter::class)->getArgument('$attachmentsEnabled'));
+        self::assertSame('%nowo_wiki.routes%', $container->getDefinition(WikiImportUrls::class)->getArgument('$routes'));
+        self::assertSame(WikiJsonExportImporter::class, (string) $container->getDefinition(WikiDocumentImporter::class)->getArgument('$jsonImporter'));
     }
 
     public function testExcludedSpacesReachTheListenerAndNeedTheSpaceScope(): void

@@ -4,6 +4,7 @@
 
 - [Manage UI routes (defaults)](#manage-ui-routes-defaults)
 - [Import / export](#import--export)
+  - [JSON outline export (2.11.0)](#json-outline-export-2110)
 - [Symfony AI](#symfony-ai)
 - [Search](#search)
 - [SearchKit provider (1.44)](#searchkit-provider-144)
@@ -60,13 +61,47 @@ Import Outline or Notion Markdown exports into a space (directory or ZIP). Expor
 **Console commands:**
 
 ```bash
-bin/console wiki:import {spaceSlug} /path/to/export [--format=auto|outline|notion] [--update-existing] [--dry-run]
+bin/console wiki:import {spaceSlug} /path/to/export [--format=auto|outline|notion|outline_json] [--update-existing] [--dry-run]
 bin/console wiki:export {spaceSlug} /path/to/output [--format=outline|notion] [--zip]
 ```
 
 Every export holds a `README.md` index at its root (space title, export date, links to the exported pages); imports skip it.
 
 Configure limits and ACL in `nowo_wiki.import_export` and `nowo_wiki.security.roles.{import,export}`.
+
+### JSON outline export (2.11.0)
+
+Import only (exports stay Markdown). Format `outline_json` in the dialog's *Format* list ("JSON export (with
+attachments)") and in `wiki:import --format=outline_json`; *Auto-detect* picks it when the archive (or directory) has
+a root `metadata.json` and another root `.json` file. The layout:
+
+```text
+metadata.json                      {exportVersion, version, createdAt, …}
+<collection>.json                  {collection, documents: {id: {id, urlId, title, data, parentDocumentId, …}},
+                                    attachments: {id: {id, name, key, …}}}
+uploads/<user>/<attachment id>/<file>
+```
+
+What the import does:
+
+| Step | Rule |
+|---|---|
+| Documents | Every root `.json` file but `metadata.json` is a collection; all of them go into the one target space. A file or document that cannot be read (not JSON, deeper than 512 levels, no valid id, duplicate id) is reported as failed; the rest is imported |
+| Tree | `parentDocumentId` gives the parent; parents are imported first whatever the order of the file. A parent missing from the export, or a parent cycle, gives a top-level page (reported). A document whose parent failed fails too |
+| Slugs | From the title (unique in the space: `title`, `title-2`, …; a title without letters or digits gives `page`). A slug held by a page the importing user may not read is "not available" (the document fails). A slug of an existing page the user may read is that page: skipped, or with *Update existing pages* given a new revision. Importing the same export again therefore creates nothing twice |
+| Body | The ProseMirror document is written as Markdown: paragraphs, headings, bullet / ordered / checkbox lists, code blocks (with language), quotes and notices (as quotes), rules, tables, images, attachments (as links), embeds (as links), hard breaks; marks bold, italic, strikethrough, inline code and links (highlight and underline keep their text). Unknown nodes keep their text; nesting deeper than 64 blocks is kept as text. Every text is escaped. Markdown editors store it as is, the others convert it to HTML; the page sanitizer runs either way |
+| Links | `/doc/<slug>-<urlId>` links (relative or absolute) point at the imported page's URL; one to a document outside the export keeps its text only. Other links keep `http`, `https` and `mailto` only |
+| Attachments | Each `/api/attachments.redirect?id=<id>` image, attachment node or link: the `key` file of the export is stored for **that page** through the attachment service (`attachments.max_file_bytes`, `max_space_bytes`, `allowed_types` with type sniffing, the scanner), so it has the page's access; the image or link points at its download URL. Files no page points at are ignored. A file refused, missing or outside `uploads/` is skipped and reported; the page is kept. With `attachments.enabled: false` every file is skipped. A new page with attachments has two revisions: its text, then its text with the attachments (a file needs its page first). With *Update existing pages*, a file the page already has (same bytes and name) is reused |
+| Report | Created, updated, skipped, failed, plus attachments imported / skipped (dialog flash, command output, the `Wiki import finished.` log) |
+
+Limits: the upload (`import_export.max_upload_bytes`, plus PHP's `upload_max_filesize` and `post_max_size`; raise
+them for an export with images), the ZIP limits of every import (entries, directories, total uncompressed size, entry
+depth 64, no traversal), one JSON file at most `import_export.max_json_bytes` (default 32 MiB) and all of them within
+`memory_limit`, at most 10 000 documents and 10 000 attachments, and a converted page at most
+`import_export.max_document_bytes`. The import runs in the request (or the command), one transaction per page and per
+file, and never clears an entity manager. A lock conflict ends it with the wiki's usual `409`: `CONFLICT_001` with
+`Retry-After` when nothing was written yet, `CONFLICT_002` without it once pages were; running the same import again
+resumes where it stopped (the pages already imported are skipped).
 
 ## Symfony AI
 

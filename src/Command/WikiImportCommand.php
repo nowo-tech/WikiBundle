@@ -57,7 +57,7 @@ final class WikiImportCommand extends Command
         $this
             ->addArgument('space', InputArgument::REQUIRED, 'Wiki space slug')
             ->addArgument('source', InputArgument::REQUIRED, 'Path to export directory or ZIP file')
-            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'auto, outline, or notion', WikiInterchangeFormat::Auto->value)
+            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'auto, outline, notion or outline_json (JSON outline export, attachments included)', WikiInterchangeFormat::Auto->value)
             ->addOption('author-id', null, InputOption::VALUE_REQUIRED, 'User id or email recorded as revision author')
             ->addOption('update-existing', null, InputOption::VALUE_NONE, 'Update pages when slug already exists')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Parse and report without writing to the database');
@@ -121,6 +121,10 @@ final class WikiImportCommand extends Command
             $report->skipped,
             $report->failed,
         ));
+
+        if ($report->attachmentsImported > 0 || $report->attachmentsSkipped > 0) {
+            $io->writeln(sprintf('Attachments: %d imported, %d skipped.', $report->attachmentsImported, $report->attachmentsSkipped));
+        }
 
         foreach ($report->messages as $message) {
             $io->writeln(' - ' . $message);
