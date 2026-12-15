@@ -51,6 +51,7 @@ use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
 use Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver;
+use Nowo\WikiBundle\ClientApi\WikiClientCommentLevelPolicy;
 use Nowo\WikiBundle\Collaboration\DoctrineWikiCollabStateStore;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabPublisher;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabSubscriberAuthorizer;
@@ -888,7 +889,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerClientApi(ContainerBuilder $container, YamlFileLoader $loader, array $config): void
     {
-        /** @var array{principal_resolver: string|null, context_policy: string|null, token_revoker: string|null, web_url_resolver: string|null, prefix: string, context_header: string} $client */
+        /** @var array{principal_resolver: string|null, context_policy: string|null, token_revoker: string|null, web_url_resolver: string|null, prefix: string, base_url: string|null, context_header: string} $client */
         $client = $config['client_api'];
         if (!is_string($client['principal_resolver']) || $client['principal_resolver'] === '') {
             return;
@@ -907,6 +908,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
 
         $container->setParameter('nowo_wiki.client_api.prefix', $client['prefix']);
         $container->setParameter('nowo_wiki.client_api.context_header', $client['context_header']);
+        $container->setParameter('nowo_wiki.client_api.base_url', $client['base_url']);
         $revoker = is_string($client['token_revoker']) && $client['token_revoker'] !== '' ? $client['token_revoker'] : null;
         $container->setParameter('nowo_wiki.client_api.server_logout', $revoker !== null);
         if ($revoker !== null) {
@@ -917,6 +919,12 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setAlias(WikiClientContextPolicyInterface::class, $client['context_policy']);
         $container->setAlias(WikiClientWebUrlResolverInterface::class, $this->serviceOr($client['web_url_resolver'], NullWikiClientWebUrlResolver::class));
         $container->getDefinition(WikiRouteLoader::class)->setArgument('$clientApiPrefix', $client['prefix']);
+        // Spec 281 (owner decision): the client's read principal comments through the comment level policy, without
+        // turning api.read_level_comments on for every token; every other principal keeps the host's policy.
+        $container->setDefinition(WikiClientCommentLevelPolicy::class, (new Definition(WikiClientCommentLevelPolicy::class))
+            ->setArgument('$inner', new Reference((string) $container->getAlias(WikiApiCommentLevelPolicyInterface::class)))
+            ->setArgument('$requests', new Reference('request_stack')));
+        $container->setAlias(WikiApiCommentLevelPolicyInterface::class, WikiClientCommentLevelPolicy::class);
     }
 
     private function serviceOr(?string $id, string $default): string

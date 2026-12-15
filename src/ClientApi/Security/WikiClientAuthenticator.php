@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\ClientApi\Security;
 
+use LogicException;
 use Nowo\WikiBundle\Api\Hook\WikiApiRateLimiterInterface;
 use Nowo\WikiBundle\Api\Value\WikiApiRateLimitState;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
@@ -29,7 +30,9 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 use function filter_var;
+use function is_int;
 use function max;
+use function preg_match;
 use function str_contains;
 use function str_starts_with;
 use function strlen;
@@ -135,6 +138,15 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
             // A valid token whose person lost the wiki: the listener answers 403 module_forbidden after the token budget.
             $principal = $forbidden->principal;
             $request->attributes->set(self::MODULE_FORBIDDEN, true);
+        } catch (WikiClientApiException $refusal) {
+            // The resolver's own budget (its token-lookup limiter): 429 + Retry-After is the one refusal it may answer.
+            if ($refusal->status !== Response::HTTP_TOO_MANY_REQUESTS) {
+                throw new LogicException('A wiki client principal resolver may only throw a 429 WikiClientApiException.', 0, $refusal);
+            }
+            $retryAfter = $refusal->headers['Retry-After'] ?? '';
+            $request->attributes->set(self::RATE_STATE, preg_match('/^\d{1,9}$/D', $retryAfter) === 1 ? max(1, (int) $retryAfter) : 1);
+
+            throw new CustomUserMessageAuthenticationException(self::RATE_LIMITED, [], 0, $refusal);
         }
         if (!$principal instanceof WikiClientPrincipal) {
             // @igor-ignore - Failed-token counter is meant to persist across requests (host rate limiter storage).
@@ -161,9 +173,11 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
         $request->attributes->remove(self::MODULE_FORBIDDEN);
         $network = self::network($request->getClientIp());
         $state   = $request->attributes->get(self::RATE_STATE);
-        if ($state instanceof WikiApiRateLimitState) {
+        $request->attributes->remove(self::RATE_STATE);
+        if ($state instanceof WikiApiRateLimitState || is_int($state)) {
+            // The IP's failed-token budget (a state), or the resolver's own 429 (its Retry-After in seconds).
             $this->events?->dispatch(new WikiClientApiDeniedEvent(self::RATE_LIMITED, null, null, $network), WikiEvents::CLIENT_API_DENIED);
-            $refusal = new WikiClientApiException(self::RATE_LIMITED, Response::HTTP_TOO_MANY_REQUESTS, [], ['Retry-After' => (string) max(1, $state->resetAt - time())]);
+            $refusal = new WikiClientApiException(self::RATE_LIMITED, Response::HTTP_TOO_MANY_REQUESTS, [], ['Retry-After' => (string) (is_int($state) ? $state : max(1, $state->resetAt - time()))]);
 
             return new JsonResponse($refusal->body(), $refusal->status, $refusal->headers + ['Cache-Control' => 'no-store, private']);
         }

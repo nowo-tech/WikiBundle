@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\ClientApi\Contract;
 
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientRequest;
+use Nowo\WikiBundle\ClientApi\WikiClientApiException;
 use Nowo\WikiBundle\ClientApi\WikiClientModuleForbiddenException;
 use SensitiveParameter;
 
@@ -26,6 +27,11 @@ use SensitiveParameter;
  * {@see WikiClientModuleForbiddenException} with the principal instead: the API answers `403 module_forbidden`
  * (`module: wiki`, no `WWW-Authenticate`), so the client hides the module and keeps its session. Throw it only after the
  * token validated (never for an unknown token: that would be an oracle).
+ *
+ * A resolver with a limiter of its own (token lookups per IP or per token) may throw a {@see WikiClientApiException} with
+ * status 429 and a `Retry-After` header in seconds: the API answers `429 rate_limited` with that `Retry-After` (1 when
+ * missing or not a number) and dispatches `WikiClientApiDeniedEvent` (`rate_limited`). Any other status thrown is a host
+ * error (500).
  */
 interface WikiClientPrincipalResolverInterface
 {
@@ -34,6 +40,7 @@ interface WikiClientPrincipalResolverInterface
      * @param WikiClientRequest $request the request (no header but the context header, no cookie, no body)
      *
      * @throws WikiClientModuleForbiddenException the token is valid, but the wiki is closed to its person now
+     * @throws WikiClientApiException 429 with `Retry-After`: the resolver's own budget is spent
      *
      * @return WikiClientPrincipal|null the principal; null when the token is not a valid wiki client token now
      */

@@ -124,7 +124,7 @@ final readonly class WikiViewerMarkdownView
             $html = $this->pageLinksAsTokens($html, $frame);
         }
         if ($fileLinks instanceof WikiRenderFileLinks && $this->hostSchemes instanceof HostSchemes) {
-            $html = $this->linkedHostUrls($html, $this->hostSchemes, $fileLinks);
+            $html = $this->linkedHostUrls($html, $this->hostSchemes, $fileLinks, $space);
         }
         $html = preg_replace(self::FILE_CARD_DECORATION, '', $html) ?? $html;
 
@@ -137,15 +137,16 @@ final readonly class WikiViewerMarkdownView
     /**
      * 2.10.0: a host file written as a plain URL (a `host_url_patterns` match, kept as written once the resolver let the
      * viewer see it) points to the file links too. Only references that survived the render are here: the resolver
-     * refused the others, which already read *Content not visible*.
+     * refused the others, which already read *Content not visible*. They point to the rendered page's wiki (a plain URL
+     * of a nested render cannot be told apart here): its download checks the file's wiki and the reach again.
      */
-    private function linkedHostUrls(string $html, HostSchemes $schemes, WikiRenderFileLinks $links): string
+    private function linkedHostUrls(string $html, HostSchemes $schemes, WikiRenderFileLinks $links, WikiSpace $space): string
     {
         return preg_replace_callback(
             self::URL_ATTRIBUTE,
-            static function (array $match) use ($schemes, $links): string {
+            static function (array $match) use ($schemes, $links, $space): string {
                 $reference = $schemes->hostReference(html_entity_decode($match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                $url       = $reference !== null ? $links->urlFor($reference) : null;
+                $url       = $reference !== null ? $links->urlFor($reference, $space) : null;
 
                 return $url === null ? $match[0] : $match[1] . '="' . htmlspecialchars($url, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '"';
             },

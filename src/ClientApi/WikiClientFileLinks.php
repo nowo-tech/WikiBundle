@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\ClientApi;
 
 use Nowo\WikiBundle\Api\Security\WikiApiGuard;
+use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Markdown\WikiRenderFileLinks;
 
 use function explode;
@@ -21,19 +22,21 @@ use function strtolower;
 final readonly class WikiClientFileLinks implements WikiRenderFileLinks
 {
     /**
-     * @param string $base the scheme, host and client API prefix (`https://app.example/api/wiki-client/v1`)
-     * @param string $wikiSlug the wiki of the rendered page
+     * @param string $base the scheme, host, base path and client API prefix (`https://app.example/api/wiki-client/v1`)
      */
     public function __construct(
         private string $base,
-        private string $wikiSlug,
     ) {
     }
 
-    public function urlFor(string $reference): ?string
+    /**
+     * The download of the wiki that resolved the file: a nested render of another wiki's page points to that wiki, whose
+     * download checks the principal's reach again (an unreachable one answers 404).
+     */
+    public function urlFor(string $reference, WikiSpace $space): ?string
     {
         $id = strtolower(explode(':', $reference, 2)[1] ?? '');
 
-        return preg_match('/^' . WikiApiGuard::UUID . '$/D', $id) === 1 ? $this->base . '/wikis/' . rawurlencode($this->wikiSlug) . '/files/' . $id : null;
+        return preg_match('/^' . WikiApiGuard::UUID . '$/D', $id) === 1 ? $this->base . '/wikis/' . rawurlencode($space->getSlug()) . '/files/' . $id : null;
     }
 }

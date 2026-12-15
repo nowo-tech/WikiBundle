@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\ClientApi;
 
 use DateTimeImmutable;
 use LogicException;
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\Api\Hook\WikiApiUsersInterface;
 use Nowo\WikiBundle\Api\Operation\WikiApiComments;
 use Nowo\WikiBundle\Api\Operation\WikiApiDelegatedOperations;
@@ -65,10 +66,12 @@ final readonly class WikiClientReader
         private WikiClientWebUrls $webUrls,
         private WikiApiUsersInterface $users,
         private WikiAuthorLabel $labels,
+        private WikiApiCommentLevelPolicyInterface $commentLevel,
         private string $prefix,
         private ?WikiUsers $directory = null,
         private ?WikiCommentRepositoryInterface $commentRepository = null,
         private bool $serverLogout = false,
+        private ?string $baseUrl = null,
     ) {
     }
 
@@ -142,7 +145,7 @@ final readonly class WikiClientReader
     public function page(WikiClientCall $call, Request $request, string $slug, string $pageId): array
     {
         $wiki = $this->guard->wiki($call->principal, $slug);
-        $body = $this->pages->get($call->principal, $slug, $pageId, $this->fileLinks($request, $wiki->slug));
+        $body = $this->pages->get($call->principal, $slug, $pageId, $this->fileLinks($request));
 
         return $body + ['web_url' => $this->pageUrl($call, $wiki, $body)];
     }
@@ -190,7 +193,7 @@ final readonly class WikiClientReader
         $user          = WikiUserRefs::securityUser($call->principal->userRef());
         $all           = $this->comments->call(fn (): array => $this->comments->service()->threadEntities($user, $page->getSpace(), $page));
         $mayChange     = $this->mayChangeOwn($call, $wiki, $page);
-        $links         = $this->fileLinks($request, $wiki->slug);
+        $links         = $this->fileLinks($request);
         $threads       = [];
         foreach ($all['threads'] as $thread) {
             // Spec 281: page-level threads only; inline (anchored) ones stay in the web editor.
@@ -219,7 +222,7 @@ final readonly class WikiClientReader
             throw WikiApiRefusal::notFound();
         }
 
-        return $this->thread($call, $wiki, $page, $one['thread'], $one['comments'], $this->mayChangeOwn($call, $wiki, $page), $this->fileLinks($request, $wiki->slug));
+        return $this->thread($call, $wiki, $page, $one['thread'], $one['comments'], $this->mayChangeOwn($call, $wiki, $page), $this->fileLinks($request));
     }
 
     /**
@@ -322,7 +325,11 @@ final readonly class WikiClientReader
         }
         try {
             $this->guard->requireWritable($wiki);
-            $this->guard->require($call->commentPrincipal(), WikiAction::Comment, $page->getSpace(), $page);
+            // The write's own steps: the comment level policy (the client call's read principal), then the person.
+            if (!$this->commentLevel->allowsComment($call->principal, $wiki)) {
+                return false;
+            }
+            $this->guard->requirePersonAfterLevel($call->principal, WikiAction::Comment, $page->getSpace(), $page);
         } catch (WikiApiRefusal) {
             return false;
         }
@@ -402,10 +409,11 @@ final readonly class WikiClientReader
     }
 
     /** The absolute file links of a render of this wiki's pages and comments. */
-    private function fileLinks(Request $request, string $slug): WikiClientFileLinks
+    private function fileLinks(Request $request): WikiClientFileLinks
     {
-        // The request's scheme, host and base path (behind a proxy: trusted_proxies / trusted_headers, so the scheme is https).
-        return new WikiClientFileLinks($request->getUriForPath($this->prefix), $slug);
+        // `client_api.base_url`, else the request's scheme, host and base path (behind a proxy: trusted_proxies and
+        // trusted_hosts, so the scheme is https and the host one of the app's).
+        return new WikiClientFileLinks($this->baseUrl !== null ? $this->baseUrl . $this->prefix : $request->getUriForPath($this->prefix));
     }
 
     private function text(mixed $value): string

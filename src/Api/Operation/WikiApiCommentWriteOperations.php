@@ -103,13 +103,16 @@ final readonly class WikiApiCommentWriteOperations
     /**
      * `PATCH …/comments/{comment}` `{body}`: one's own comment only.
      *
+     * @param bool $ownByPolicy 2.10.0 (client API, @internal): the level step of one's own comment is the comment level
+     *                          policy's, as for starting a thread (the REST API keeps `Edit`)
+     *
      * @throws WikiApiRefusal
      *
      * @return array{0: array<string, mixed>, 1: WikiApiWiki, 2: WikiPage}
      */
-    public function edit(WikiApiPrincipal $principal, string $slug, string $pageId, string $commentId, WikiApiInput $input): array
+    public function edit(WikiApiPrincipal $principal, string $slug, string $pageId, string $commentId, WikiApiInput $input, bool $ownByPolicy = false): array
     {
-        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment);
+        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment, $ownByPolicy);
         $comment       = $this->comment($page, $commentId);
         if (!$this->guard->isUser($principal, $comment->getAuthor())) {
             throw WikiApiRefusal::permissionRefused();
@@ -126,13 +129,16 @@ final readonly class WikiApiCommentWriteOperations
     /**
      * `DELETE …/comments/{comment}`: one's own at Edit; anyone's at Full with `ModerateComments`.
      *
+     * @param bool $ownByPolicy 2.10.0 (client API, @internal): the level step of one's own comment is the comment level
+     *                          policy's; anyone else's still needs `ModerateComments` (Full)
+     *
      * @throws WikiApiRefusal
      *
      * @return array{0: WikiApiWiki, 1: WikiPage}
      */
-    public function delete(WikiApiPrincipal $principal, string $slug, string $pageId, string $commentId): array
+    public function delete(WikiApiPrincipal $principal, string $slug, string $pageId, string $commentId, bool $ownByPolicy = false): array
     {
-        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment);
+        [$wiki, $page] = $this->target($principal, $slug, $pageId, WikiAction::Comment, $ownByPolicy);
         $comment       = $this->comment($page, $commentId);
         if (!$this->guard->isUser($principal, $comment->getAuthor())) {
             $this->guard->require($principal, WikiAction::ModerateComments, $page->getSpace(), $page);

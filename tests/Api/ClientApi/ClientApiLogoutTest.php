@@ -25,7 +25,7 @@ final class ClientApiLogoutTest extends ClientApiTestCase
     {
         parent::setUp();
         $this->heard = [];
-        $dispatcher  = static::getContainer()->get('event_dispatcher');
+        $dispatcher  = self::getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
         foreach ([WikiEvents::CLIENT_API_LOGGED_OUT, WikiEvents::CLIENT_API_DENIED] as $name) {
             $dispatcher->addListener($name, function (object $event): void {

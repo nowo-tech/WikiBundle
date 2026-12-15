@@ -29,7 +29,7 @@ final class ClientApiAuthTest extends ClientApiTestCase
     {
         parent::setUp();
         $this->denied = [];
-        $dispatcher   = static::getContainer()->get('event_dispatcher');
+        $dispatcher   = self::getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
         $dispatcher->addListener(WikiEvents::CLIENT_API_DENIED, function (WikiClientApiDeniedEvent $event): void {
             $this->denied[] = $event;

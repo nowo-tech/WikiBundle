@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\ClientApi;
 
 use LogicException;
+use Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface;
+use Nowo\WikiBundle\Api\Security\WikiApiIdempotencyListener;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientRequest;
@@ -17,7 +19,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * 2.10.0 (Beacon spec 281 FR-014): `POST <prefix>/logout`. The host's revoker revokes the presented token, and only it,
- * then {@see WikiEvents::CLIENT_API_LOGGED_OUT} is dispatched; the answer is always `204` with no body. Without a revoker
+ * the idempotency store forgets that token's kept answers, then {@see WikiEvents::CLIENT_API_LOGGED_OUT} is dispatched; the answer is always `204` with no body. Without a revoker
  * nothing is revoked: the token stays valid until it expires (`me.features.server_logout` false).
  *
  * Stateless: the principal and the token are read from this request only.
@@ -26,6 +28,7 @@ final readonly class WikiClientLogout
 {
     public function __construct(
         private ?WikiClientTokenRevokerInterface $revoker = null,
+        private ?WikiApiIdempotencyStoreInterface $idempotency = null,
         private ?EventDispatcherInterface $events = null,
     ) {
     }
@@ -41,7 +44,11 @@ final readonly class WikiClientLogout
             throw new LogicException('The wiki client API logout needs the client API firewall (nowo_wiki.client_api.authenticator).');
         }
         // A failure propagates (500, or 409 on a lock conflict): the token is still valid and the client retries.
-        $this->revoker?->revoke($bearer, $principal, new WikiClientRequest($request->getClientIp(), null, $request->getPathInfo(), $request->getMethod()));
+        if ($this->revoker instanceof WikiClientTokenRevokerInterface) {
+            $this->revoker->revoke($bearer, $principal, new WikiClientRequest($request->getClientIp(), null, $request->getPathInfo(), $request->getMethod()));
+            // The token's kept write answers go with it (a retry of the logout forgets again: idempotent).
+            $this->idempotency?->forget(WikiApiIdempotencyListener::scopeOfToken($principal->tokenId));
+        }
         $this->events?->dispatch(new WikiClientLoggedOutEvent($principal->tokenId, (string) $principal->user->id, $this->revoker instanceof WikiClientTokenRevokerInterface, WikiClientAuthenticator::network($request->getClientIp())), WikiEvents::CLIENT_API_LOGGED_OUT);
 
         return WikiClientAuthenticator::signedOut();

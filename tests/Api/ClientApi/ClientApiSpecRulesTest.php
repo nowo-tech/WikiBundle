@@ -40,7 +40,7 @@ final class ClientApiSpecRulesTest extends ClientApiTestCase
 
         foreach (['anchor' => ['v' => 1], 'quote' => 'some text'] as $field => $value) {
             $response = $this->client('POST', $path, body: ['body' => 'x', $field => $value]);
-            $this->assertClientError($response, 403, 'inline_not_supported');
+            $this->assertClientError($response, 403, 'anchor_not_supported');
             self::assertSame($field, $this->json($response)['field']);
         }
         self::assertSame([], $this->json($this->client('GET', $path))['threads']);

@@ -14,6 +14,7 @@ use Nowo\WikiBundle\ClientApi\Model\WikiClientContext;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientRequest;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientWebUrlTarget;
+use Nowo\WikiBundle\ClientApi\WikiClientApiException;
 use Nowo\WikiBundle\ClientApi\WikiClientModuleForbiddenException;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
@@ -44,6 +45,12 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
     /** The resolver's answer to every call: the requests it saw (no token). @var list<WikiClientRequest> */
     public static array $seen = [];
 
+    /** The resolver's own limiter answers 429 with this Retry-After (null: not limited). */
+    public static ?string $resolverRetryAfter = null;
+
+    /** The resolver throws a refusal other than 429 (a host error). */
+    public static bool $resolverMisbehaves = false;
+
     /** The revoker fails (a transient storage error). */
     public static bool $revokerFails = false;
 
@@ -56,12 +63,14 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
 
     public static function reset(): void
     {
-        self::$tokens       = [];
-        self::$contexts     = [];
-        self::$revoked      = [];
-        self::$seen         = [];
-        self::$webUrls      = 'ok';
-        self::$revokerFails = false;
+        self::$tokens             = [];
+        self::$contexts           = [];
+        self::$revoked            = [];
+        self::$seen               = [];
+        self::$webUrls            = 'ok';
+        self::$revokerFails       = false;
+        self::$resolverRetryAfter = null;
+        self::$resolverMisbehaves = false;
     }
 
     /**
@@ -84,7 +93,13 @@ final class ApiClientHost implements WikiClientPrincipalResolverInterface, WikiC
     public function resolve(#[SensitiveParameter] string $bearer, WikiClientRequest $request): ?WikiClientPrincipal
     {
         self::$seen[] = $request;
-        $hash         = hash('sha256', $bearer);
+        if (self::$resolverRetryAfter !== null) {
+            throw new WikiClientApiException('rate_limited', 429, [], self::$resolverRetryAfter === '' ? [] : ['Retry-After' => self::$resolverRetryAfter]);
+        }
+        if (self::$resolverMisbehaves) {
+            throw new WikiClientApiException('teapot', 418);
+        }
+        $hash = hash('sha256', $bearer);
         foreach (self::$tokens as $known => $token) {
             if (!hash_equals($known, $hash)) {
                 continue;

@@ -40,11 +40,13 @@ services:
             $directory: '@?Nowo\WikiBundle\User\WikiUsers'
             $commentRepository: '@?Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface'
             $serverLogout: '%nowo_wiki.client_api.server_logout%'
+            $baseUrl: '%nowo_wiki.client_api.base_url%'
 
     # POST logout; the revoker is aliased by WikiExtension with client_api.token_revoker only.
     Nowo\WikiBundle\ClientApi\WikiClientLogout:
         arguments:
             $revoker: '@?Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface'
+            $idempotency: '@?Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface'
             $events: '@?event_dispatcher'
 
     Nowo\WikiBundle\ClientApi\Controller\WikiClientApiController:

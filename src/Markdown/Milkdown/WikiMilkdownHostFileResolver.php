@@ -58,12 +58,12 @@ final readonly class WikiMilkdownHostFileResolver implements ContextualHostFileR
     private function linked(array $resolved, ?object $context): array
     {
         $links = $context instanceof WikiRenderFrame ? $context->fileLinks : null;
-        if (!$links instanceof WikiRenderFileLinks) {
+        if (!$links instanceof WikiRenderFileLinks || !$context instanceof WikiRenderFrame) {
             return $resolved;
         }
         $linked = [];
         foreach ($resolved as $reference => $file) {
-            $url = $links->urlFor((string) $reference);
+            $url = $links->urlFor((string) $reference, $context->space);
             if ($url !== null) {
                 $linked[$reference] = new ResolvedFile($url, $url, $file->width, $file->height, $file->name, $file->type);
             }

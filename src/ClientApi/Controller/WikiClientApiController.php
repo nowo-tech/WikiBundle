@@ -11,6 +11,7 @@ use Nowo\WikiBundle\Api\WikiApiQuery;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
 use Nowo\WikiBundle\ClientApi\WikiClientApiException;
 use Nowo\WikiBundle\ClientApi\WikiClientCall;
+use Nowo\WikiBundle\ClientApi\WikiClientCommentLevelPolicy;
 use Nowo\WikiBundle\ClientApi\WikiClientLogout;
 use Nowo\WikiBundle\ClientApi\WikiClientReader;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -23,9 +24,9 @@ use function is_scalar;
  * 2.10.0 (client API v1, Beacon spec 281 D1): the client API's routes. Thin: parse, call the reader or one comment
  * operation, answer.
  *
- * Comment writes run the wiki API's comment operations with the call's comment principal
- * ({@see WikiClientCall::commentPrincipal()}) once the page was found with the read principal, and answer the thread as
- * the read principal sees it, so the answer is the same as `GET …/threads/{thread}` and never carries the page source.
+ * Comment writes run the wiki API's comment operations with the call's read principal: their level step is the comment
+ * level policy ({@see WikiClientCommentLevelPolicy}), the person's `Comment` and the rest run as for any token. A thread
+ * is answered as the read principal sees it, the same as `GET …/threads/{thread}`, never with the page source.
  * `Idempotency-Key` is optional on every write (the wiki API's store, scoped to the token).
  */
 final readonly class WikiClientApiController
@@ -101,10 +102,10 @@ final readonly class WikiClientApiController
         foreach (['anchor', 'quote'] as $field) {
             // Spec 281: inline (anchored) comments stay in the web editor; a page-level thread only.
             if ($input->hasValue($field)) {
-                throw new WikiClientApiException('inline_not_supported', Response::HTTP_FORBIDDEN, ['field' => $field]);
+                throw new WikiClientApiException('anchor_not_supported', Response::HTTP_FORBIDDEN, ['field' => $field]);
             }
         }
-        [$body, $target, $written] = $this->writes->create($call->commentPrincipal(), $wiki, $page, $input);
+        [$body, $target, $written] = $this->writes->create($call->principal, $wiki, $page, $input);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
         return $this->written($request, $call, $input, $wiki, $page, $body, Response::HTTP_CREATED);
@@ -115,7 +116,7 @@ final readonly class WikiClientApiController
     {
         $call                      = WikiClientCall::of($request);
         $input                     = $this->input($request, $call, $wiki, $page, $thread);
-        [$body, $target, $written] = $this->writes->reply($call->commentPrincipal(), $wiki, $page, $thread, $input);
+        [$body, $target, $written] = $this->writes->reply($call->principal, $wiki, $page, $thread, $input);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
         return $this->written($request, $call, $input, $wiki, $page, $body, Response::HTTP_CREATED);
@@ -126,7 +127,7 @@ final readonly class WikiClientApiController
     {
         $call                      = WikiClientCall::of($request);
         $input                     = $this->input($request, $call, $wiki, $page, null, $comment);
-        [$body, $target, $written] = $this->writes->edit($call->commentPrincipal(), $wiki, $page, $comment, $input);
+        [$body, $target, $written] = $this->writes->edit($call->principal, $wiki, $page, $comment, $input, true);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
         return $this->written($request, $call, $input, $wiki, $page, $body);
@@ -137,7 +138,7 @@ final readonly class WikiClientApiController
     {
         $call = WikiClientCall::of($request);
         $this->reader->commentPage($call, $wiki, $page, null, $comment);
-        [$target, $written] = $this->writes->delete($call->commentPrincipal(), $wiki, $page, $comment);
+        [$target, $written] = $this->writes->delete($call->principal, $wiki, $page, $comment, true);
         WikiApiIdempotencyListener::target($request, $target->slug, $written->getId());
 
         return new Response(null, Response::HTTP_NO_CONTENT);

@@ -101,7 +101,13 @@ final readonly class WikiApiIdempotencyListener implements EventSubscriberInterf
     /** The scope of a token's keys in the store (Beacon forgets it on revocation and erasure). */
     public static function scope(WikiApiPrincipal $principal): string
     {
-        return hash('sha256', 'nowo-wiki-api|' . $principal->tokenId);
+        return self::scopeOfToken($principal->tokenId);
+    }
+
+    /** 2.10.0: the scope of a token by its id (the client API's logout forgets it once the token is revoked). */
+    public static function scopeOfToken(string $tokenId): string
+    {
+        return hash('sha256', 'nowo-wiki-api|' . $tokenId);
     }
 
     /**

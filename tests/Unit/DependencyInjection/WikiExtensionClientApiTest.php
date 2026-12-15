@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Unit\DependencyInjection;
 
 use LogicException;
+use Nowo\WikiBundle\Api\Hook\ConfiguredWikiApiCommentLevelPolicy;
+use Nowo\WikiBundle\Api\Hook\WikiApiCommentLevelPolicyInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientContextPolicyInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientTokenRevokerInterface;
 use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
 use Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver;
 use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
+use Nowo\WikiBundle\ClientApi\WikiClientCommentLevelPolicy;
 use Nowo\WikiBundle\DependencyInjection\WikiExtension;
 use Nowo\WikiBundle\Routing\WikiRouteLoader;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,7 +57,19 @@ final class WikiExtensionClientApiTest extends TestCase
         self::assertSame('X-Beacon-Context', $container->getParameter('nowo_wiki.client_api.context_header'));
         self::assertSame('/api/wiki-client/v1', $container->getDefinition(WikiRouteLoader::class)->getArgument('$clientApiPrefix'));
 
-        $hosted = $this->load(self::API, ['principal_resolver' => 'a', 'context_policy' => 'c', 'web_url_resolver' => 'w', 'prefix' => '/desktop/wiki', 'context_header' => 'X-Tenant']);
+        self::assertFalse($container->getParameter('nowo_wiki.client_api.server_logout'));
+        self::assertFalse($container->hasAlias(WikiClientTokenRevokerInterface::class));
+        self::assertNull($container->getParameter('nowo_wiki.client_api.base_url'));
+        // The client's comment step decorates the host's policy.
+        self::assertSame(WikiClientCommentLevelPolicy::class, (string) $container->getAlias(WikiApiCommentLevelPolicyInterface::class));
+        self::assertSame(ConfiguredWikiApiCommentLevelPolicy::class, (string) $container->getDefinition(WikiClientCommentLevelPolicy::class)->getArgument('$inner'));
+
+        $hosted = $this->load(self::API, ['principal_resolver' => 'a', 'context_policy' => 'c', 'web_url_resolver' => 'w', 'token_revoker' => 'r', 'base_url' => 'https://wiki.example:8443/app', 'prefix' => '/desktop/wiki', 'context_header' => 'X-Tenant']);
+        self::assertSame('r', (string) $hosted->getAlias(WikiClientTokenRevokerInterface::class));
+        self::assertTrue($hosted->getParameter('nowo_wiki.client_api.server_logout'));
+        self::assertSame('https://wiki.example:8443/app', $hosted->getParameter('nowo_wiki.client_api.base_url'));
+        $own = $this->load(['hooks' => ['authenticator' => 'a', 'directory' => 'd', 'comment_level' => 'app.level']] + self::API, ['principal_resolver' => 'a', 'context_policy' => 'c']);
+        self::assertSame('app.level', (string) $own->getDefinition(WikiClientCommentLevelPolicy::class)->getArgument('$inner'));
         self::assertSame('w', (string) $hosted->getAlias(WikiClientWebUrlResolverInterface::class));
         self::assertSame('/desktop/wiki', $hosted->getParameter('nowo_wiki.client_api.prefix'));
         self::assertSame('X-Tenant', $hosted->getParameter('nowo_wiki.client_api.context_header'));
@@ -102,6 +118,25 @@ final class WikiExtensionClientApiTest extends TestCase
     {
         $this->expectException(InvalidConfigurationException::class);
         $this->load(self::API, ['prefix' => 'api/wiki-client/']);
+    }
+
+    /**
+     * @return iterable<string, array{0: string}>
+     */
+    public static function badBaseUrls(): iterable
+    {
+        yield 'relative' => ['/app'];
+        yield 'trailing slash' => ['https://wiki.example/'];
+        yield 'query' => ['https://wiki.example/?a=1'];
+        yield 'another scheme' => ['javascript://wiki.example'];
+        yield 'userinfo' => ['https://user@wiki.example'];
+    }
+
+    #[DataProvider('badBaseUrls')]
+    public function testTheBaseUrlMustBeAnAbsoluteUrl(string $url): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->load(self::API, ['base_url' => $url]);
     }
 
     public function testTheContextHeaderMustBeAHeaderName(): void
