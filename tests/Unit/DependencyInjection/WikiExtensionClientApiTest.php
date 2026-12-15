@@ -130,6 +130,17 @@ final class WikiExtensionClientApiTest extends TestCase
         yield 'query' => ['https://wiki.example/?a=1'];
         yield 'another scheme' => ['javascript://wiki.example'];
         yield 'userinfo' => ['https://user@wiki.example'];
+        yield 'plain http' => ['http://wiki.example'];
+        yield 'plain http look-alike of localhost' => ['http://localhost.evil.example'];
+        yield 'plain http on another loopback name' => ['http://127.0.0.1.evil.example'];
+    }
+
+    public function testPlainHttpIsAcceptedOnlyForLocalhost(): void
+    {
+        foreach (['http://localhost', 'http://localhost:8080/app', 'http://127.0.0.1:8000'] as $url) {
+            $container = $this->load(self::API, ['principal_resolver' => 'a', 'context_policy' => 'c', 'base_url' => $url]);
+            self::assertSame($url, $container->getParameter('nowo_wiki.client_api.base_url'));
+        }
     }
 
     #[DataProvider('badBaseUrls')]

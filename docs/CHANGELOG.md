@@ -363,14 +363,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [CLIENT-API.md](CLIENT-API.md) and [openapi-client.yaml](openapi-client.yaml).
 - **`web_url`** on wikis, pages, search hits, threads and comments (`WikiClientWebUrlResolverInterface`; always
   present, `null` without a resolver).
-- **Files of the viewer view** point to the client API's download (`client_api.base_url`, else the request's base URI);
+- **Files of the viewer view** point to the client API's download (`client_api.base_url`, `https` except on
+  `localhost` / `127.0.0.1`, else the request's base URI);
   files out of reach stay *Content not visible*. Downloads are the bytes (`200`), never a redirect.
 - **Comments** carry `author.id` (beside a real name or for one's own), `can_edit` and `can_delete`. Comment writes use
   the 2.8 comment level policy through `WikiClientCommentLevelPolicy`, which only the current client call's own
   principal passes; the host's policy is unchanged for every other token. Inline threads and `anchor` / `quote` on
   create are not part of the client API (`404`, `403 anchor_not_supported`).
 - **`POST logout`** with an optional `WikiClientTokenRevokerInterface` (`client_api.token_revoker`): always `204`,
-  forgets the token's idempotency scope, dispatches `WikiEvents::CLIENT_API_LOGGED_OUT`.
+  forgets the token's idempotency scope before revoking it, dispatches `WikiEvents::CLIENT_API_LOGGED_OUT`.
 - `WikiEvents::CLIENT_API_DENIED` (`WikiClientApiDeniedEvent`) for every client API refusal from authentication on.
 - `WikiApiCommentWriteOperations::edit()` / `delete()` take an optional `$ownByPolicy` (default `false`: unchanged);
   `WikiApiInput::hasValue()`; `WikiApiIdempotencyListener::scopeOfToken()`; `WikiApiWhere::isEverything()`.

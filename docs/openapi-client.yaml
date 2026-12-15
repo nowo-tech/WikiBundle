@@ -7,6 +7,10 @@ info:
     `/api/wiki-client/v1`), with its own firewall and family tokens (`wiki:read`, `wiki:comment`). Paths below are
     relative to the prefix. Every answer has `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`;
     every error is `{ok: false, error, request_id}` plus the fields named below. See docs/CLIENT-API.md.
+
+    A client sends its Bearer token only to the exact origin and prefix of the client API it was configured with, never
+    to a URL because its path looks like `…/wikis/{wiki}/files/{uuid}`: page and comment authors can write absolute URLs
+    of that shape on any host. Bodies are Markdown, rendered with raw HTML disabled.
 servers:
   - url: /api/wiki-client/v1
 security:
@@ -260,6 +264,8 @@ paths:
       description: |
         The bytes, always `200` with `Content-Disposition: attachment` and a sandboxing `Content-Security-Policy`;
         never a redirect. A file of another wiki, out of the context or unknown is `404`.
+        Send the Bearer token here only when the URL's origin and prefix are exactly the configured client API's: a
+        file link in a body is author-controlled and can point to any host.
       parameters:
         - $ref: '#/components/parameters/Context'
         - $ref: '#/components/parameters/Wiki'

@@ -932,7 +932,7 @@ under its own prefix and firewall. See [CLIENT-API.md](CLIENT-API.md).
 | `client_api.token_revoker` | `~` | `WikiClientTokenRevokerInterface`: `POST logout` revokes the token; null: logout answers 204 without revoking |
 | `client_api.web_url_resolver` | `~` | `WikiClientWebUrlResolverInterface`; null: every `web_url` is `null` |
 | `client_api.prefix` | `/api/wiki-client/v1` | Base path (`%nowo_wiki.client_api.prefix%`); must not overlap `api.prefix` |
-| `client_api.base_url` | `~` | Absolute URL the app is served from (`https://wiki.example`), for file links; null: the request's (configure `trusted_proxies` and `trusted_hosts`) |
+| `client_api.base_url` | `~` | Absolute `https` URL the app is served from (`https://wiki.example`; `http` only for `localhost` / `127.0.0.1`), for file links; null: the request's (configure `trusted_proxies` and `trusted_hosts`) |
 | `client_api.context_header` | `X-Beacon-Context` | Header naming the context of a request |
 
 ## Roles per action (REQ-UI-003)

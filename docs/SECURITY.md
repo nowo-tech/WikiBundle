@@ -480,8 +480,14 @@ prefix and stateless firewall. Decisions:
   sandboxing CSP, and never passes a redirect on.
 - **Web URLs.** Only absolute `http(s)` URLs with a host, ≤ 2048 bytes, without whitespace or controls; anything else,
   or a failing resolver, is `null`.
-- **Logout.** Always `204` with a Bearer token (no oracle; unknown tokens counted and reported), revokes only the
-  presented token, forgets its idempotency scope.
+- **Logout.** Always `204` with a Bearer token (no oracle; unknown tokens counted and reported); forgets the token's
+  idempotency scope first, then revokes only the presented token, so no failure leaves kept answers behind a `500`
+  (ZKR-L-2).
+- **Clients (ZKR-L-1, ZKR-I-7).** A client sends its token only to the configured origin and prefix, never by the shape
+  of a path in an author-written URL, and renders bodies with raw HTML disabled.
+- **Token ids (ZKR-I-4).** The REST API and the client API share the idempotency scope and the rate-limit key by token
+  id: hosts keep ids unique across both families.
+- **`base_url` (ZKR-I-6).** `https` only, except `http://localhost` and `http://127.0.0.1`, checked at build time.
 - **Answers.** `no-store, private`, `nosniff`, no cookie, `request_id`; logs carry exception classes only, events ids
   and `/24` / `/64` networks only.
 

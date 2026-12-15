@@ -137,7 +137,7 @@ Page, thread, comment and file ids are UUIDs; anything else is `404`. Route name
   `host_url_patterns` URLs) the host's contextual resolver lets the viewer see point to
   `<base>/<prefix>/wikis/{wiki}/files/{uuid}` (absolute), where `{wiki}` is the wiki of the page that showed the file;
   files it refuses read *Content not visible*, with no URL, alt text or file name.
-- `<base>` is `client_api.base_url` when set, else the request's scheme, host and base path
+- `<base>` is `client_api.base_url` when set (`https`; plain `http` only for `localhost` or `127.0.0.1`), else the request's scheme, host and base path
   (`Request::getUriForPath()`). Behind a proxy configure `framework.trusted_proxies` / `trusted_headers` (so the scheme
   is `https`) and `framework.trusted_hosts` (so a forged `Host` cannot pick the links' host), or set `base_url`.
 - The download runs the REST API's files hook with the read principal: the wiki in the context, the person's `View`
@@ -146,6 +146,12 @@ Page, thread, comment and file ids are UUIDs; anything else is `404`. Route name
   `WikiApiFileStoreInterface::download()` returns, and a files hook that answers anything but `2xx` fails closed (`500`,
   no `Location` passed on).
 - Bundle-local attachments (`attachments.enabled`) keep their web URLs in v1.
+- **Where a client sends its token (audit ZKR-L-1).** A client sends its Bearer token only to the exact origin
+  (scheme, host and port) and prefix of the client API it was configured with, never to a URL because its path looks
+  like `…/wikis/{wiki}/files/{uuid}`: page and comment authors can write absolute URLs of that shape on any host
+  (`https://elsewhere.example/api/wiki-client/v1/wikis/x/files/<uuid>`). Any other URL is fetched without
+  `Authorization`, or opened in the browser.
+- **Rendering (audit ZKR-I-7).** Clients render page and comment bodies as Markdown with raw HTML disabled.
 
 ## Web URLs
 
@@ -198,6 +204,9 @@ and user id when known, the client's `/24` or `/64` network). Ids and codes only
   resolver is asked.
 - **Idempotency.** `Idempotency-Key` (optional, ≤ 255 bytes) on every write, scoped to the client token, with the REST
   API's store and rules: a retry with the same key and body replays the first answer (`Idempotency-Replayed: true`).
+- **Token ids (audit ZKR-I-4).** The REST API and the client API share the idempotency scope and the rate-limit key,
+  both derived from the token id (`WikiApiIdempotencyListener::scopeOfToken()`, `consume()`): the host keeps token ids
+  unique across both token families (for example by a family prefix), or two tokens share budgets and kept answers.
 - **Conflicts.** A database lock conflict is `409`: `unavailable` (`CONFLICT_001`, nothing stored, `Retry-After`) or
   `partial` (`CONFLICT_002`, part stored, no `Retry-After`; the idempotency claim is kept, so a retry with the same key
   replays it). The host EntityManager is never cleared, reset or closed.
