@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.10.0](#to-2100)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
   - [Creator-only spaces (opt-in)](#creator-only-spaces-opt-in)
@@ -164,6 +165,28 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.10.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** Nothing changes unless you set `client_api.principal_resolver` (with `api.enabled` and
+`client_api.context_policy`). To serve the desktop client API: implement the ports, add the `wiki_client` firewall
+**before** the REST API's (see [CLIENT-API › Enable it](CLIENT-API.md#enable-it)), configure
+`framework.trusted_proxies` / `trusted_hosts` or `client_api.base_url` for the file links, and wire
+`client_api.token_revoker` so that logout really revokes. No schema change.
+
+- With the client API on, the bundle decorates `WikiApiCommentLevelPolicyInterface` with
+  `WikiClientCommentLevelPolicy`; your `api.hooks.comment_level` service (or `api.read_level_comments`) still decides
+  for every token but the current client call.
+- `WikiApiCommentWriteOperations::edit()` and `delete()` gain an optional last parameter `bool $ownByPolicy = false`:
+  with `true` the level step of one's own comment is the comment level policy's (as `create()` / `reply()`), instead of
+  Edit; deleting someone else's comment still needs `ModerateComments` at Full. Existing calls are unchanged.
+- The files hook (`WikiApiFileStoreInterface::download()`) is documented as streamed by the bundle (`200`, never a
+  redirect); the client API refuses a non-`2xx` download with `500`.
 
 ## To 2.8.0
 

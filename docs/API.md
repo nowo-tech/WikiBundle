@@ -1,5 +1,7 @@
 # Wiki REST API
 
+A first-party desktop app uses the separate client API instead (2.10.0): [CLIENT-API.md](CLIENT-API.md).
+
 A JSON API so that scripts and agents can read and write wikis with a personal token issued by the host (spec 218,
 since 1.24). It is off unless `nowo_wiki.api.enabled: true`. With the API off, the bundle registers no route, service,
 listener or parameter, and adds no table. The full contract is [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1).

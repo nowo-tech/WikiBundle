@@ -320,12 +320,10 @@ final readonly class WikiClientReader
      */
     private function mayChangeOwn(WikiClientCall $call, WikiApiWiki $wiki, WikiPage $page): bool
     {
-        if (!$call->client->hasScope(WikiClientPrincipal::SCOPE_COMMENT)) {
-            return false;
-        }
         try {
             $this->guard->requireWritable($wiki);
-            // The write's own steps: the comment level policy (the client call's read principal), then the person.
+            // The write's own steps: the comment level policy (the client call's read principal; it needs wiki:comment),
+            // then the person.
             if (!$this->commentLevel->allowsComment($call->principal, $wiki)) {
                 return false;
             }
@@ -346,11 +344,8 @@ final readonly class WikiClientReader
      */
     private function named(array $comments, WikiPage $page): array
     {
-        $authors = array_filter(array_map(static fn (WikiComment $comment): ?object => $comment->isDeleted() ? null : $comment->getAuthor(), $comments), static fn (?object $author): bool => $author !== null);
-        if ($authors === []) {
-            return [];
-        }
-        $presented = $this->labels->presentAll(array_values($authors), $page);
+        $authors   = array_filter(array_map(static fn (WikiComment $comment): ?object => $comment->isDeleted() ? null : $comment->getAuthor(), $comments), static fn (?object $author): bool => $author !== null);
+        $presented = $authors === [] ? [] : $this->labels->presentAll(array_values($authors), $page);
         $named     = [];
         $position  = 0;
         foreach ($authors as $index => $author) {

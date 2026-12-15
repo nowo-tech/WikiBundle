@@ -125,6 +125,25 @@ final class ClientApiCommentTest extends ClientApiTestCase
         self::assertSame([], ApiAuditRecorder::$events);
     }
 
+    public function testAThreadWhoseOnlyCommentWasDeleted(): void
+    {
+        $page   = $this->page($this->eng, 'Guide', 'x');
+        $path   = '/wikis/eng/pages/' . $page->getId();
+        $thread = $this->json($this->client('POST', $path . '/threads', body: ['body' => 'Mine']));
+
+        self::assertSame(204, $this->client('DELETE', $path . '/comments/' . $thread['comments'][0]['id'])->getStatusCode());
+
+        $after = $this->client('GET', $path . '/threads/' . $thread['id']);
+        if ($after->getStatusCode() === 200) {
+            foreach ($this->json($after)['comments'] as $comment) {
+                self::assertTrue($comment['deleted']);
+                self::assertFalse($comment['can_edit']);
+            }
+        } else {
+            $this->assertClientError($after, 404, 'not_found');
+        }
+    }
+
     public function testRefusals(): void
     {
         $page = $this->page($this->eng, 'Guide', 'x');
