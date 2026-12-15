@@ -44,6 +44,10 @@ use Nowo\WikiBundle\Avatar\WikiAvatars;
 use Nowo\WikiBundle\Backlink\WikiBacklinks;
 use Nowo\WikiBundle\Backlink\WikiPageReferenceIndex;
 use Nowo\WikiBundle\Backlink\WikiPageReferenceListener;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientContextPolicyInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientPrincipalResolverInterface;
+use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
+use Nowo\WikiBundle\ClientApi\NullWikiClientWebUrlResolver;
 use Nowo\WikiBundle\Collaboration\DoctrineWikiCollabStateStore;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabPublisher;
 use Nowo\WikiBundle\Collaboration\MercureWikiCollabSubscriberAuthorizer;
@@ -645,6 +649,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
 
         $this->registerAiServices($container, $config['ai']);
         $this->registerApi($container, $loader, $config);
+        $this->registerClientApi($container, $loader, $config);
         $this->registerSpaceLifecycle($container, $config);
         $this->registerReadModel($container, $config);
         $this->registerPublishedSpaces($container, $config);
@@ -866,6 +871,41 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 ->setArgument('$apiIdempotencyTableName', $table)
                 ->setArgument('$apiIdempotencyEnabled', true);
         }
+    }
+
+    /**
+     * 2.10.0 (Beacon spec 281 D1): `client_api.*`. Without `principal_resolver` nothing is registered: no route, service,
+     * listener or parameter. It runs over the REST API's guard, operations, hooks and idempotency store, so it needs
+     * `api.enabled`, and a context policy.
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerClientApi(ContainerBuilder $container, YamlFileLoader $loader, array $config): void
+    {
+        /** @var array{principal_resolver: string|null, context_policy: string|null, web_url_resolver: string|null, prefix: string, context_header: string} $client */
+        $client = $config['client_api'];
+        if (!is_string($client['principal_resolver']) || $client['principal_resolver'] === '') {
+            return;
+        }
+        /** @var array{enabled: bool, prefix: string} $api */
+        $api = $config['api'];
+        if (!$api['enabled']) {
+            throw new LogicException('nowo_wiki.client_api needs nowo_wiki.api.enabled: the client API runs over the REST API\'s guard, operations and hooks.');
+        }
+        if (!is_string($client['context_policy']) || $client['context_policy'] === '') {
+            throw new LogicException('nowo_wiki.client_api.principal_resolver needs client_api.context_policy: the service id of a Nowo\\WikiBundle\\ClientApi\\Contract\\WikiClientContextPolicyInterface (the where of each context).');
+        }
+        if (str_starts_with($client['prefix'] . '/', $api['prefix'] . '/') || str_starts_with($api['prefix'] . '/', $client['prefix'] . '/')) {
+            throw new LogicException(sprintf('nowo_wiki.client_api.prefix (%s) must not overlap nowo_wiki.api.prefix (%s): each API has its own firewall.', $client['prefix'], $api['prefix']));
+        }
+
+        $container->setParameter('nowo_wiki.client_api.prefix', $client['prefix']);
+        $container->setParameter('nowo_wiki.client_api.context_header', $client['context_header']);
+        $loader->load('services_client_api.yaml');
+        $container->setAlias(WikiClientPrincipalResolverInterface::class, $client['principal_resolver']);
+        $container->setAlias(WikiClientContextPolicyInterface::class, $client['context_policy']);
+        $container->setAlias(WikiClientWebUrlResolverInterface::class, $this->serviceOr($client['web_url_resolver'], NullWikiClientWebUrlResolver::class));
+        $container->getDefinition(WikiRouteLoader::class)->setArgument('$clientApiPrefix', $client['prefix']);
     }
 
     private function serviceOr(?string $id, string $default): string

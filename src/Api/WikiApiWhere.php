@@ -54,6 +54,15 @@ final readonly class WikiApiWhere
     }
 
     /**
+     * 2.10.0: whether this is {@see self::everything()} (the client API refuses it for a context: a context is a list of
+     * owners and wikis, never the person's whole reach).
+     */
+    public function isEverything(): bool
+    {
+        return $this->everything;
+    }
+
+    /**
      * Whether a new wiki of this owner would be within reach (`POST /wikis`, audit IF-L7): everything but the owners the
      * host removed, or an owner named in the scope. A wiki named by slug does not reach its owner's other wikis.
      */

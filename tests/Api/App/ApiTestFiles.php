@@ -54,6 +54,11 @@ final class ApiTestFiles implements WikiApiFilesInterface
 
     public function download(WikiApiPrincipal $principal, WikiApiWiki $wiki, string $fileUuid): ?Response
     {
+        // 2.10.0: a file known to belong to another wiki is not this wiki's (the client API's file reach).
+        if (isset(self::$wikis[$fileUuid]) && self::$wikis[$fileUuid] !== $wiki->slug) {
+            return null;
+        }
+
         return isset(self::$stored[$fileUuid]) ? new Response('<script>alert(1)</script>', 200, ['Content-Type' => 'text/html', 'Content-Disposition' => 'inline; filename="x.html"']) : null;
     }
 }

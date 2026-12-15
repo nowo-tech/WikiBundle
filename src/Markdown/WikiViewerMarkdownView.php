@@ -71,10 +71,11 @@ final readonly class WikiViewerMarkdownView
      * @param WikiPage|null $page page the source belongs to (a revision's or a comment's page)
      * @param string $markdown the stored source
      * @param WikiRenderReach|null $reach how far the render may reach beyond the person's access (the API's *where*)
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0: where the host files point to (the client API); null: the host's URLs
      */
-    public function markdown(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null): string
+    public function markdown(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null, ?WikiRenderFileLinks $fileLinks = null): string
     {
-        return $this->view($space, $page, $markdown, $reach)['markdown'];
+        return $this->view($space, $page, $markdown, $reach, $fileLinks)['markdown'];
     }
 
     /**
@@ -85,10 +86,11 @@ final readonly class WikiViewerMarkdownView
      * @param WikiPage|null $page page the source belongs to
      * @param string $markdown the stored source
      * @param WikiRenderReach|null $reach how far the render may reach beyond the person's access (the API's *where*)
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0: where the host files point to (the client API); null: the host's URLs
      *
      * @return array{markdown: string, sections: list<array{id: string, level: int, text: string}>}
      */
-    public function view(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null): array
+    public function view(WikiSpace $space, ?WikiPage $page, string $markdown, ?WikiRenderReach $reach = null, ?WikiRenderFileLinks $fileLinks = null): array
     {
         if (trim($markdown) === '') {
             return ['markdown' => '', 'sections' => []];
@@ -99,7 +101,7 @@ final readonly class WikiViewerMarkdownView
 
         $renderer       = $this->renderer;
         [$html, $frame] = $renderer instanceof WikiViewerMarkdownRendererInterface
-            ? $this->renderContext->within($space, $page, fn (WikiRenderFrame $frame): array => [$this->previewFrames instanceof WikiFilePreviewFrames ? $this->previewFrames->withoutFrames(static fn (): string => $renderer->renderForViewer($markdown)) : $renderer->renderForViewer($markdown), $frame], $reach)
+            ? $this->renderContext->within($space, $page, fn (WikiRenderFrame $frame): array => [$this->previewFrames instanceof WikiFilePreviewFrames ? $this->previewFrames->withoutFrames(static fn (): string => $renderer->renderForViewer($markdown)) : $renderer->renderForViewer($markdown), $frame], $reach, $fileLinks)
             : [$renderer->render($markdown), null];
 
         $html = $this->sanitizer->sanitize($html);

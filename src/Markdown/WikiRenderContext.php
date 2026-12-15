@@ -37,14 +37,18 @@ final class WikiRenderContext implements ResetInterface
      *
      * @template T
      *
+     * 2.10.0: `$fileLinks` (the client API) says where the render's host files point to; a nested render keeps the outer
+     * one unless it gives its own.
+     *
      * @param callable(WikiRenderFrame): T $render
      *
      * @return T
      */
-    public function within(WikiSpace $space, ?WikiPage $page, callable $render, ?WikiRenderReach $reach = null): mixed
+    public function within(WikiSpace $space, ?WikiPage $page, callable $render, ?WikiRenderReach $reach = null, ?WikiRenderFileLinks $fileLinks = null): mixed
     {
-        $outer          = $this->current()?->reach;
-        $frame          = new WikiRenderFrame($space, $page, $reach instanceof WikiRenderReach && $outer instanceof WikiRenderReach ? new WikiRenderReachIntersection($outer, $reach) : $reach ?? $outer);
+        $current        = $this->current();
+        $outer          = $current?->reach;
+        $frame          = new WikiRenderFrame($space, $page, $reach instanceof WikiRenderReach && $outer instanceof WikiRenderReach ? new WikiRenderReachIntersection($outer, $reach) : $reach ?? $outer, $fileLinks ?? $current?->fileLinks);
         $this->frames[] = $frame;
         try {
             return $render($frame);

@@ -12,6 +12,7 @@ use Nowo\WikiBundle\Api\Hook\WikiApiIdempotencyStoreInterface;
 use Nowo\WikiBundle\Api\Value\WikiApiIdempotencyOutcome;
 use Nowo\WikiBundle\Api\WikiApiPrincipal;
 use Nowo\WikiBundle\Api\WikiApiRefusal;
+use Nowo\WikiBundle\ClientApi\WikiClientCall;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -108,17 +109,17 @@ final readonly class WikiApiIdempotencyListener implements EventSubscriberInterf
      */
     public function onController(ControllerEvent $event): void
     {
-        $request = $event->getRequest();
-        if (!$event->isMainRequest() || !$request->attributes->getBoolean(WikiApiRequestListener::ROUTE_FLAG) || !in_array($request->getMethod(), self::WRITES, true) || !$request->headers->has(self::HEADER)) {
+        $request   = $event->getRequest();
+        $principal = $event->isMainRequest() && in_array($request->getMethod(), self::WRITES, true) && $request->headers->has(self::HEADER) ? $this->principalOf($request) : null;
+        if (!$principal instanceof WikiApiPrincipal) {
             return;
         }
         $key = (string) $request->headers->get(self::HEADER);
         if ($key === '' || strlen($key) > 255) {
             throw new WikiApiRefusal(400, 'IDEMP_003', 'Invalid Idempotency-Key');
         }
-        $principal = WikiApiRequestListener::principalOf($request);
-        $scope     = self::scope($principal);
-        $keyHash   = hash('sha256', $key);
+        $scope   = self::scope($principal);
+        $keyHash = hash('sha256', $key);
 
         try {
             $claim = $this->store->claim($scope, $keyHash, $this->fingerprint($request), new DateTimeImmutable('+' . self::TTL_SECONDS . ' seconds'));
@@ -135,6 +136,20 @@ final readonly class WikiApiIdempotencyListener implements EventSubscriberInterf
             WikiApiIdempotencyOutcome::Mismatch  => throw new WikiApiRefusal(409, 'IDEMP_002', 'This key was used for another request'),
             WikiApiIdempotencyOutcome::Completed => $this->replay($event, $principal, $claim->status ?? 200, (string) $claim->body, $claim->wikiSlug, $claim->pageId),
         };
+    }
+
+    /**
+     * The principal a write's key is scoped to: the REST API's, or (2.10.0) the client API's read principal (the same
+     * token id, so `forget()` on revocation drops both APIs' answers); null on any other route.
+     */
+    private function principalOf(Request $request): ?WikiApiPrincipal
+    {
+        if ($request->attributes->getBoolean(WikiApiRequestListener::ROUTE_FLAG)) {
+            return WikiApiRequestListener::principalOf($request);
+        }
+        $call = $request->attributes->get(WikiClientCall::ATTRIBUTE);
+
+        return $call instanceof WikiClientCall ? $call->principal : null;
     }
 
     public function onResponse(ResponseEvent $event): void

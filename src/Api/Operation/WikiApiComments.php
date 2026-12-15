@@ -14,6 +14,7 @@ use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Entity\WikiComment;
 use Nowo\WikiBundle\Entity\WikiCommentThread;
 use Nowo\WikiBundle\Entity\WikiPage;
+use Nowo\WikiBundle\Markdown\WikiRenderFileLinks;
 
 use function array_map;
 use function count;
@@ -40,10 +41,11 @@ final readonly class WikiApiComments
 
     /**
      * @param list<WikiComment> $comments
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0 (client API): where the viewer view's host files point to
      *
      * @return array<string, mixed>
      */
-    public function thread(WikiApiPrincipal $principal, WikiPage $page, WikiCommentThread $thread, array $comments, string $view): array
+    public function thread(WikiApiPrincipal $principal, WikiPage $page, WikiCommentThread $thread, array $comments, string $view, ?WikiRenderFileLinks $fileLinks = null): array
     {
         $people = $this->people->presentAll($principal, [...array_map(static fn (WikiComment $c): ?object => $c->isDeleted() ? null : $c->getAuthor(), $comments), $thread->getResolvedBy()], $page);
         $items  = [];
@@ -56,7 +58,7 @@ final readonly class WikiApiComments
                 'edited_at'     => WikiApiSerializer::ms($comment->getEditedAt()),
                 'deleted'       => $deleted,
                 'content_view'  => $view,
-                'body_markdown' => $deleted ? null : $this->content->markdown($principal, $page, $comment->getBody(), $view),
+                'body_markdown' => $deleted ? null : $this->content->markdown($principal, $page, $comment->getBody(), $view, $fileLinks),
             ];
         }
 

@@ -140,7 +140,9 @@ final class ApiKernel extends Kernel
         ]);
         $container->extension('security', [
             'providers' => ['app' => ['entity' => ['class' => TestUserEntity::class, 'property' => 'id']]],
-            'firewalls' => ($this->withFirewall ? ['wiki_api' => ['pattern' => '^/api/', 'stateless' => true, 'provider' => 'app', 'custom_authenticators' => ['app.api_firewall']]] : [])
+            // 2.10.0: the client API's own stateless firewall, before the REST API's (`^/api/` matches it too).
+            'firewalls' => ($this->withFirewall && isset($this->wiki['client_api']) ? ['wiki_client' => ['pattern' => '^/api/wiki-client/v1/', 'stateless' => true, 'provider' => 'app', 'custom_authenticators' => ['nowo_wiki.client_api.authenticator'], 'entry_point' => 'nowo_wiki.client_api.authenticator']] : [])
+                + ($this->withFirewall ? ['wiki_api' => ['pattern' => '^/api/', 'stateless' => true, 'provider' => 'app', 'custom_authenticators' => ['app.api_firewall']]] : [])
                 + ['main' => ['lazy' => true, 'provider' => 'app']],
         ]);
         $container->extension('doctrine', [
@@ -158,6 +160,8 @@ final class ApiKernel extends Kernel
         $services = $container->services();
         $services->set('logger', RecordingLogger::class)->public();
         $services->set('app.api_host', ApiTestHost::class)->autowire()->public();
+        // 2.10.0: the client API's host ports (family tokens, contexts, web URLs).
+        $services->set('app.client_host', ApiClientHost::class)->autowire()->public();
         // 2.3: the public space segments of published-spaces tests (published_spaces.space_segment_resolver).
         $services->set('app.kb_segments', ApiPublishedSpaceSegments::class);
         // 2.2 (spec 004): the host's correlation provider; its id is ApiCorrelationProvider::$currentId (null: no id).

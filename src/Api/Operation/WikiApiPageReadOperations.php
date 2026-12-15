@@ -20,6 +20,7 @@ use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\History\WikiActorLabels;
+use Nowo\WikiBundle\Markdown\WikiRenderFileLinks;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Repository\WikiPageMetadata;
@@ -114,25 +115,29 @@ final readonly class WikiApiPageReadOperations
     /**
      * `GET /wikis/{wiki}/pages/{page}`: the page with its current body in this token's view.
      *
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0 (client API): where the viewer view's host files point to
+     *
      * @throws WikiApiRefusal
      *
      * @return array<string, mixed>
      */
-    public function get(WikiApiPrincipal $principal, string $slug, string $pageId): array
+    public function get(WikiApiPrincipal $principal, string $slug, string $pageId, ?WikiRenderFileLinks $fileLinks = null): array
     {
         $wiki = $this->guard->wiki($principal, $slug);
         $page = $this->guard->page($principal, $wiki, $pageId, true);
         $this->guard->require($principal, WikiAction::View, $page->getSpace(), $page);
 
-        return $this->body($principal, $wiki, $page);
+        return $this->body($principal, $wiki, $page, $fileLinks);
     }
 
     /**
      * A page body (also the answer of the writes).
      *
+     * @param WikiRenderFileLinks|null $fileLinks 2.10.0 (client API): where the viewer view's host files point to
+     *
      * @return array<string, mixed>
      */
-    public function body(WikiApiPrincipal $principal, WikiApiWiki $wiki, WikiPage $page): array
+    public function body(WikiApiPrincipal $principal, WikiApiWiki $wiki, WikiPage $page, ?WikiRenderFileLinks $fileLinks = null): array
     {
         $revision = $page->getCurrentRevision();
         // Spec 234: the creator (the oldest revision's author) and the provenance of the last write.
@@ -149,6 +154,6 @@ final readonly class WikiApiPageReadOperations
         }
 
         // 1.40 (owner O6): the body lists its sections, in the same view as its content.
-        return $head + $this->content->revision($principal, $page, $revision, $this->content->view($principal, $page), true);
+        return $head + $this->content->revision($principal, $page, $revision, $this->content->view($principal, $page), true, $fileLinks);
     }
 }
