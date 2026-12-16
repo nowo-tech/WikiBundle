@@ -2876,11 +2876,11 @@
         },
         {
             "name": "nowo-tech/wiki-bundle",
-            "version": "dev-feat/2.12.0-preview-multiselect",
+            "version": "dev-chore/deps-symfony-sec-2026-12-16",
             "dist": {
                 "type": "path",
                 "url": "/var/wiki-bundle",
-                "reference": "62d5e2af255a9a4953eaada839e5a06844dee9b5"
+                "reference": "639e4790017375ec2250df5f65057030dd6ee9c2"
             },
             "require": {
                 "doctrine/dbal": "^3.8.2 || ^4.0",
