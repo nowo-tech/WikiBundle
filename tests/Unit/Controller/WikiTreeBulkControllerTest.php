@@ -443,8 +443,9 @@ final class WikiTreeBulkControllerTest extends TestCase
         $second = $this->page('C2', $this->guide);
         $p1     = $this->page('P1');
         $p2     = $this->page('P2');
+        $drill  = $this->page('Drills', $this->ops);
         // The moved pages come before the parent's children in the tree read (position, then id).
-        foreach ([[$p1, 50], [$p2, 60], [$first, 100], [$second, 200], [$this->run, 10], [$this->plan, 20], [$this->ops, 100], [$this->guide, 200], [$this->hidden, 300]] as [$page, $position]) {
+        foreach ([[$p1, 50], [$p2, 60], [$first, 100], [$second, 200], [$this->run, 10], [$drill, 20], [$this->ops, 100], [$this->guide, 200], [$this->hidden, 300]] as [$page, $position]) {
             $page->setPosition($position);
         }
         $this->em->flush();
@@ -454,9 +455,9 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertSame(200, $under->getStatusCode());
         self::assertSame(['C1', 'C2', 'P1', 'P2'], $this->childTitles($this->guide));
 
-        $root = $controller->bulk($this->post(['pages' => [$this->run->getId(), $this->plan->getId()], 'parent' => null]), 'eng', 'move');
+        $root = $controller->bulk($this->post(['pages' => [$this->run->getId(), $drill->getId()], 'parent' => null]), 'eng', 'move');
         self::assertSame(200, $root->getStatusCode());
-        self::assertSame(['Operations', 'Guide', 'Hidden', 'Runbooks', 'Plan'], $this->childTitles(null));
+        self::assertSame(['Operations', 'Guide', 'Hidden', 'Runbooks', 'Drills'], $this->childTitles(null));
     }
 
     public function testMoveUnderASelectedPageOrBelowOneIsInvalid(): void
