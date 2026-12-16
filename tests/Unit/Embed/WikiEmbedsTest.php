@@ -140,7 +140,7 @@ final class WikiEmbedsTest extends TestCase
     }
 
     /** The page sanitizer of `editor.type: milkdown` (the dialect's attributes on top of the defaults). */
-    private static function sanitizer(): WikiHtmlSanitizer
+    private function sanitizer(): WikiHtmlSanitizer
     {
         return new WikiHtmlSanitizer(WikiHtmlSanitizer::DEFAULT_EMBED_HOSTS, WikiExtension::MILKDOWN_SANITIZER_ELEMENTS, WikiExtension::MILKDOWN_SANITIZER_ATTRIBUTES);
     }
@@ -151,7 +151,7 @@ final class WikiEmbedsTest extends TestCase
         $renderer ??= $this->renderer();
         $html = $this->frames->withEmbedFrames(static fn (): string => $renderer->renderForViewer($markdown));
 
-        return (new WikiHtmlTwigExtension(self::sanitizer(), previewFrames: $this->frames))->sanitize(self::sanitizer()->sanitize($html));
+        return (new WikiHtmlTwigExtension($this->sanitizer(), previewFrames: $this->frames))->sanitize($this->sanitizer()->sanitize($html));
     }
 
     public function testAValidEmbedIsASandboxedFrameOnThePageView(): void
@@ -224,7 +224,7 @@ final class WikiEmbedsTest extends TestCase
 
     public function testStoredHtmlIframesStayStripped(): void
     {
-        $sanitizer = self::sanitizer();
+        $sanitizer = $this->sanitizer();
 
         self::assertStringNotContainsString('<iframe', $sanitizer->sanitize('<p>a</p><iframe src="https://evil.example/x"></iframe>'));
         self::assertStringNotContainsString('<iframe', $sanitizer->sanitize('<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>'));
@@ -242,7 +242,7 @@ final class WikiEmbedsTest extends TestCase
     public function testOutsideThePageViewAnEmbedIsALinkCard(): void
     {
         $renderer = $this->renderer();
-        $html     = self::sanitizer()->sanitize($renderer->renderForViewer(self::VIDEO));
+        $html     = $this->sanitizer()->sanitize($renderer->renderForViewer(self::VIDEO));
 
         self::assertStringNotContainsString('<iframe', $html);
         self::assertStringNotContainsString('nowo-wiki-file-frame', $html);
@@ -257,7 +257,7 @@ final class WikiEmbedsTest extends TestCase
 
     public function testThePublicRenderIsALink(): void
     {
-        $html = self::sanitizer()->sanitize($this->renderer()->renderForPublic(self::VIDEO));
+        $html = $this->sanitizer()->sanitize($this->renderer()->renderForPublic(self::VIDEO));
 
         self::assertStringNotContainsString('<iframe', $html);
         self::assertStringNotContainsString('nowo-wiki-file-frame', $html);
