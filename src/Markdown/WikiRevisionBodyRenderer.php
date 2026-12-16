@@ -58,17 +58,12 @@ final readonly class WikiRevisionBodyRenderer
             return ['html' => $revision->getContentHtml(), 'links' => []];
         }
 
-        $renderer = $this->renderer;
-        $page     = $revision->getPage();
-        $links    = [];
-        $html     = $this->sanitizer->sanitize($this->renderContext instanceof WikiRenderContext
-            ? $this->renderContext->within($page->getSpace(), $page, static function (WikiRenderFrame $frame) use ($renderer, $markdown, &$links): string {
-                $html  = $renderer->renderForViewer($markdown);
-                $links = $frame->pageLinks();
-
-                return $html;
-            })
-            : $renderer->renderForViewer($markdown));
+        $renderer       = $this->renderer;
+        $page           = $revision->getPage();
+        [$html, $links] = $this->renderContext instanceof WikiRenderContext
+            ? $this->renderContext->within($page->getSpace(), $page, static fn (WikiRenderFrame $frame): array => [$renderer->renderForViewer($markdown), $frame->pageLinks()])
+            : [$renderer->renderForViewer($markdown), []];
+        $html = $this->sanitizer->sanitize($html);
 
         return [
             'html'  => $this->attachmentFilter instanceof WikiAttachmentReferenceFilter ? $this->attachmentFilter->filter($page->getSpace(), $html) : $html,

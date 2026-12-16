@@ -34,6 +34,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
+use function array_filter;
 use function array_shift;
 use function array_values;
 use function bin2hex;
@@ -294,16 +295,7 @@ final readonly class WikiTreeBulk
         $scope     = $action === WikiTreeBulkAction::Move ? $this->visibleIds($user, $space) : [];
         $now       = new DateTimeImmutable();
         try {
-            $this->deferral->run(fn (): mixed => $this->runner->run(function () use ($user, $space, $action, $targets, $parent, $operation, $scope, $now): bool {
-                $total = count($targets);
-                foreach ($targets as $at => $page) {
-                    $title = $page->getTitle();
-                    $this->write($user, $action, $page, $parent, $scope);
-                    $this->deferral->dispatch($this->dispatcher, new WikiTreeBulkActionEvent($operation, $action, $space->getId(), $page->getId(), $title, $at + 1, $total, $user, $now, $action === WikiTreeBulkAction::Move ? $parent?->getId() : null), WikiEvents::PAGE_BULK_ACTION);
-                }
-
-                return true;
-            }));
+            $this->deferral->run(fn (): mixed => $this->runner->run(fn (): bool => $this->writeAll($user, $space, $action, $targets, $parent, $operation, $scope, $now)));
         } catch (WikiPageMoveException $exception) {
             throw new WikiTreeBulkRefusedException(in_array($exception->reason, ['too_deep', 'cycle'], true) ? $exception->reason : 'conflict');
         } catch (WikiPageArchivedException|WikiPageNotFoundException) {
@@ -311,6 +303,24 @@ final readonly class WikiTreeBulk
         }
 
         return $targets;
+    }
+
+    /**
+     * The writes of {@see self::run()} inside its transaction; each page's event is held until the commit.
+     *
+     * @param list<WikiPage> $targets
+     * @param array<string, true> $scope
+     */
+    private function writeAll(UserInterface $user, WikiSpace $space, WikiTreeBulkAction $action, array $targets, ?WikiPage $parent, string $operation, array $scope, DateTimeImmutable $now): bool
+    {
+        $total = count($targets);
+        foreach ($targets as $at => $page) {
+            $title = $page->getTitle();
+            $this->write($user, $action, $page, $parent, $scope);
+            $this->deferral->dispatch($this->dispatcher, new WikiTreeBulkActionEvent($operation, $action, $space->getId(), $page->getId(), $title, $at + 1, $total, $user, $now, $action === WikiTreeBulkAction::Move ? $parent?->getId() : null), WikiEvents::PAGE_BULK_ACTION);
+        }
+
+        return true;
     }
 
     /**
@@ -323,28 +333,20 @@ final readonly class WikiTreeBulk
      */
     public function export(UserInterface $user, WikiSpace $space, array $pages, WikiInterchangeFormat $format): array
     {
-        $exporter = $this->exporter ?? throw new WikiTreeBulkRefusedException('not_found');
-        $archives = $this->archives ?? throw new WikiTreeBulkRefusedException('not_found');
-        $taken    = $this->readableSubtrees($user, $space, self::topmost(WikiTreeBulkAction::Export, $pages));
-        $dir      = sys_get_temp_dir() . '/wiki-bulk-export-' . bin2hex(random_bytes(8));
-        $zip      = $dir . '.zip';
+        if (!$this->exporter instanceof WikiDocumentExporter || !$this->archives instanceof WikiArchiveHelper) {
+            throw new WikiTreeBulkRefusedException('not_found');
+        }
+        $taken = $this->readableSubtrees($user, $space, self::topmost(WikiTreeBulkAction::Export, $pages));
+        $dir   = sys_get_temp_dir() . '/wiki-bulk-export-' . bin2hex(random_bytes(8));
+        $zip   = $dir . '.zip';
         // @codeCoverageIgnoreStart
         if (!mkdir($dir, 0700, true) && !is_dir($dir)) {
             throw new WikiTreeBulkRefusedException('not_found');
         }
         // @codeCoverageIgnoreEnd
         try {
-            $report = $exporter->export($space, $dir, $format, static function (array $candidates) use ($taken): array {
-                $kept = [];
-                foreach ($candidates as $candidate) {
-                    if (isset($taken[$candidate->getId()])) {
-                        $kept[] = $candidate;
-                    }
-                }
-
-                return $kept;
-            });
-            $archives->createZipFromDirectory($dir, $zip);
+            $report = $this->exporter->export($space, $dir, $format, static fn (array $candidates): array => array_values(array_filter($candidates, static fn (WikiPage $candidate): bool => isset($taken[$candidate->getId()]))));
+            $this->archives->createZipFromDirectory($dir, $zip);
         } catch (Throwable $exception) {
             // @codeCoverageIgnoreStart
             if (is_file($zip)) {
@@ -354,7 +356,7 @@ final readonly class WikiTreeBulk
 
             throw $exception;
         } finally {
-            $archives->removeDirectory($dir);
+            $this->archives->removeDirectory($dir);
         }
 
         $operation = Uuid::generate()->toString();

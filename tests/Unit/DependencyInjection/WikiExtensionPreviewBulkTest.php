@@ -110,7 +110,7 @@ final class WikiExtensionPreviewBulkTest extends TestCase
         self::assertSame(25, $container->getParameter('nowo_wiki.tree.max_batch'));
         self::assertSame('%nowo_wiki.tree.max_batch%', $container->getDefinition(WikiManageController::class)->getArgument('$treeMaxBatch'));
 
-        $plain = $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true]]);
+        $plain = $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true], 'import_export' => ['enabled' => false]]);
         self::assertNull($plain->getDefinition(WikiTreeBulk::class)->getArgument('$exporter'));
         self::assertNull($plain->getDefinition(WikiTreeBulk::class)->getArgument('$archives'));
     }

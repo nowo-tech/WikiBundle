@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Preview;
 
 use Nowo\WikiBundle\Entity\WikiPage;
+use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\LinkPicker\WikiLinkTenantResolverInterface;
@@ -122,7 +123,7 @@ final readonly class WikiPagePreviewService
     private function excerpt(WikiPage $page): string
     {
         $revision = $page->getCurrentRevision();
-        if ($revision === null) {
+        if (!$revision instanceof WikiPageRevision) {
             return '';
         }
         $markdown = $revision->getContentMarkdown();

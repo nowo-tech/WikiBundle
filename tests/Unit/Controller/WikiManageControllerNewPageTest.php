@@ -445,7 +445,7 @@ final class WikiManageControllerNewPageTest extends TestCase
         self::assertSame(7, $this->twig->context['tree_menu']['bulk_max']);
 
         // Without export (import / export off) and without the Edit right on the wiki: no move nor parents.
-        $this->controller(menu: true, bulk: true, decide: static fn (WikiAction $action, WikiSpace $space, ?WikiPage $page): bool => $action !== WikiAction::Edit || $page instanceof WikiPage)->viewPage('eng', 'run');
+        $this->controller(decide: static fn (WikiAction $action, WikiSpace $space, ?WikiPage $page): bool => $action !== WikiAction::Edit || $page instanceof WikiPage, menu: true, bulk: true)->viewPage('eng', 'run');
         self::assertArrayNotHasKey('data-wiki-tree-multiselect', $this->twig->context['tree_ui']['attr'] ?? []);
         self::assertSame([], $this->twig->context['tree_menu']['bulk'] ?? []);
 

@@ -65,6 +65,7 @@ use ZipArchive;
 
 use function array_filter;
 use function array_map;
+use function array_unique;
 use function array_values;
 use function json_decode;
 use function json_encode;
@@ -143,7 +144,7 @@ final class WikiTreeBulkControllerTest extends TestCase
     public function testAUserIsRequired(): void
     {
         $controller = $this->controller();
-        WikiControllerContainerBuilder::bind($controller, null);
+        WikiControllerContainerBuilder::bind($controller);
 
         $this->expectException(AccessDeniedHttpException::class);
         $controller->bulk($this->post(['pages' => [$this->guide->getId()], '_token' => 'x']), 'eng', 'archive');
@@ -327,7 +328,10 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(3, $this->json($response)['count']);
         self::assertCount(2, $this->bulkEvents());
-        self::assertCount(2, $this->em->getRepository(WikiTrashEntry::class)->findAll());
+        // One trash batch per top-most page; each batch holds the page and its sub-tree (Secret included).
+        $entries = $this->em->getRepository(WikiTrashEntry::class)->findAll();
+        self::assertCount(4, $entries);
+        self::assertCount(2, array_unique(array_map(static fn (WikiTrashEntry $entry): string => $entry->getBatchId(), $entries)));
     }
 
     // --- move -------------------------------------------------------------------------------------------------------
@@ -382,7 +386,7 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertSame('too_deep', $this->json($deep)['error']);
 
         foreach (['cycle' => 422, 'stale' => 409] as $reason => $status) {
-            $response = $this->controller(onLock: static fn () => throw new WikiPageMoveException($reason))->bulk($this->post(['pages' => [$this->guide->getId()], 'parent' => $this->ops->getId()]), 'eng', 'move');
+            $response = $this->controller(onLock: static fn (): never => throw new WikiPageMoveException($reason))->bulk($this->post(['pages' => [$this->guide->getId()], 'parent' => $this->ops->getId()]), 'eng', 'move');
             self::assertSame($status, $response->getStatusCode(), $reason);
         }
         self::assertSame([], $this->bulkEvents());
@@ -397,7 +401,8 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertSame(['parents' => [], 'root' => true], $this->json($response));
 
         $some = $this->controller(maxTreePages: 1)->bulk($this->post(['pages' => [$this->run->getId()]]), 'eng', 'parents');
-        self::assertSame([['id' => $this->ops->getId(), 'label' => 'Operations', 'depth' => 0]], $this->json($some)['parents']);
+        // The first page of the tree only (Guide comes before Operations).
+        self::assertSame([['id' => $this->guide->getId(), 'label' => 'Guide', 'depth' => 0]], $this->json($some)['parents']);
     }
 
     public function testParentsNamesAPageThatMayNotMove(): void
@@ -426,10 +431,10 @@ final class WikiTreeBulkControllerTest extends TestCase
         }
         $zip->close();
         $joined = implode("\n", $names);
-        self::assertStringContainsString('Operations', $joined);
-        self::assertStringContainsString('Runbooks', $joined);
-        self::assertStringNotContainsString('Secret', $joined);
-        self::assertStringNotContainsString('Guide', $joined);
+        self::assertStringContainsString('operations.md', $joined);
+        self::assertStringContainsString('runbooks.md', $joined);
+        self::assertStringNotContainsString('secret', $joined);
+        self::assertStringNotContainsString('guide', $joined);
         self::assertCount(2, $this->bulkEvents());
         @unlink($response->getFile()->getPathname());
 

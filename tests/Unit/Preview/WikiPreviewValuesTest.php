@@ -56,7 +56,7 @@ final class WikiPreviewValuesTest extends TestCase
         self::assertNull(WikiPersonCards::clean(new WikiPersonCard("\u{200B}")));
         self::assertNull(WikiPersonCards::clean(new WikiPersonCard("\xff")));
         self::assertSame(['name' => 'Ada', 'subtitle' => null, 'avatar_url' => null, 'url' => null], WikiPersonCards::clean(new WikiPersonCard('Ada', "\u{202E}")));
-        self::assertSame(120, mb_strlen((string) WikiPersonCards::clean(new WikiPersonCard(str_repeat('é', 200)))['name']));
+        self::assertSame(120, mb_strlen(WikiPersonCards::clean(new WikiPersonCard(str_repeat('é', 200)))['name'] ?? ''));
 
         $urls = [
             'https://cdn.example/a.png'        => 'https://cdn.example/a.png',
@@ -73,13 +73,13 @@ final class WikiPreviewValuesTest extends TestCase
         foreach ($urls as $url => $expected) {
             self::assertSame($expected, WikiPersonCards::clean(new WikiPersonCard('A', null, (string) $url, (string) $url))['url'] ?? null, (string) $url);
         }
-        self::assertNull(WikiPersonCards::clean(new WikiPersonCard('A', 'S', null, null))['avatar_url'] ?? 'set');
+        self::assertSame(['name' => 'A', 'subtitle' => 'S', 'avatar_url' => null, 'url' => null], WikiPersonCards::clean(new WikiPersonCard('A', 'S')));
     }
 
     public function testAKnownPersonIsCleaned(): void
     {
         $cards = new WikiPersonCards(new class implements WikiPersonCardProviderInterface {
-            public function card(WikiUserRef $viewer, string $handle, WikiSpaceSnapshot $space): ?WikiPersonCard
+            public function card(WikiUserRef $viewer, string $handle, WikiSpaceSnapshot $space): WikiPersonCard
             {
                 return new WikiPersonCard(' Ada ', ' Eng ', null, '/p/ada');
             }

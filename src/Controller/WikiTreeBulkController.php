@@ -6,8 +6,8 @@ namespace Nowo\WikiBundle\Controller;
 
 use Doctrine\DBAL\Exception\RetryableException;
 use JsonException;
-use Nowo\TransactionContract\ConflictCode;
 use Nowo\TransactionContract\TransientStorageFailure;
+use Nowo\TransactionDoctrine\ConflictCode;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -266,7 +266,7 @@ final class WikiTreeBulkController extends AbstractController
         }
 
         /* @var list<string> */
-        return array_map('strval', array_keys($ids));
+        return array_map(strval(...), array_keys($ids));
     }
 
     /**

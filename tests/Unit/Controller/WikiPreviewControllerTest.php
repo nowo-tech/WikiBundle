@@ -83,7 +83,7 @@ final class WikiPreviewControllerTest extends TestCase
         $this->space    = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::Team, 't1');
         $this->sibling  = new WikiSpace('ops', 'Operations', WikiSpaceOwnerScope::Team, 't1');
         $this->foreign  = new WikiSpace('acme', 'Acme', WikiSpaceOwnerScope::Team, 't2');
-        $this->page     = $this->page($this->space, 'guide', 'Install guide', "## Set up\n\nRun **make** <b>now</b>. " . str_repeat('word ', 80));
+        $this->page     = $this->page($this->space, 'guide', 'Install guide', "## Set up\n\nRun **make** now. " . str_repeat('word ', 80));
         $this->secret   = $this->page($this->space, 'secret', 'Secret plan', 'Hidden body');
         $this->archived = $this->page($this->space, 'old', 'Old page', 'Old body');
         $this->archived->archive();
