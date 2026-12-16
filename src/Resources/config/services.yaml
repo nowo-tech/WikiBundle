@@ -91,6 +91,8 @@ services:
             - '../../Backlink/'
             # 1.40: the link picker and the editor options of section anchors, registered by WikiExtension (milkdown only).
             - '../../LinkPicker/'
+            # 2.13.0: the embed render, registered by WikiExtension (milkdown >= 1.20 only).
+            - '../../Embed/'
 
     Nowo\WikiBundle\Service\WikiAuthorResolver:
         arguments:

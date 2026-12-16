@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ff870547e895ebfb59ba6f4ed4e2f8dc",
+    "content-hash": "a45e616975caa9a38b1db5eff14385d4",
     "packages": [
         {
             "name": "dflydev/dot-access-data",
@@ -2384,21 +2384,21 @@
         },
         {
             "name": "nowo-tech/milkdown-editor-bundle",
-            "version": "v1.18.0",
+            "version": "v1.20.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/MilkdownEditorBundle.git",
-                "reference": "7f0826d179530781ccb4d7eb90a4c2f600c8f8fd"
+                "reference": "c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/MilkdownEditorBundle/zipball/7f0826d179530781ccb4d7eb90a4c2f600c8f8fd",
-                "reference": "7f0826d179530781ccb4d7eb90a4c2f600c8f8fd",
+                "url": "https://api.github.com/repos/nowo-tech/MilkdownEditorBundle/zipball/c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e",
+                "reference": "c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e",
                 "shasum": ""
             },
             "require": {
                 "league/commonmark": "^2.7",
-                "php": ">=8.2 <8.6",
+                "php": ">=8.2 <8.7",
                 "psr/log": "^3.0",
                 "symfony/asset": "^7.4 || ^8.0",
                 "symfony/config": "^7.4 || ^8.0",
@@ -2416,7 +2416,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.64",
-                "igor-php/igor-php": "^0.10",
+                "igor-php/igor-php": "^0.10 || ^0.11 || ^0.12",
                 "nowo-tech/phpstan-frankenphp": "^1.1",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
@@ -2482,8 +2482,8 @@
                 "issues": "https://github.com/nowo-tech/MilkdownEditorBundle/issues",
                 "source": "https://github.com/nowo-tech/MilkdownEditorBundle"
             },
-            "time": "2026-11-16T23:39:09+00:00",
-            "published-time": "2026-11-16T23:40:50+00:00"
+            "time": "2026-12-16T19:35:00+00:00",
+            "published-time": "2026-12-16T19:38:16+00:00"
         },
         {
             "name": "nowo-tech/tiptap-editor-bundle",
@@ -2876,11 +2876,11 @@
         },
         {
             "name": "nowo-tech/wiki-bundle",
-            "version": "dev-chore/deps-symfony-sec-2026-12-16",
+            "version": "dev-feat/embed-render",
             "dist": {
                 "type": "path",
                 "url": "/var/wiki-bundle",
-                "reference": "639e4790017375ec2250df5f65057030dd6ee9c2"
+                "reference": "1be5e43ebfc74337719d70470bc5480eb1d25d63"
             },
             "require": {
                 "doctrine/dbal": "^3.8.2 || ^4.0",
@@ -2927,7 +2927,7 @@
                 "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
                 "nowo-tech/icon-selector-bundle": "^1.8",
                 "nowo-tech/migrations-kit-bundle": "^2.8",
-                "nowo-tech/milkdown-editor-bundle": "^1.18",
+                "nowo-tech/milkdown-editor-bundle": "^1.20",
                 "nowo-tech/phpstan-frankenphp": "^1.4",
                 "phpstan/extension-installer": "^1.0",
                 "phpstan/phpstan": "^2.0",
@@ -2949,7 +2949,7 @@
                 "nowo-tech/breadcrumb-kit-bundle": "^2.17: the current crumb named after the wiki page (nowo_wiki.web_ui.breadcrumb_current_label); optional, older versions are ignored.",
                 "nowo-tech/html-to-word-bundle": "Export wiki pages to DOCX/PDF (phase 2).",
                 "nowo-tech/icon-selector-bundle": "^1.6: the visual icon picker (page_icon.picker / space_icon.picker: icon_selector; ^1.8 recommended: picker texts in its own domain, UiKit theme, no submit lost while it loads) and emoji icons (page_icon.emoji / space_icon.emoji).",
-                "nowo-tech/milkdown-editor-bundle": "Milkdown editor for wiki pages (nowo_wiki.editor.type: milkdown, ^1.18): page links, mentions, icons, math and Mermaid, stable heading ids, section anchors and the link picker (editor.milkdown.link_picker).",
+                "nowo-tech/milkdown-editor-bundle": "Milkdown editor for wiki pages (nowo_wiki.editor.type: milkdown, ^1.18): page links, mentions, icons, math and Mermaid, stable heading ids, section anchors and the link picker (editor.milkdown.link_picker); ^1.20 for embeds (::embed from the provider registry).",
                 "nowo-tech/search-kit-bundle": "^1.10.1 (needs PHP >= 8.3; older versions are refused, see SECURITY.md): wiki pages in SearchKit's search everywhere (nowo_wiki.search_kit_provider: true) on its provider base, through the wiki's own read rules; optional.",
                 "nowo-tech/translation-yaml-tools-bundle": "Translate wiki content across locales.",
                 "symfony/ai-bundle": "Ask questions about wiki pages with configurable AI agents and RAG tools.",

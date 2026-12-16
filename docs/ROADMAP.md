@@ -121,7 +121,7 @@ Shipped and in use, by area (each with its opt-in switch; see [CONFIGURATION](CO
 | Tables | Tables with row / column actions | — | Yes | — | Table toolbar: Later (E) |
 | Embeds | Images with caption, size, alignment | Yes | Yes | — | Lightbox: Later (E) |
 | Embeds | Host files as cards and previews | Yes | Yes | — | — |
-| Embeds | External embeds from an allow-list, link previews | No | No | E + H | **Next** |
+| Embeds | External embeds from an allow-list, link previews | Partial (2.13: allow-listed embeds) | Partial (1.20: allow-listed embeds) | E + H | Link previews: **Next** |
 | Embeds | Embed a wiki page elsewhere | No | — | W | Later |
 | Links | Page links by id, per-viewer titles, section links | Yes | Yes | — | — |
 | Links | Backlinks panel ("Linked from") | Yes (1.45) | — | — | — |

@@ -15,6 +15,7 @@
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
 - [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
+- [Embeds (2.13)](#embeds-213)
 - [Client API (2.10.0)](#client-api-2100)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
@@ -208,7 +209,7 @@ Mitigations since 1.31.1:
   attachment URLs of other spaces from page bodies on save.
 
 - Sanitize **on write** in `WikiPageService` and **again on read**: `manage/page_view.html.twig` renders the body with the `nowo_wiki_safe_html` filter (not `|raw`), so revisions stored before a sanitizer fix are cleaned too. If you override that template, keep the filter.
-- `WikiHtmlSanitizer` is built on `symfony/html-sanitizer`: allowlisted elements only, per-element attributes, links http/https/mailto (or relative), media http/https (or relative), `style` only `text-align`, iframes only with an `https` `src` on `WikiHtmlSanitizer::DEFAULT_EMBED_HOSTS` (YouTube, youtube-nocookie, Vimeo). To allow other embed hosts, register `WikiHtmlSanitizer` with a custom `$allowedEmbedHosts` argument (or alias `WikiHtmlSanitizerInterface` to your own service).
+- `WikiHtmlSanitizer` is built on `symfony/html-sanitizer`: allowlisted elements only, per-element attributes, links http/https/mailto (or relative), media http/https (or relative), `style` only `text-align`, iframes only with an `https` `src` on `WikiHtmlSanitizer::DEFAULT_EMBED_HOSTS` (YouTube, youtube-nocookie, Vimeo). To allow other embed hosts, register `WikiHtmlSanitizer` with a custom `$allowedEmbedHosts` argument (or alias `WikiHtmlSanitizerInterface` to your own service). 2.13: Milkdown pages embed through `::embed` and the provider registry instead ([Embeds](#embeds-213)).
 - 1.11: `nowo_wiki.sanitizer.extra_allowed_elements` / `extra_allowed_attributes` widen the allowlist for editor dialects, but `WikiHtmlSanitizer::assertSafeAllowlist()` refuses (at configuration time and in the constructor) script-capable, embedding and form elements, `style`, URL attributes and every `on*` handler. Markdown revisions are rendered with raw HTML escaped and unsafe links dropped, then sanitized like HTML.
 - 1.13, `editor.type: milkdown` (Milkdown ↔ wiki bridge): Markdown is rendered by `MilkdownWikiMarkdownRenderer` under the Milkdown renderer's own settings and limits (`nowo_milkdown_editor.markdown`: raw HTML escaped or stripped, unsafe links always dropped, remote images turned into links, bounded nesting, `max_input_length` / `max_inline_markers` / `max_references`), then sanitized by `WikiHtmlSanitizer` — the Milkdown escaping is never bypassed and the wiki sanitizer runs on top. The dialect adds `details` / `summary` and `role`, `aria-label`, `data-math`, `data-directive`, `data-icon` to the allowlist; SVG stays forbidden, so icons are placeholders drawn after sanitizing (`WikiMilkdownIconHydrator`) only for names on the icon allowlist, with the configured sprite URL (relative or http(s)).
 - 1.16.2, ids and directive fallbacks: the sanitizer keeps an `id` only when it is a renderer anchor (`AnchorIdAttributeSanitizer`): `nowo-h-<slug>` on `h1`…`h6` (letters, marks, digits, single hyphens, at most 90 characters), `nowo-fn-<8 hex>-<n>` on `li`, `nowo-fn-ref-<8 hex>-<n>[__<k>]` on `sup`; any other `id` (on any element, even one a host allowed) is dropped, so page content cannot clobber globals, `Object.prototype` or host element ids. `name` is in `FORBIDDEN_ATTRIBUTES` (no host can allow it), and a host `id` in the allowlist logs a deprecation. Heading ids are de-duplicated in linear time and capped at 1 000 per document (`WikiHeadingIds`, EP-L1). Footnote ids never contain the user's label (`WikiFootnoteIds`). Table alignment is a class (`nowo-wiki-align--*`), never `align` or a new `style`. Leaf directives no host renders become escaped text, or a link only when the URL passes both `DialectRenderer::safeUrl()` and the UiKit URL policy (same-origin `/path` or `https://` without userinfo); a same-origin path with `//`, a `.` / `..` segment or `%2F` / `%5C` is never linked.
@@ -436,6 +437,43 @@ else stays behind the host's firewall and the space checker.
 - Export takes only the sub-pages the person may read (a hidden page hides its sub-tree) and records the export access
   event, like the wiki export. The temporary ZIP is deleted after it is sent, and also at the end of the process or,
   in worker mode, at the next reset of the archive helper (a download the client aborted).
+
+## Embeds (2.13)
+
+Milkdown's `::embed{provider=<name> id=<id>}` (MilkdownEditorBundle >= 1.20) is the only way content frames a page.
+
+- **No stored URL.** The frame `src` is rebuilt on the server from the host's provider template
+  (`WikiEmbedProviderRegistryInterface`, checked with Milkdown's `EmbedProviders::fromUntrusted()` and
+  `resolveDirective()`): a label, any attribute besides `provider` and `id` (`src`, `url`, `allow`, `srcdoc`…), an
+  unknown provider, an id its pattern refuses, an id of dots or one over 128 bytes refuses the directive, which then
+  reads as escaped text — never a frame and never a link. The id is URL-encoded into the template's path or query.
+- **Never an own origin.** With `allow-scripts allow-same-origin` a same-origin frame could remove its own sandbox,
+  so a template on Milkdown's `embeds.own_origins` (of every profile) or on the current request's origin is dropped.
+  The request's host is also dropped over `https`, so a TLS-terminating proxy without `trusted_proxies` (the request
+  reads as `http`) still cannot frame the wiki's own `https` origin; other hostnames or ports in front of the app are
+  not known to the request: `own_origins` is the real control, and `trusted_proxies` should still be set exactly.
+  Serve embeddable files of your own from a separate, cookie-less origin.
+- **Past the sanitizer by token only.** The frame never goes through `WikiHtmlSanitizer` (which keeps no `sandbox`,
+  `allow` or `loading` attribute): the render writes a placeholder carrying 128 random bits made during the request,
+  and `nowo_wiki_safe_html` puts back only the frames this request registered, once each (`WikiFilePreviewFrames`).
+  Stored HTML, a comment or an author cannot name a token. Only the page view's render asks for embed frames; every
+  other per-viewer render (comments, hover preview, rendered diff, link picker, the API's viewer HTML) gets a link card.
+- **Frames are fixed markup**: `sandbox="allow-scripts allow-same-origin allow-presentation"`, `allow="fullscreen"`,
+  `referrerpolicy="no-referrer"`, `loading="lazy"`, a `title`, and an aspect-ratio class (no inline style: no CSP
+  `style-src` relaxation).
+- **Public pages never frame an `::embed`**: anonymous readers get a link card. Search, excerpts and the AI context
+  index the provider's title only. (Legacy HTML revisions on published pages keep the 1.x iframe rule below — iframes
+  on `DEFAULT_EMBED_HOSTS` — as before 2.13.)
+- **At most 50 frames per document** (`WikiEmbedResolver::MAX_FRAMES_PER_DOCUMENT`): further accepted embeds of the
+  same page render as link cards (and the request-wide frame cap of `WikiFilePreviewFrames` still applies).
+- **CSP**: list each provider's template origin in `frame-src`, and nothing broader (not `*`, not `https:`, and not
+  `'self'` for embeds).
+- **Stored HTML iframes.** Markdown never yields a raw `<iframe>` (raw HTML is escaped). HTML revisions keep the 1.x
+  rule: an `<iframe>` survives only with an `https` `src` on `WikiHtmlSanitizer::DEFAULT_EMBED_HOSTS` (YouTube,
+  youtube-nocookie, Vimeo) and without any attribute besides `src`, `width`, `height`, `allowfullscreen`,
+  `frameborder` and the common ones; any other iframe — another host, `srcdoc`, `javascript:` / `data:` — is removed.
+- **Worker mode.** The registry is asked once per rendered document that holds an embed; nothing is kept between
+  documents or requests. The frames of a request are emptied at every request boundary.
 
 ## Creator-only spaces (2.7)
 

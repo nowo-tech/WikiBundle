@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Markdown\Milkdown;
 
 use Nowo\MilkdownEditorBundle\Markdown\FileCard;
+use Nowo\WikiBundle\Embed\WikiEmbedRenderer;
 use Nowo\WikiBundle\Service\WikiRequestBoundaryResetter;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -28,6 +29,12 @@ use function str_contains;
  * `safeUrl()` and the wiki link policy, the `file_preview_sandbox` sandbox, `loading="lazy"`,
  * `referrerpolicy="no-referrer"`) is ever written back.
  *
+ * 2.13.0: also the embed frames of `::embed` ({@see WikiEmbedRenderer::frame()}: the URL rebuilt from the host provider's
+ * template, {@see WikiEmbedRenderer::SANDBOX}, `allow="fullscreen"`, `referrerpolicy="no-referrer"`, `loading="lazy"`),
+ * but only inside {@see self::withEmbedFrames()}: the page view asks for them, every other per-viewer render (comments,
+ * the hover preview, the rendered diff, the link picker) gets null and reads the embed as a link card. The service is
+ * registered whenever embeds or file previews are on.
+ *
  * Request-scoped: emptied by `kernel.reset` and, since 1.29.1, at every request / console / Messenger boundary by
  * {@see WikiRequestBoundaryResetter} (where the services resetter does not run), and bounded to {@see self::MAX_FRAMES} frames
  * waiting for hydration; a token is used once. Renders that are never hydrated run {@see self::withoutFrames()}.
@@ -43,6 +50,9 @@ final class WikiFilePreviewFrames implements ResetInterface
     /** The frame Milkdown's FileCard writes (bundle markup, every value escaped). */
     private const FRAME = '~^<iframe class="nowo-md-file__frame" src="[^"<>]+" title="[^"<>]*" sandbox="[a-z -]*" loading="lazy" referrerpolicy="no-referrer" height="\d{1,4}"></iframe>$~D';
 
+    /** 2.13.0: the frame of an `::embed` (WikiEmbedRenderer::frame(), every value escaped). */
+    private const EMBED_FRAME = '~^<iframe class="' . WikiEmbedRenderer::FRAME_CLASS . '" src="https://[^"<>\s]+" title="[^"<>]*" sandbox="' . WikiEmbedRenderer::SANDBOX . '" allow="fullscreen" referrerpolicy="no-referrer" loading="lazy"></iframe>$~D';
+
     /** A placeholder in the sanitizer's canonical form. */
     private const PLACEHOLDER = '~<span\b[^>]*\bclass="' . self::PLACEHOLDER_CLASS . ' ' . self::PLACEHOLDER_CLASS . '--([0-9a-f]{32})"[^>]*>\s*</span>~';
 
@@ -52,15 +62,20 @@ final class WikiFilePreviewFrames implements ResetInterface
     /** Renders in progress that are never hydrated ({@see self::withoutFrames()}). */
     private int $suspended = 0;
 
+    /** 2.13.0: renders in progress that frame embeds ({@see self::withEmbedFrames()}). */
+    private int $embedScope = 0;
+
     /**
      * Keeps a frame for {@see self::hydrate()} and returns its placeholder, or null when the frame is not the markup
-     * Milkdown writes or the request holds {@see self::MAX_FRAMES} frames already.
+     * Milkdown writes (2.13.0: or an embed frame outside {@see self::withEmbedFrames()}) or the request holds
+     * {@see self::MAX_FRAMES} frames already.
      *
-     * @param string $frame the `<iframe>` of Milkdown's FileCard
+     * @param string $frame the `<iframe>` of Milkdown's FileCard, or of an embed
      */
     public function placeholder(string $frame): ?string
     {
-        if ($this->suspended > 0 || count($this->frames) >= self::MAX_FRAMES || preg_match(self::FRAME, $frame) !== 1) {
+        $known = preg_match(self::FRAME, $frame) === 1 || ($this->embedScope > 0 && preg_match(self::EMBED_FRAME, $frame) === 1);
+        if ($this->suspended > 0 || count($this->frames) >= self::MAX_FRAMES || !$known) {
             return null;
         }
         $token                = bin2hex(random_bytes(16));
@@ -90,6 +105,26 @@ final class WikiFilePreviewFrames implements ResetInterface
     }
 
     /**
+     * 2.13.0: runs a render whose HTML is hydrated where embeds may frame (the page view's body). Outside it an embed
+     * frame gets no placeholder and the embed reads as a link card.
+     *
+     * @template T
+     *
+     * @param callable(): T $render
+     *
+     * @return T
+     */
+    public function withEmbedFrames(callable $render): mixed
+    {
+        ++$this->embedScope;
+        try {
+            return $render();
+        } finally {
+            --$this->embedScope;
+        }
+    }
+
+    /**
      * Puts the frames of this request back into sanitized HTML; any other placeholder is removed. A token is used once
      * (audit KG-W-I1): a second copy of a placeholder is removed too.
      *
@@ -111,7 +146,8 @@ final class WikiFilePreviewFrames implements ResetInterface
 
     public function reset(): void
     {
-        $this->frames    = [];
-        $this->suspended = 0;
+        $this->frames     = [];
+        $this->suspended  = 0;
+        $this->embedScope = 0;
     }
 }

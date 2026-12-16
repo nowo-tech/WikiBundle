@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Unit\Markdown;
 
+use Nowo\MilkdownEditorBundle\Markdown\Resolver\AllowlistIconResolver;
+use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullPageResolver;
+use Nowo\MilkdownEditorBundle\Markdown\Resolver\NullUserResolver;
 use Nowo\WikiBundle\Attachment\WikiAttachmentReferenceFilter;
+use Nowo\WikiBundle\Embed\WikiEmbedResolver;
+use Nowo\WikiBundle\Embed\WikiMilkdownEmbedProviderRegistry;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
+use Nowo\WikiBundle\Markdown\Milkdown\MilkdownWikiMarkdownRenderer;
+use Nowo\WikiBundle\Markdown\Milkdown\WikiFilePreviewFrames;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
@@ -18,6 +25,8 @@ use Nowo\WikiBundle\Markdown\WikiViewerMarkdownRendererInterface;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
 use Nowo\WikiBundle\Tests\Support\InMemoryAttachmentRepository;
+use Nowo\WikiBundle\Tests\Unit\Embed\WikiEmbedsTest;
+use Nowo\WikiBundle\Twig\WikiHtmlTwigExtension;
 use PHPUnit\Framework\TestCase;
 
 final class WikiRevisionBodyRendererTest extends TestCase
@@ -130,5 +139,21 @@ final class WikiRevisionBodyRendererTest extends TestCase
                 return '<p onclick="x()">viewer: ' . $markdown . '</p><a href="/wiki/attachments/0b6f4f0e-3c55-4d0a-9a43-1f7a2c9e8d10">f</a><script>x</script>';
             }
         };
+    }
+
+    /** 2.13.0: the page view's body is the one render that asks for embed frames (with and without a render frame). */
+    public function testThePageViewAsksForEmbedFrames(): void
+    {
+        $frames   = new WikiFilePreviewFrames();
+        $renderer = new MilkdownWikiMarkdownRenderer([], new NullPageResolver(), new NullUserResolver(), new AllowlistIconResolver(), embeds: new WikiEmbedResolver(new WikiMilkdownEmbedProviderRegistry(WikiEmbedsTest::profiles())), embedFrames: $frames);
+        $revision = new WikiPageRevision($this->page, 1, '<p>cached</p>', new TestUser(), '::embed{provider=youtube id=dQw4w9WgXcQ}');
+        $twig     = new WikiHtmlTwigExtension(new WikiHtmlSanitizer(), previewFrames: $frames);
+
+        foreach ([null, new WikiRenderContext()] as $context) {
+            $html = $twig->sanitize((new WikiRevisionBodyRenderer($renderer, new WikiHtmlSanitizer(), null, $context, $frames))->body($revision));
+            self::assertStringContainsString('<iframe class="nowo-wiki-embed__frame" src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"', $html);
+        }
+        // Without the frames service the embed is a link card.
+        self::assertStringContainsString('nowo-wiki-embed__link', (new WikiRevisionBodyRenderer($renderer, new WikiHtmlSanitizer()))->body($revision));
     }
 }

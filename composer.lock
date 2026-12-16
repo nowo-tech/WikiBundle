@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2a3fb6eaa35cc8aa966c005bc5654114",
+    "content-hash": "042a28111bce48ea9096e2c6a250468d",
     "packages": [
         {
             "name": "dflydev/dot-access-data",
@@ -8407,21 +8407,21 @@
         },
         {
             "name": "nowo-tech/milkdown-editor-bundle",
-            "version": "v1.18.2",
+            "version": "v1.20.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/MilkdownEditorBundle.git",
-                "reference": "880f405947c8be50048ab5fce52565b66123b32d"
+                "reference": "c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/MilkdownEditorBundle/zipball/880f405947c8be50048ab5fce52565b66123b32d",
-                "reference": "880f405947c8be50048ab5fce52565b66123b32d",
+                "url": "https://api.github.com/repos/nowo-tech/MilkdownEditorBundle/zipball/c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e",
+                "reference": "c4b3ddc82cf316dd0d5ebc5e0a0ee72a0db4259e",
                 "shasum": ""
             },
             "require": {
                 "league/commonmark": "^2.7",
-                "php": ">=8.2 <8.6",
+                "php": ">=8.2 <8.7",
                 "psr/log": "^3.0",
                 "symfony/asset": "^7.4 || ^8.0",
                 "symfony/config": "^7.4 || ^8.0",
@@ -8439,7 +8439,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.64",
-                "igor-php/igor-php": "^0.10",
+                "igor-php/igor-php": "^0.10 || ^0.11 || ^0.12",
                 "nowo-tech/phpstan-frankenphp": "^1.1",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
@@ -8505,7 +8505,8 @@
                 "issues": "https://github.com/nowo-tech/MilkdownEditorBundle/issues",
                 "source": "https://github.com/nowo-tech/MilkdownEditorBundle"
             },
-            "time": "2026-11-20T15:42:54+00:00"
+            "time": "2026-12-16T19:35:00+00:00",
+            "published-time": "2026-12-16T19:38:16+00:00"
         },
         {
             "name": "nowo-tech/phpstan-frankenphp",

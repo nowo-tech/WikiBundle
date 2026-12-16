@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.13.0, Unreleased)](#added-2130-unreleased)
+  - [Changed (2.13.0, Unreleased)](#changed-2130-unreleased)
 - [[2.12.0] - 2026-12-16](#2120---2026-12-16)
   - [Added (2.12.0, Unreleased)](#added-2120-unreleased)
   - [Changed (2.12.0, Unreleased)](#changed-2120-unreleased)
@@ -357,6 +359,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.13.0, Unreleased)
+
+- **Embeds on the page view (MilkdownEditorBundle >= 1.20).** Milkdown's `::embed{provider=<name> id=<id>}` is
+  rendered by the server from the host's provider registry: an `<iframe>` whose `src` is rebuilt from the provider's
+  template (never read from the stored Markdown), with `sandbox="allow-scripts allow-same-origin allow-presentation"`,
+  `allow="fullscreen"`, `referrerpolicy="no-referrer"`, `loading="lazy"`, the provider's `title`, and an aspect-ratio
+  box through classes (`nowo-wiki-embed--16-9`, …; no inline style). Published pages show a link card instead, the
+  `content_html` cache (search, excerpts, AI context) the provider's title; comments, the hover preview, the rendered
+  diff and the API's viewer HTML show the link card. A refused directive (label, extra attribute, unknown provider,
+  refused or dotted id, template on an own origin) reads as escaped text. See
+  [USAGE](USAGE.md#embeds-213) and [SECURITY](SECURITY.md#embeds-213).
+- **Port `Embed\WikiEmbedProviderRegistryInterface`** (`embedProviders(): array`, Milkdown's provider entries). The
+  default reads what the editor reads: Milkdown's `EmbedProviderSourceInterface`, else the `embeds.providers` of
+  Milkdown's default profile. Entries are validated again (invalid ones dropped); templates on `embeds.own_origins`
+  (union over every Milkdown profile), on the request's origin or on the request's host over `https` (a
+  TLS-terminating proxy without `trusted_proxies`) are never framed. At most 50 embeds per page become frames; the
+  next ones are link cards.
+- The demo embeds YouTube (youtube-nocookie) with `frame-src` for it only, publishes its Engineering wiki (*Embeds* page, `published_spaces`) and
+  checks the frame and the published link in Playwright (`e2e/tests/embeds.spec.ts`).
+
+### Changed (2.13.0, Unreleased)
+
+- With MilkdownEditorBundle >= 1.20 the wiki renders `::embed` itself: a host `DirectiveRendererInterface` for
+  `embed` is no longer asked. The request's frames service (`WikiFilePreviewFrames`) is registered whenever embeds or
+  file previews are on.
+- Dev requirement `nowo-tech/milkdown-editor-bundle` ^1.20 (suggested ^1.20 for embeds; 1.18 and 1.19 still work
+  without them).
 
 ## [2.12.0] - 2026-12-16
 

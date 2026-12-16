@@ -1524,7 +1524,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  * }
  * @psalm-type NowoMilkdownEditorConfig = array{
  *     default_profile?: scalar|Param|null, // Profile used when a form field does not set the `profile` option. // Default: "default"
- *     profiles?: array<array{ // Default: {"default":{"features":["toolbar","link_tooltip","table","code_mirror","placeholder","cursor","slash_menu"],"theme":"auto","min_height":"12rem","icon_sprite_url":null,"icons":[],"icon_catalog":false,"toolbar_icons":true,"menu_icons":true,"upload_max_size":10485760,"mention_display":"handle","upload_accept":[],"upload_accept_images":[],"upload_accept_files":[],"action_bar_insert":["file","icon"]}}
+ *     profiles?: array<array{ // Default: {"default":{"features":["toolbar","link_tooltip","table","code_mirror","placeholder","cursor","slash_menu"],"theme":"auto","min_height":"12rem","icon_sprite_url":null,"icons":[],"icon_catalog":false,"toolbar_icons":true,"menu_icons":true,"upload_max_size":10485760,"mention_display":"handle","upload_accept":[],"upload_accept_images":[],"upload_accept_files":[],"action_bar_insert":["file","icon"],"embeds":{"providers":[],"own_origins":[]}}}
  *         features?: list<scalar|Param|null>,
  *         theme?: "light"|"dark"|"auto"|Param, // Default: "auto"
  *         min_height?: scalar|Param|null, // Default: "12rem"
@@ -1539,6 +1539,17 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         upload_accept_images?: list<scalar|Param|null>,
  *         upload_accept_files?: list<scalar|Param|null>,
  *         action_bar_insert?: list<scalar|Param|null>,
+ *         embeds?: array{ // 1.20: the `embed` node (`::embed{provider=<name> id=<id>}`). No provider by default: the host lists them. The host must also allow each template origin in its CSP frame-src.
+ *             providers?: list<array{ // Default: []
+ *                 name?: scalar|Param|null,
+ *                 match?: scalar|Param|null,
+ *                 id?: scalar|Param|null,
+ *                 template?: scalar|Param|null,
+ *                 aspect?: scalar|Param|null, // Default: "16/9"
+ *                 title?: scalar|Param|null, // Default: null
+ *             }>,
+ *             own_origins?: list<scalar|Param|null>,
+ *         },
  *     }>,
  *     markdown?: array{ // The PHP renderer of the dialect (`milkdown_markdown` Twig filter, MilkdownMarkdownRenderer service).
  *         html_input?: "escape"|"strip"|Param, // Raw HTML in Markdown: escaped (default) or stripped. // Default: "escape"

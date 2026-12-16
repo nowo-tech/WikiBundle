@@ -33,6 +33,8 @@ use Nowo\MilkdownEditorBundle\Markdown\Resolver\PageResolverInterface;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\RenderContextProviderInterface;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\SectionResolverInterface;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\UserResolverInterface;
+use Nowo\WikiBundle\Embed\WikiEmbedRenderer;
+use Nowo\WikiBundle\Embed\WikiEmbedResolver;
 use Nowo\WikiBundle\Markdown\WikiMarkdownLimitsInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownReferenceParserInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
@@ -99,6 +101,11 @@ use function trim;
  * 1.40 (Milkdown 1.18): `{#id}` heading suffixes give explicit heading ids ({@see WikiHeadingIds}); page links to a
  * section point at `#nowo-h-<id>` and, in the viewer environment, read `Title › Section text` through
  * {@see WikiMilkdownSectionResolver}.
+ *
+ * 2.13.0 (Milkdown 1.20): with a {@see WikiEmbedResolver}, every `::embed{provider=… id=…}` is checked against the
+ * host's provider registry once per document and rendered by {@see WikiEmbedRenderer}: a sandboxed frame in the viewer
+ * environment (only where the render asked for frames, the page view: {@see WikiFilePreviewFrames::withEmbedFrames()};
+ * elsewhere a link card), a link card in the public environment and the provider's title in the neutral one.
  */
 final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendererInterface, WikiViewerMarkdownRendererInterface, WikiPublicMarkdownRendererInterface, WikiMarkdownReferenceParserInterface, WikiMarkdownLimitsInterface
 {
@@ -145,6 +152,8 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
      *                                                the public environment (no mention, directive or host file
      *                                                resolution there); null: no public environment, the neutral one
      *                                                renders for the public
+     * @param WikiEmbedResolver|null $embeds 2.13.0: checks `::embed` against the host's providers (null: embeds off)
+     * @param WikiFilePreviewFrames|null $embedFrames 2.13.0: keeps the embed frames of the viewer render past the sanitizer
      */
     public function __construct(
         array $options,
@@ -163,6 +172,8 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         ?WikiFilePreviewFrames $previewFrames = null,
         ?SectionResolverInterface $sections = null,
         ?PageResolverInterface $publicPages = null,
+        ?WikiEmbedResolver $embeds = null,
+        ?WikiFilePreviewFrames $embedFrames = null,
     ) {
         $previews               = $fileCards && $filePreviews instanceof FilePreviewResolverInterface && $previewFrames instanceof WikiFilePreviewFrames;
         $this->maxInputLength   = $this->intOption($options, 'max_input_length', MilkdownMarkdownRenderer::DEFAULT_MAX_INPUT_LENGTH);
@@ -171,12 +182,12 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         $extensions             = iterator_to_array($extensions, false);
 
         // 1.31 fix: the shared cache stores a language-neutral marker for hidden references, never a translated text.
-        $neutral       = $this->environment($options, new NullPageResolver(), new NullUserResolver(), $icons, [], $extensions, new WikiNeutralTranslator($translator), $logger);
+        $neutral       = $this->environment($options, new NullPageResolver(), new NullUserResolver(), $icons, [], $extensions, new WikiNeutralTranslator($translator), $logger, embeds: $embeds, embedMode: WikiEmbedRenderer::MODE_TEXT);
         $this->neutral = new MarkdownConverter($neutral);
         $this->parser  = new MarkdownParser($neutral);
         // 2.3: the public environment: public page links only, mentions stay `@handle`, no host directive or file.
         $this->public = $publicPages instanceof PageResolverInterface
-            ? new MarkdownConverter($this->environment($options, $publicPages, new NullUserResolver(), $icons, [], $extensions, $translator, $logger))
+            ? new MarkdownConverter($this->environment($options, $publicPages, new NullUserResolver(), $icons, [], $extensions, $translator, $logger, embeds: $embeds, embedMode: WikiEmbedRenderer::MODE_LINK))
             : null;
         $this->viewer = new MarkdownConverter($this->environment(
             $options,
@@ -194,6 +205,9 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
             $previews && $filePreviews instanceof FilePreviewResolverInterface ? new WikiMilkdownFilePreviewResolver($filePreviews, $hostSchemes ?? new HostSchemes(), $renderContext) : null,
             $previews ? $previewFrames : null,
             $sections,
+            $embeds,
+            WikiEmbedRenderer::MODE_FRAME,
+            $embedFrames,
         ));
     }
 
@@ -275,6 +289,9 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
      * @param WikiMilkdownFilePreviewResolver|null $previews 1.28: previews of `view="preview"` cards (viewer environment only)
      * @param WikiFilePreviewFrames|null $previewFrames 1.28: where the approved frames wait for the sanitizer to pass
      * @param SectionResolverInterface|null $sections 1.40: section texts of page-link labels (viewer environment only)
+     * @param WikiEmbedResolver|null $embeds 2.13.0: checks `::embed` (null: embeds off)
+     * @param string $embedMode 2.13.0: how an accepted embed reads (WikiEmbedRenderer::MODE_*)
+     * @param WikiFilePreviewFrames|null $embedFrames 2.13.0: keeps embed frames past the sanitizer (frame mode)
      */
     private function environment(
         array $options,
@@ -292,6 +309,9 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         ?WikiMilkdownFilePreviewResolver $previews = null,
         ?WikiFilePreviewFrames $previewFrames = null,
         ?SectionResolverInterface $sections = null,
+        ?WikiEmbedResolver $embeds = null,
+        string $embedMode = WikiEmbedRenderer::MODE_TEXT,
+        ?WikiFilePreviewFrames $embedFrames = null,
     ): Environment {
         $htmlInput   = $options['html_input'] ?? 'escape';
         $markColors  = $options['mark_colors'] ?? ['yellow'];
@@ -356,7 +376,13 @@ final readonly class MilkdownWikiMarkdownRenderer implements WikiMarkdownRendere
         }
 
         $environment->addRenderer(TablerIcon::class, new WikiTablerIconRenderer($icons), 10);
-        $environment->addRenderer(LeafDirective::class, new WikiLeafDirectiveRenderer($directiveRenderers, $translator, $fileCards, $previewFrames, $previewFrames instanceof WikiFilePreviewFrames ? FileCard::sandbox($this->sandboxTokens($options)) : ''), 10);
+        $embedRenderer = null;
+        if ($embeds instanceof WikiEmbedResolver) {
+            // 2.13.0: the verdict of every ::embed, read once per document from the host's providers.
+            $environment->addEventListener(DocumentParsedEvent::class, $embeds->onDocumentParsed(...), -60);
+            $embedRenderer = new WikiEmbedRenderer($embedMode, $embedFrames);
+        }
+        $environment->addRenderer(LeafDirective::class, new WikiLeafDirectiveRenderer($directiveRenderers, $translator, $fileCards, $previewFrames, $previewFrames instanceof WikiFilePreviewFrames ? FileCard::sandbox($this->sandboxTokens($options)) : '', $embedRenderer), 10);
         if (!$hostSchemes->isEmpty()) {
             // 1.25 (audit IJ-L2): URL attributes of leaf directives that name host files go through the resolver too.
             $environment->addEventListener(DocumentParsedEvent::class, (new WikiLeafHostFiles($hostSchemes, $hostFiles, $renderContext, $directiveRenderers, $this->maxReferences, $logger))->onDocumentParsed(...), -50);

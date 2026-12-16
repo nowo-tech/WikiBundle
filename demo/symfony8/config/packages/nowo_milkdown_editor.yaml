@@ -11,6 +11,17 @@ nowo_milkdown_editor:
             icons: &icons [alert-triangle, bell, book, bulb, check, home, info-circle, rocket, server, settings, star, tool]
             upload_max_size: 2097152
             upload_accept: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']
+            # Milkdown 1.20 / WikiBundle 2.13: the embed providers of the editor and of the wiki's server render
+            # (::embed{provider=youtube id=…}). The Caddyfiles allow the template origin in the CSP frame-src.
+            embeds:
+                own_origins: ['http://localhost:8025', 'http://127.0.0.1:8025']
+                providers:
+                    - name: youtube
+                      match: '^https://(?:www\.)?youtube\.com/watch\?v=([\w-]{11})'
+                      id: '[\w-]{11}'
+                      template: 'https://www.youtube-nocookie.com/embed/{id}'
+                      aspect: '16/9'
+                      title: 'YouTube video'
     markdown:
         icon_sprite_url: /tabler-sprite.svg
         icons: *icons
