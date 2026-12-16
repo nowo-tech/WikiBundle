@@ -523,7 +523,6 @@ final class WikiTreeController extends AbstractController
         );
     }
 
-    /** 410: the page left between the read and the write (archived, trashed or deleted meanwhile). */
     /**
      * Whether every active sub-page of the page passes the deletion rule.
      *
@@ -563,6 +562,7 @@ final class WikiTreeController extends AbstractController
         return new JsonResponse(['error' => 'forbidden_subtree', 'message' => $this->trans('wiki.tree_menu.error.forbidden_subtree', ['%title%' => $page->getTitle()])], Response::HTTP_FORBIDDEN, self::NO_STORE);
     }
 
+    /** 410: the page left between the read and the write (archived, trashed or deleted meanwhile). */
     private function pageGone(): JsonResponse
     {
         return $this->refusal(Response::HTTP_GONE, 'page_gone', 'wiki.tree_menu.error.page_gone');

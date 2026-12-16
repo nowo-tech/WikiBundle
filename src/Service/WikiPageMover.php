@@ -25,6 +25,7 @@ use function count;
 use function intdiv;
 use function max;
 use function min;
+use function usort;
 
 /**
  * Moves a page in the page tree of its space (1.14, T049): a new parent (or the root) and an index among the new
@@ -415,6 +416,8 @@ final readonly class WikiPageMover
                 $siblings[] = $candidate;
             }
         }
+        // Audit ZLF-v-L-1: in tree order (a batch's earlier moves changed positions after the tree was read).
+        $siblings               = $this->inTreeOrder($siblings);
         [$index, $count, $real] = $this->slot($siblings, $index, $scope);
         $result                 = new WikiPageMoveResult($index, $count + 1, true);
 
@@ -496,7 +499,21 @@ final readonly class WikiPageMover
             }
         }
 
-        return (int) array_search($page, $siblings, true);
+        return (int) array_search($page, $this->inTreeOrder($siblings), true);
+    }
+
+    /**
+     * The pages in tree order (position, title, id: the order the repository reads them in).
+     *
+     * @param list<WikiPage> $pages
+     *
+     * @return list<WikiPage>
+     */
+    private function inTreeOrder(array $pages): array
+    {
+        usort($pages, static fn (WikiPage $a, WikiPage $b): int => [$a->getPosition(), $a->getTitle(), $a->getId()] <=> [$b->getPosition(), $b->getTitle(), $b->getId()]);
+
+        return $pages;
     }
 
     /**

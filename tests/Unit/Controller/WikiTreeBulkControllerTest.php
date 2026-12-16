@@ -76,6 +76,7 @@ use function json_decode;
 use function json_encode;
 use function str_repeat;
 use function sys_get_temp_dir;
+use function usort;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -432,6 +433,32 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertSame($this->run, $this->guide->getParent());
     }
 
+    /**
+     * Audit ZLF-v-L-1: the second page of a batch lands after the first one, not between the existing siblings (an
+     * earlier move of the batch changed positions after the tree was read).
+     */
+    public function testABatchMovedTogetherKeepsTheExistingSiblingsFirst(): void
+    {
+        $first  = $this->page('C1', $this->guide);
+        $second = $this->page('C2', $this->guide);
+        $p1     = $this->page('P1');
+        $p2     = $this->page('P2');
+        // The moved pages come before the parent's children in the tree read (position, then id).
+        foreach ([[$p1, 50], [$p2, 60], [$first, 100], [$second, 200], [$this->run, 10], [$this->plan, 20], [$this->ops, 100], [$this->guide, 200], [$this->hidden, 300]] as [$page, $position]) {
+            $page->setPosition($position);
+        }
+        $this->em->flush();
+        $controller = $this->controller();
+
+        $under = $controller->bulk($this->post(['pages' => [$p1->getId(), $p2->getId()], 'parent' => $this->guide->getId()]), 'eng', 'move');
+        self::assertSame(200, $under->getStatusCode());
+        self::assertSame(['C1', 'C2', 'P1', 'P2'], $this->childTitles($this->guide));
+
+        $root = $controller->bulk($this->post(['pages' => [$this->run->getId(), $this->plan->getId()], 'parent' => null]), 'eng', 'move');
+        self::assertSame(200, $root->getStatusCode());
+        self::assertSame(['Operations', 'Guide', 'Hidden', 'Runbooks', 'Plan'], $this->childTitles(null));
+    }
+
     public function testMoveUnderASelectedPageOrBelowOneIsInvalid(): void
     {
         $response = $this->controller()->bulk($this->post(['pages' => [$this->ops->getId()], 'parent' => $this->run->getId()]), 'eng', 'move');
@@ -638,6 +665,20 @@ final class WikiTreeBulkControllerTest extends TestCase
     private function page(string $title, ?WikiPage $parent = null): WikiPage
     {
         return $this->service->create($this->space, $title, '<p>' . $title . '</p>', $this->user, $parent);
+    }
+
+    /**
+     * @return list<string> the titles of the parent's active children (null: the top level), by position
+     */
+    private function childTitles(?WikiPage $parent): array
+    {
+        $children = array_values(array_filter(
+            (new DoctrineOrmWikiPageRepository($this->em))->findActiveBySpace($this->space),
+            static fn (WikiPage $page): bool => $page->getParent() === $parent,
+        ));
+        usort($children, static fn (WikiPage $a, WikiPage $b): int => $a->getPosition() <=> $b->getPosition());
+
+        return array_map(static fn (WikiPage $page): string => $page->getTitle(), $children);
     }
 
     private function archivedPage(): WikiPage
