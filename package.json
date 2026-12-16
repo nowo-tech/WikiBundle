@@ -10,6 +10,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
+    "@hotwired/stimulus": "^3.2.2",
     "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^31.2.0",
     "typescript": "^7.0.2",

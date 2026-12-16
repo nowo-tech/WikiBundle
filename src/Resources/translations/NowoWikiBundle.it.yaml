@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Spostare questa pagina nel cestino?"
     delete_confirm_message: "«%title%» e le sue sottopagine finiscono nel cestino. Potrai ripristinarle da lì."
     deleted: "«%title%» e le sue sottopagine sono state spostate nel cestino."
+    delete_refused: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato spostato nel cestino."
     restore: "Ripristina"
     restored: "«%title%» è stata ripristinata con le sue sottopagine."
     purge: "Elimina definitivamente"
@@ -369,7 +370,46 @@ wiki:
       being_edited: "Qualcuno sta modificando questa pagina: rinominala dalla vista di modifica."
       conflict: "La pagina è cambiata nel frattempo: ricarica e riprova."
       page_gone: "Questa pagina è stata archiviata o eliminata nel frattempo: ricarica la pagina."
+      forbidden_subtree: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato spostato nel cestino."
       denied: "Non puoi farlo su questa pagina."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Aggiornata %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Pagine selezionate"
+    title: "Pagine selezionate"
+    count: "Selezionate: %count%"
+    cleared: "Selezione annullata."
+    archive_confirm: "Archiviare le %count% pagine selezionate? Le loro sottopagine restano dove sono."
+    delete_confirm: "{1} La pagina selezionata e le sue sottopagine (1 pagina che puoi vedere, e quelle che non puoi vedere) andranno nel cestino. Puoi ripristinarle dal cestino.|]1,Inf[ Le pagine selezionate e le loro sottopagine (%count% pagine che puoi vedere, e quelle che non puoi vedere) andranno nel cestino. Puoi ripristinarle dal cestino."
+    move_context: "Sposta le %count% pagine selezionate (con le loro sottopagine) sotto:"
+    parent: "Nuova pagina padre"
+    exported: "Esportazione pronta: %count% pagine."
+    action:
+      move: "Sposta in…"
+      archive: "Archivia"
+      delete: "Elimina"
+      export: "Esporta"
+      clear: "Annulla selezione"
+    done:
+      move: "{1} 1 pagina spostata sotto «%parent%».|]1,Inf[ %count% pagine spostate sotto «%parent%»."
+      archive: "{1} 1 pagina archiviata.|]1,Inf[ %count% pagine archiviate."
+      delete: "{1} 1 pagina spostata nel cestino.|]1,Inf[ %count% pagine spostate nel cestino (con le loro sottopagine)."
+    error:
+      too_many: "Seleziona al massimo %max% pagine per un'azione."
+      not_found: "Alcune pagine selezionate non esistono più o non sono più disponibili per te: ricarica la pagina."
+      forbidden:
+        move: "Non puoi spostare «%title%»: non è stato spostato nulla."
+        archive: "Non puoi archiviare «%title%»: non è stato archiviato nulla."
+        delete: "Non puoi eliminare «%title%»: non è stato eliminato nulla."
+      forbidden_space: "Non puoi farlo in questo wiki."
+      forbidden_parent: "Non puoi spostare pagine sotto «%title%»."
+      forbidden_root: "Non puoi spostare pagine al livello superiore."
+      forbidden_subtree: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato eliminato."
+      rate_limited: "Troppe azioni multiple in poco tempo: attendi un momento e riprova."
+      invalid_parent: "«%title%» è selezionata o sotto una pagina selezionata: scegli un'altra pagina padre."
+      conflict: "La selezione è cambiata nel frattempo: non è stato cambiato nulla. Ricarica e riprova."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Preferiti"

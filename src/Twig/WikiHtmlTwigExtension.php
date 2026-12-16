@@ -8,6 +8,7 @@ use Nowo\MilkdownEditorBundle\Markdown\HeadingAnchorLinks;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiFilePreviewFrames;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiMilkdownIconHydrator;
 use Nowo\WikiBundle\Markdown\Milkdown\WikiMilkdownRichContent;
+use Nowo\WikiBundle\Preview\WikiPreviewMarks;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenance;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Ui\WikiTabActions;
@@ -34,6 +35,10 @@ use const ENT_SUBSTITUTE;
  *
  * 1.28 (`editor.milkdown.file_previews`): after sanitizing, the file preview frames the per-viewer render registered
  * ({@see WikiFilePreviewFrames}) are put back in place of their placeholders.
+ *
+ * 2.12.0: `nowo_wiki_preview_marks(links, people = true)` marks the page links (URL => page id map of the render) and,
+ * with `people`, the mentions of a sanitized body for the hover preview ({@see WikiPreviewMarks}); a null map marks
+ * nothing.
  *
  * 1.31: `nowo_wiki_datetime(locale)` formats a date in the given locale ({@see WikiDateFormat::medium()}); the page view
  * passes the request locale, so nothing is kept between requests.
@@ -69,6 +74,8 @@ final class WikiHtmlTwigExtension extends AbstractExtension
     {
         return [
             new TwigFilter('nowo_wiki_safe_html', $this->sanitize(...), ['is_safe' => ['html']]),
+            // 2.12.0 (preview.enabled): marks the page links and mentions of an already sanitized body for the hover preview.
+            new TwigFilter('nowo_wiki_preview_marks', static fn (mixed $html, ?array $links, bool $people = true): string => WikiPreviewMarks::mark((string) $html, $links, $links !== null && $people), ['is_safe' => ['html']]),
             // 1.40: "link to this section" controls on the headings of an already sanitized body (Milkdown pages).
             new TwigFilter('nowo_wiki_section_links', $this->sectionLinks(...), ['is_safe' => ['html']]),
             // 1.29 (MA-L1): tables of an already sanitized body in labelled scroll boxes.

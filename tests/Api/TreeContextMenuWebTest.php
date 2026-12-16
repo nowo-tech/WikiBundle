@@ -112,9 +112,15 @@ final class TreeContextMenuWebTest extends ApiTestCase
         self::assertSame(200, $up->getStatusCode(), (string) $up->getContent());
         self::assertSame(0, $this->json($up)['index']);
 
-        // Delete: Parent and its sub-pages go to the trash; the count holds what the user may read.
-        $preview = $this->json($this->post('delete', ['page' => $parent->getId(), 'preview' => true], $token));
-        self::assertSame(3, $preview['count']);
+        // Delete: refused while a sub-page is hidden from the user (audit ZLF-I-1, never named); then Parent and its
+        // sub-pages go to the trash.
+        $refused = $this->post('delete', ['page' => $parent->getId(), 'preview' => true], $token);
+        self::assertSame(403, $refused->getStatusCode());
+        self::assertSame('forbidden_subtree', $this->json($refused)['error']);
+        self::assertStringNotContainsString('Hidden', (string) $refused->getContent());
+        ApiTestHost::$hiddenPages = [];
+        $preview                  = $this->json($this->post('delete', ['page' => $parent->getId(), 'preview' => true], $token));
+        self::assertSame(4, $preview['count']);
         self::assertSame(200, $this->post('delete', ['page' => $parent->getId()], $token)->getStatusCode());
         $this->wikiEm()->clear();
         self::assertCount(4, $this->wikiEm()->getRepository(WikiTrashEntry::class)->findAll());

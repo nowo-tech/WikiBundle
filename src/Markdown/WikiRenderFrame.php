@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\Markdown;
 
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Preview\WikiPreviewMarks;
 
 use function in_array;
 
@@ -49,6 +50,17 @@ final class WikiRenderFrame
     public function hasResolvedPage(string $pageId): bool
     {
         return in_array($pageId, $this->pageLinks, true);
+    }
+
+    /**
+     * 2.12.0: every page link this render resolved (URL => page id): pages the viewer may open (the hover preview marks
+     * them, {@see WikiPreviewMarks}).
+     *
+     * @return array<string, string>
+     */
+    public function pageLinks(): array
+    {
+        return $this->pageLinks;
     }
 
     /** The page a resolved link URL of this render points to, or null. */

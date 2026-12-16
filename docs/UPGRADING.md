@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.12.0](#to-2120)
 - [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.8.0](#to-280)
@@ -166,6 +167,40 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.12.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+php bin/console assets:install
+```
+
+**Additive, with one behaviour fix.** No schema change; both new features are off by default.
+
+- **Hover preview**: set `preview.enabled: true` and `preview.rate_limiter` (a `RateLimiterFactory` service id, e.g.
+  `limiter.wiki_preview`); the build fails without the limiter. Alias
+  `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` to your own service for mention cards (without it,
+  mentions get no preview). A page of another wiki is previewed only when that wiki is of the same tenant and one of
+  the reader's wikis (your `WikiSpaceAccessResolverInterface` list). See
+  [CONFIGURATION](CONFIGURATION.md#hover-preview-and-tree-multi-select-212).
+- **Tree multi-select**: set `tree.multi_select: true` (with `tree.enabled` and `tree.context_menu`) and
+  `tree.bulk_rate_limiter` (a `RateLimiterFactory` service id, e.g. `limiter.wiki_tree_bulk`); the build fails
+  without either. Optionally `tree.max_batch`.
+- **Delete and hidden sub-pages (behaviour fix).** The tree menu's and the page view's Delete now refuse a page whose
+  sub-tree holds a page the user may not see or delete (before, those sub-pages went to the trash too). Users who
+  relied on that need the rights on the whole sub-tree, or someone who has them deletes it.
+- New routes (only with the features on): `nowo_wiki_page_preview`, `nowo_wiki_person_preview`,
+  `nowo_wiki_space_tree_bulk`. If your firewall or access rules list the wiki paths one by one, add them.
+- `wiki.js` now bundles Stimulus (its own application, started only on a page with the preview). Run
+  `assets:install` so the browser gets the new `wiki.js` and `wiki.css`.
+- If you override `manage/page_view.html.twig` or `manage/_tree_menu.html.twig`, copy the new `wiki_preview` and
+  `tree_menu.bulk` parts from the bundle's templates.
+- Event timing: with the bundle's container, `nowo_wiki.page.archived` and `nowo_wiki.page.trashed` raised inside an
+  outer wiki transaction (a bulk action) fire after its commit. A single archive or delete is unchanged.
+- New event `nowo_wiki.page.bulk_action` (`WikiTreeBulkActionEvent`), one per page of a bulk action.
+- Translations: new keys `wiki.preview.*`, `wiki.tree_bulk.*`, `wiki.tree_menu.error.forbidden_subtree` and
+  `wiki.trash.delete_refused` (override them if you ship your own translations).
 
 ## To 2.11.0
 

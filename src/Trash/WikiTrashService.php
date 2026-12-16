@@ -27,6 +27,7 @@ use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
+use Nowo\WikiBundle\Service\WikiEventDeferral;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
@@ -109,6 +110,7 @@ final readonly class WikiTrashService
         private ?WikiTrashRetentionInterface $retention = null,
         private ?WikiSpaceLifecycle $lifecycle = null,
         private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
+        private ?WikiEventDeferral $deferral = null,
     ) {
     }
 
@@ -169,55 +171,56 @@ final readonly class WikiTrashService
      */
     public function delete(WikiPage $page, ?object $actor = null, ?Closure $mayTake = null): string
     {
+        [$batch] = $this->deleteMany([$page], $actor, $mayTake);
+
+        return $batch;
+    }
+
+    /**
+     * 2.12.0 (audit ZLF-L-1): moves several pages and their sub-pages to the trash under ONE space lock with one read of
+     * the tree, one batch per page (as {@see self::delete()} each), all or nothing: every page of every deletion is read
+     * and checked first, then everything is written. The pages belong to one space; a page below another one of the
+     * list is taken with it (give the top-most pages only).
+     *
+     * @param list<WikiPage> $pages pages of one space (none: nothing done)
+     * @param (Closure(WikiPage): bool)|null $mayTake as {@see self::delete()}
+     *
+     * @throws WikiPageArchivedException when a page is already in the trash
+     * @throws WikiTrashSubTreeRefusedException when `$mayTake` refused a page of a deletion (`$root`: the deleted page
+     *                                          it belongs to; nothing written)
+     *
+     * @return list<string> the batch ids, in the order of the pages
+     */
+    public function deleteMany(array $pages, ?object $actor = null, ?Closure $mayTake = null): array
+    {
+        if ($pages === []) {
+            return [];
+        }
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
-        $page      = $this->runner?->attach($page) ?? $page;
-        $space     = $page->getSpace();
-        $batch     = Uuid::generate()->toString();
+        $pages     = array_map(fn (WikiPage $page): WikiPage => $this->runner?->attach($page) ?? $page, $pages);
+        $space     = $pages[0]->getSpace();
         $deletedBy = WikiUserId::of($actor);
-        $entries   = $this->unit(function () use ($space, $page, $batch, $deletedBy, $mayTake): array {
+        $batches   = array_map(static fn (): string => Uuid::generate()->toString(), $pages);
+        $deletions = $this->unit(function () use ($space, $pages, $batches, $deletedBy, $mayTake): array {
             $this->writer->beginSpaceTransaction($space);
             try {
-                $trashed = $this->trash->trashedPageIds($space);
-                if (isset($trashed[$page->getId()])) {
-                    throw new WikiPageArchivedException('The page is already in the trash.');
+                $deletions = $this->plannedDeletions($space, $pages, $mayTake);
+                $now       = new DateTimeImmutable();
+                $all       = [];
+                foreach ($deletions as $at => $nodes) {
+                    $entries = [];
+                    foreach ($nodes as $node) {
+                        $entries[] = new WikiTrashEntry($node, $batches[$at], $node === $pages[$at], $node->isArchived(), $now, $deletedBy);
+                    }
+                    $deletions[$at] = $entries;
+                    $all            = [...$all, ...$entries];
                 }
-                $archived = $this->pages->findArchivedBySpace($space, self::MAX_PAGES);
-                if ($mayTake instanceof Closure && count($archived) >= self::MAX_PAGES) {
-                    throw new WikiTrashSubTreeRefusedException('The space is too large to check every page of the deletion.');
-                }
-                $children = [];
-                foreach ([...$this->pages->findActiveBySpace($space), ...$archived] as $candidate) {
-                    if (($parentId = $candidate->getParent()?->getId()) !== null && !isset($trashed[$candidate->getId()])) {
-                        $children[$parentId][] = $candidate;
+                foreach ($all as $entry) {
+                    if (!$entry->getPage()->isArchived()) {
+                        $entry->getPage()->archive();
                     }
                 }
-                // The pages of the deletion first (nothing changed yet), then the check, then the writes.
-                $nodes = [];
-                $queue = [$page];
-                while ($queue !== []) {
-                    $node = array_shift($queue);
-                    if (isset($nodes[$node->getId()])) {
-                        continue;
-                    }
-                    $nodes[$node->getId()] = $node;
-                    foreach ($children[$node->getId()] ?? [] as $child) {
-                        $queue[] = $child;
-                    }
-                }
-                foreach ($nodes as $node) {
-                    if ($mayTake instanceof Closure && !$mayTake($node)) {
-                        throw new WikiTrashSubTreeRefusedException('A page of the deletion may not be moved to the trash by this caller.');
-                    }
-                }
-                $now     = new DateTimeImmutable();
-                $entries = [];
-                foreach ($nodes as $node) {
-                    $entries[] = new WikiTrashEntry($node, $batch, $node === $page, $node->isArchived(), $now, $deletedBy);
-                    if (!$node->isArchived()) {
-                        $node->archive();
-                    }
-                }
-                $this->trash->saveBatch($entries);
+                $this->trash->saveBatch($all);
                 $this->writer->commitSpaceTransaction();
             } catch (Throwable $exception) {
                 $this->writer->rollbackSpaceTransaction();
@@ -225,14 +228,80 @@ final readonly class WikiTrashService
                 throw $exception;
             }
 
-            return $entries;
+            return $deletions;
         });
 
-        $ids = array_map(static fn (WikiTrashEntry $e): string => $e->getPage()->getId(), $entries);
-        $this->logger->info('Wiki page moved to the trash.', ['bundle' => 'nowo_wiki', 'action' => 'trash', 'space' => $space->getSlug(), 'page' => $page->getSlug(), 'pages' => count($ids)]);
-        $this->dispatcher->dispatch(new WikiTrashEvent($space, $batch, $page->getTitle(), $ids, $actor), WikiEvents::PAGE_TRASHED);
+        foreach ($pages as $at => $page) {
+            $ids = array_map(static fn (WikiTrashEntry $e): string => $e->getPage()->getId(), $deletions[$at]);
+            $this->logger->info('Wiki page moved to the trash.', ['bundle' => 'nowo_wiki', 'action' => 'trash', 'space' => $space->getSlug(), 'page' => $page->getSlug(), 'pages' => count($ids)]);
+            // 2.12.0: through the deferral when wired, so inside a caller's scope (the tree's bulk actions) it waits for
+            // the commit of that scope (outside one it is dispatched at once, as before).
+            $event = new WikiTrashEvent($space, $batches[$at], $page->getTitle(), $ids, $actor);
+            if ($this->deferral instanceof WikiEventDeferral) {
+                $this->deferral->dispatch($this->dispatcher, $event, WikiEvents::PAGE_TRASHED);
+            } else {
+                $this->dispatcher->dispatch($event, WikiEvents::PAGE_TRASHED);
+            }
+        }
 
-        return $batch;
+        return $batches;
+    }
+
+    /**
+     * The pages of each deletion (the page and its sub-tree, archived ones included, pages already in the trash left
+     * out), read under the space lock and checked against `$mayTake` before anything is written.
+     *
+     * @param non-empty-list<WikiPage> $pages
+     * @param (Closure(WikiPage): bool)|null $mayTake
+     *
+     * @throws WikiPageArchivedException|WikiTrashSubTreeRefusedException
+     *
+     * @return list<array<string, WikiPage>>
+     */
+    private function plannedDeletions(WikiSpace $space, array $pages, ?Closure $mayTake): array
+    {
+        $trashed = $this->trash->trashedPageIds($space);
+        foreach ($pages as $page) {
+            if (isset($trashed[$page->getId()])) {
+                throw new WikiPageArchivedException('The page is already in the trash.');
+            }
+        }
+        $archived = $this->pages->findArchivedBySpace($space, self::MAX_PAGES);
+        if ($mayTake instanceof Closure && count($archived) >= self::MAX_PAGES) {
+            throw new WikiTrashSubTreeRefusedException('The space is too large to check every page of the deletion.');
+        }
+        $children = [];
+        foreach ([...$this->pages->findActiveBySpace($space), ...$archived] as $candidate) {
+            if (($parentId = $candidate->getParent()?->getId()) !== null && !isset($trashed[$candidate->getId()])) {
+                $children[$parentId][] = $candidate;
+            }
+        }
+        // The pages of the deletions first (nothing changed yet), then the check; a page is taken once.
+        $taken     = [];
+        $deletions = [];
+        foreach ($pages as $page) {
+            $nodes = [];
+            $queue = [$page];
+            while ($queue !== []) {
+                $node = array_shift($queue);
+                if (isset($nodes[$node->getId()]) || isset($taken[$node->getId()])) {
+                    continue;
+                }
+                $nodes[$node->getId()] = $node;
+                $taken[$node->getId()] = true;
+                foreach ($children[$node->getId()] ?? [] as $child) {
+                    $queue[] = $child;
+                }
+            }
+            foreach ($nodes as $node) {
+                if ($mayTake instanceof Closure && !$mayTake($node)) {
+                    throw new WikiTrashSubTreeRefusedException('A page of the deletion may not be moved to the trash by this caller.', $page);
+                }
+            }
+            $deletions[] = $nodes;
+        }
+
+        return $deletions;
     }
 
     /**

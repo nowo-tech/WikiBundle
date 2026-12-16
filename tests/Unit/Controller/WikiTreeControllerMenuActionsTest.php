@@ -265,27 +265,48 @@ final class WikiTreeControllerMenuActionsTest extends TestCase
 
     public function testDeleteSendsThePageAndItsSubPagesToTheTrash(): void
     {
-        $preview = $this->controller()->tree($this->post(['page' => $this->ops->getId(), 'preview' => true]), 'eng', 'delete');
-        // Operations and Runbooks: the hidden Secret goes too, uncounted (audit DO-I2).
+        $child   = $this->page('Child', $this->guide);
+        $preview = $this->controller()->tree($this->post(['page' => $this->guide->getId(), 'preview' => true]), 'eng', 'delete');
         self::assertSame(['count' => 2, 'message' => 'wiki.tree_menu.delete_confirm'], $this->json($preview));
-        self::assertFalse($this->ops->isArchived());
+        self::assertFalse($this->guide->isArchived());
 
-        $answer = $this->controller()->tree($this->post(['page' => $this->ops->getId()]), 'eng', 'delete');
-        self::assertSame(['page' => $this->ops->getId(), 'count' => 2, 'message' => 'wiki.tree_menu.deleted'], $this->json($answer));
+        $answer = $this->controller()->tree($this->post(['page' => $this->guide->getId()]), 'eng', 'delete');
+        self::assertSame(['page' => $this->guide->getId(), 'count' => 2, 'message' => 'wiki.tree_menu.deleted'], $this->json($answer));
         $entries = $this->em->getRepository(WikiTrashEntry::class)->findAll();
-        self::assertCount(3, $entries);
+        self::assertCount(2, $entries);
         $titles = array_map(static fn (WikiTrashEntry $entry): string => $entry->getPage()->getTitle(), $entries);
         usort($titles, static fn (string $a, string $b): int => $a <=> $b);
-        self::assertSame(['Operations', 'Runbooks', 'Secret'], $titles);
-        self::assertTrue($this->run->isArchived());
+        self::assertSame(['Child', 'Guide'], $titles);
+        self::assertTrue($child->isArchived());
 
         // Deleted again by a request that read it before the first one locked: the page left (410), no second deletion.
         $connection = $this->em->getConnection();
-        $connection->executeStatement('UPDATE wiki_pages SET archived_at = NULL WHERE id = ?', [$this->ops->getId()]);
-        $again = $this->controller()->tree($this->post(['page' => $this->ops->getId()]), 'eng', 'delete');
+        $connection->executeStatement('UPDATE wiki_pages SET archived_at = NULL WHERE id = ?', [$this->guide->getId()]);
+        $again = $this->controller()->tree($this->post(['page' => $this->guide->getId()]), 'eng', 'delete');
         self::assertSame(410, $again->getStatusCode());
         self::assertSame('page_gone', $this->json($again)['error']);
-        self::assertCount(3, $this->em->getRepository(WikiTrashEntry::class)->findAll());
+        self::assertCount(2, $this->em->getRepository(WikiTrashEntry::class)->findAll());
+    }
+
+    public function testDeleteRefusesASubTreeWithPagesTheUserMayNotSeeOrDelete(): void
+    {
+        // Audit ZLF-I-1: Secret (under Operations) is hidden from the user; up to 2.11 it went to the trash too, uncounted.
+        foreach ([true, false] as $preview) {
+            $answer = $this->controller()->tree($this->post(['page' => $this->ops->getId(), 'preview' => $preview]), 'eng', 'delete');
+            self::assertSame(403, $answer->getStatusCode());
+            self::assertSame(['error' => 'forbidden_subtree', 'message' => 'wiki.tree_menu.error.forbidden_subtree'], $this->json($answer));
+        }
+        self::assertFalse($this->ops->isArchived());
+        self::assertSame([], $this->em->getRepository(WikiTrashEntry::class)->findAll());
+
+        // An archived sub-page is checked by the trash under the space lock (the tree reads active pages only).
+        $old = $this->page('Old', $this->guide);
+        $this->service->archive($old);
+        $locked = $this->controller(deleteDeniedOn: $old)->tree($this->post(['page' => $this->guide->getId()]), 'eng', 'delete');
+        self::assertSame(403, $locked->getStatusCode());
+        self::assertSame('forbidden_subtree', $this->json($locked)['error']);
+        self::assertFalse($this->guide->isArchived());
+        self::assertSame([], $this->em->getRepository(WikiTrashEntry::class)->findAll());
     }
 
     public function testDeleteWithoutTheTrashIsNotFound(): void
@@ -454,11 +475,13 @@ final class WikiTreeControllerMenuActionsTest extends TestCase
         ?array $routes = null,
         array $pagination = [],
         ?Closure $onLock = null,
+        ?WikiPage $deleteDeniedOn = null,
     ): WikiTreeController {
         $repository = new DoctrineOrmWikiPageRepository($this->em);
         $hidden     = [$this->secret->getId() => true, $this->hidden->getId() => true];
         $checker    = new CallbackSpaceAccessChecker(static fn (WikiAction $action, WikiSpace $space, ?WikiPage $page): bool => !($action === WikiAction::View && $page instanceof WikiPage && isset($hidden[$page->getId()]))
-            && $action !== $deny && !($action === WikiAction::Edit && $denyEditOn instanceof WikiPage && $page === $denyEditOn));
+            && $action !== $deny && !($action === WikiAction::Edit && $denyEditOn instanceof WikiPage && $page === $denyEditOn)
+            && !($action === WikiAction::Delete && $deleteDeniedOn instanceof WikiPage && $page === $deleteDeniedOn));
         $access = $this->createStub(WikiAccessCheckerInterface::class);
         $access->method('canEdit')->willReturn($roles['edit'] ?? true);
         $access->method('canCreate')->willReturn($roles['create'] ?? true);

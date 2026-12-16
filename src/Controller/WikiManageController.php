@@ -50,6 +50,7 @@ use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiAiAssistantInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
+use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\QuickAccess\WikiViewerScope;
@@ -82,6 +83,7 @@ use Nowo\WikiBundle\Service\WikiUnknownFormatException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Tree\WikiTreeBulk;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
 use Nowo\WikiBundle\Ui\WikiNewPageMenu;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
@@ -117,6 +119,7 @@ use Throwable;
 
 use function array_fill_keys;
 use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_reverse;
 use function array_slice;
@@ -205,6 +208,8 @@ final class WikiManageController extends AbstractController
      * @param WikiBacklinks|null $backlinks 1.45: the "Linked from" list (`backlinks.enabled`; null = off)
      * @param WikiReadableSpaces|null $readableSpaces 1.45: the per-view scope of those lists (null = all three off)
      * @param WikiRenderedRevisionDiff|null $renderedDiff 1.45: the rendered Compare (`history.rendered_diff`; null = the line diff)
+     * @param int $treeMaxBatch 2.12.0 `tree.max_batch`: most pages of one bulk action of the tree (`tree.multi_select`)
+     * @param WikiPersonCards|null $personCards 2.12.0 (preview.enabled): whether mentions get a person preview
      */
     public function __construct(
         private readonly WikiAccessCheckerInterface $accessChecker,
@@ -259,6 +264,8 @@ final class WikiManageController extends AbstractController
         private readonly ?WikiReadableSpaces $readableSpaces = null,
         private readonly ?RemoteDialogResponder $remoteDialogs = null,
         private readonly ?WikiSpaceAccessEvents $accessEvents = null,
+        private readonly int $treeMaxBatch = WikiTreeBulk::MAX_BATCH,
+        private readonly ?WikiPersonCards $personCards = null,
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -471,7 +478,19 @@ final class WikiManageController extends AbstractController
         }
         // 1.29 (web_ui.page_header.title: dedupe): a first body <h1> repeating the title is not shown twice.
         $dedupe  = ($this->layout['title'] ?? 'both') === 'dedupe';
-        $content = $this->revisionBody($revision);
+        $links   = [];
+        $content = $this->revisionBody($revision, $links);
+        // 2.12.0 (preview.enabled): the hover preview of page links and mentions in the body.
+        if (isset($this->routes['page_preview'], $this->routes['person_preview'])) {
+            // Audit ZLF-I-4: mentions are marked only when a host provider answers person cards.
+            $people               = $this->personCards instanceof WikiPersonCards && $this->personCards->enabled();
+            $vars['wiki_preview'] = [
+                'page_url'   => $this->generateUrl($this->routes['page_preview']['name'], ['spaceSlug' => $space->getSlug(), 'pageId' => '__ID__']),
+                'person_url' => $people ? $this->generateUrl($this->routes['person_preview']['name'], ['spaceSlug' => $space->getSlug(), 'handle' => '__HANDLE__']) : '',
+                'people'     => $people,
+                'links'      => $links,
+            ];
+        }
         // 1.30: the read-only editor hides its leading <h1> from the first paint (CSS on the view, set by the server),
         // not only once wiki.js has checked it.
         $titleDeduped = $dedupe && WikiTitleDedupe::startsWithTitle($content, $page->getTitle());
@@ -1161,6 +1180,21 @@ final class WikiManageController extends AbstractController
                 $attr['data-wiki-tree-' . $action] = $this->generateUrl($this->routes['space_tree']['name'], ['spaceSlug' => $space->getSlug(), 'action' => $action]);
             }
         }
+        // 2.12.0 (tree.multi_select): the bulk actions the person may take here (the server checks every page again).
+        $bulk = isset($this->routes['space_tree_bulk']) ? [
+            'move'    => $move,
+            'archive' => $archive,
+            'delete'  => $delete,
+            'export'  => $this->importExport['enabled'] && $this->accessChecker->canExport($user) && $this->spaceGuard->isGranted($user, WikiAction::Export, $space),
+        ] : [];
+        $bulk = array_filter($bulk);
+        if ($bulk !== []) {
+            $attr['data-wiki-tree-multiselect'] = true;
+            $attr['data-wiki-tree-bulk-max']    = (string) $this->treeMaxBatch;
+            foreach ([...array_keys($bulk), ...($move ? ['parents'] : [])] as $action) {
+                $attr['data-wiki-tree-bulk-' . $action] = $this->generateUrl($this->routes['space_tree_bulk']['name'], ['spaceSlug' => $space->getSlug(), 'action' => $action]);
+            }
+        }
         // 1.41: where the page goes after its own page was deleted.
         $attr['data-wiki-tree-space'] = $this->generateUrl($this->routes['space']['name'], ['spaceSlug' => $space->getSlug()]);
         if ($create && !$dialog) {
@@ -1179,7 +1213,10 @@ final class WikiManageController extends AbstractController
                 'icon_src'  => $icon ? $dialogSrc('tree-icon') : null,
                 'move_src'  => $move ? $dialogSrc('tree-move') : null,
                 'dialog'    => $dialog,
-                'items'     => [
+                // 2.12.0: the bulk actions of the multi-select (empty: no multi-select).
+                'bulk'     => $bulk,
+                'bulk_max' => $this->treeMaxBatch,
+                'items'    => [
                     'edit'    => $edit && isset($this->routes['page_edit']),
                     'rename'  => $edit,
                     'icon'    => $icon,
@@ -2084,14 +2121,21 @@ final class WikiManageController extends AbstractController
 
     /**
      * Body of the page view: the revision rendered for the viewer (1.13, Milkdown dialect) or its stored HTML.
+     *
+     * @param array<string, string> $links 2.12.0: set to the page links the render resolved for the viewer (URL => page id)
      */
-    private function revisionBody(?WikiPageRevision $revision): string
+    private function revisionBody(?WikiPageRevision $revision, array &$links = []): string
     {
         if (!$revision instanceof WikiPageRevision) {
             return '';
         }
+        if (!$this->bodyRenderer instanceof WikiRevisionBodyRenderer) {
+            return $revision->getContentHtml();
+        }
+        $body  = $this->bodyRenderer->bodyWithLinks($revision);
+        $links = $body['links'];
 
-        return $this->bodyRenderer instanceof WikiRevisionBodyRenderer ? $this->bodyRenderer->body($revision) : $revision->getContentHtml();
+        return $body['html'];
     }
 
     /**

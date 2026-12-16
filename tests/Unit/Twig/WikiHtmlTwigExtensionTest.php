@@ -84,6 +84,23 @@ final class WikiHtmlTwigExtensionTest extends TestCase
         self::assertSame('<h2 id="nowo-h-a">A</h2>', (new WikiHtmlTwigExtension(new WikiHtmlSanitizer()))->sectionLinks('<h2 id="nowo-h-a">A</h2>', 'L', 'C'));
     }
 
+    /** 2.12.0: nowo_wiki_preview_marks marks the resolved page links after sanitizing; a null map marks nothing. */
+    public function testThePreviewMarks(): void
+    {
+        $twig = new Environment(new ArrayLoader(['t' => '{{ html|nowo_wiki_safe_html|nowo_wiki_preview_marks(links) }}']));
+        $twig->addExtension(new WikiHtmlTwigExtension(new WikiHtmlSanitizer()));
+
+        self::assertSame('<p><a href="/w/g" data-wiki-preview-page="id-1">G</a></p>', $twig->render('t', ['html' => '<p><a href="/w/g">G</a></p>', 'links' => ['/w/g' => 'id-1']]));
+        self::assertSame('<p><a href="/w/g">G</a></p>', $twig->render('t', ['html' => '<p><a href="/w/g">G</a></p>', 'links' => null]));
+
+        // Mentions: marked by default, not with people false (no host person card provider, audit ZLF-I-4).
+        $mention = '<p><span class="nowo-md-mention">@ada</span></p>';
+        $twig    = new Environment(new ArrayLoader(['on' => '{{ html|nowo_wiki_preview_marks(links) }}', 'off' => '{{ html|nowo_wiki_preview_marks(links, false) }}']));
+        $twig->addExtension(new WikiHtmlTwigExtension(new WikiHtmlSanitizer()));
+        self::assertStringContainsString('data-wiki-preview-person="ada"', $twig->render('on', ['html' => $mention, 'links' => []]));
+        self::assertStringNotContainsString('data-wiki-preview-person', $twig->render('off', ['html' => $mention, 'links' => []]));
+    }
+
     public function testNoRichContentAssetsWithoutMilkdown(): void
     {
         self::assertSame('', (new WikiHtmlTwigExtension(new WikiHtmlSanitizer()))->richContentAssets());

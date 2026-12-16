@@ -16,6 +16,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 use function array_filter;
+use function array_map;
 use function array_search;
 use function array_slice;
 use function array_splice;
@@ -24,6 +25,7 @@ use function count;
 use function intdiv;
 use function max;
 use function min;
+use function usort;
 
 /**
  * Moves a page in the page tree of its space (1.14, T049): a new parent (or the root) and an index among the new
@@ -99,16 +101,85 @@ final readonly class WikiPageMover
         });
 
         if ($moved) {
-            $event = new WikiPageMovedEvent($page, $fromParent, $page->getParent(), $result->index, $actor, new DateTimeImmutable());
-            if ($this->dispatcher instanceof EventDispatcherInterface && $this->deferral instanceof WikiEventDeferral) {
-                // 1.24: after a caller's scope (the REST API), a failing listener does not undo the move (audit IF-L3).
-                $this->deferral->dispatch($this->dispatcher, $event, WikiEvents::PAGE_MOVED);
-            } else {
-                $this->dispatcher?->dispatch($event, WikiEvents::PAGE_MOVED);
-            }
+            $this->announce(new WikiPageMovedEvent($page, $fromParent, $page->getParent(), $result->index, $actor, new DateTimeImmutable()));
         }
 
         return $result;
+    }
+
+    /** `nowo_wiki.page.moved`; 1.24: after a caller's scope (the REST API), a failing listener does not undo the move (audit IF-L3). */
+    private function announce(WikiPageMovedEvent $event): void
+    {
+        if ($this->dispatcher instanceof EventDispatcherInterface && $this->deferral instanceof WikiEventDeferral) {
+            $this->deferral->dispatch($this->dispatcher, $event, WikiEvents::PAGE_MOVED);
+        } else {
+            $this->dispatcher?->dispatch($event, WikiEvents::PAGE_MOVED);
+        }
+    }
+
+    /**
+     * The active pages of the space by id (read under the space lock by the callers).
+     *
+     * @return array<string, WikiPage>
+     */
+    private function activeById(WikiSpace $space): array
+    {
+        $byId = [];
+        foreach ($this->repository->findActiveBySpace($space) as $active) {
+            $byId[$active->getId()] = $active;
+        }
+
+        return $byId;
+    }
+
+    /**
+     * 2.12.0 (audit ZLF-L-1): moves several pages of one space under the same parent (null: the root), each to the end
+     * of the new siblings, in ONE space transaction with one read of the tree: every move is checked and placed in
+     * memory in turn (a later move sees the earlier ones), then written at the commit — all or nothing. One
+     * `nowo_wiki.page.moved` per page that changed, after the commit.
+     *
+     * @param list<WikiPage> $pages pages of one space, none below another one of the list (none: nothing done)
+     * @param array<string, WikiPageMoveScope> $scopes the scope of each move by page id (missing: no check)
+     *
+     * @throws WikiPageMoveException as {@see self::move()}, for the first page refused (nothing written)
+     *
+     * @return list<WikiPageMoveResult> the results, in the order of the pages
+     */
+    public function moveMany(array $pages, ?WikiPage $parent, int $index, ?object $actor = null, array $scopes = []): array
+    {
+        if ($pages === []) {
+            return [];
+        }
+        $pages   = array_map(fn (WikiPage $page): WikiPage => $this->attachPage($page, 'page_missing'), $pages);
+        $parent  = $parent instanceof WikiPage ? $this->attachPage($parent, 'parent_missing') : null;
+        $space   = $pages[0]->getSpace();
+        $planned = $this->unit(function () use ($space, $pages, $parent, $index, $scopes): array {
+            $this->writer->beginSpaceTransaction($space);
+            try {
+                $byId    = $this->activeById($space);
+                $planned = [];
+                foreach ($pages as $page) {
+                    $planned[] = $this->plan($page, $parent, $index, $scopes[$page->getId()] ?? null, $byId);
+                }
+                $this->writer->commitSpaceTransaction();
+            } catch (Throwable $exception) {
+                $this->writer->rollbackSpaceTransaction();
+
+                throw $exception;
+            }
+
+            return $planned;
+        });
+
+        $results = [];
+        foreach ($planned as $at => [$result, $fromParent, $moved]) {
+            if ($moved) {
+                $this->announce(new WikiPageMovedEvent($pages[$at], $fromParent, $pages[$at]->getParent(), $result->index, $actor, new DateTimeImmutable()));
+            }
+            $results[] = $result;
+        }
+
+        return $results;
     }
 
     /**
@@ -200,10 +271,7 @@ final readonly class WikiPageMover
         $run = function () use ($space, $work): WikiPageCreateResult {
             $this->writer->beginSpaceTransaction($space);
             try {
-                $byId = [];
-                foreach ($this->repository->findActiveBySpace($space) as $active) {
-                    $byId[$active->getId()] = $active;
-                }
+                $byId     = $this->activeById($space);
                 $parentOf = static fn (WikiPage $p): ?string => isset($byId[$p->getParent()?->getId() ?? '']) && $p->getParent()?->getId() !== $p->getId() ? $p->getParent()?->getId() : null;
                 $result   = $work($byId, $parentOf);
                 $this->writer->commitSpaceTransaction();
@@ -311,14 +379,14 @@ final readonly class WikiPageMover
     /**
      * Checks and writes the move inside the space transaction (pages read after the lock).
      *
+     * @param array<string, WikiPage>|null $byId the active pages of the space read under the lock (null: read now)
+     *
      * @return array{0: WikiPageMoveResult, 1: WikiPage|null, 2: bool} result, previous parent, whether anything changed
      */
-    private function plan(WikiPage $page, ?WikiPage $parent, int $index, ?WikiPageMoveScope $scope): array
+    private function plan(WikiPage $page, ?WikiPage $parent, int $index, ?WikiPageMoveScope $scope, ?array $byId = null): array
     {
-        $byId = [];
-        foreach ($this->repository->findActiveBySpace($space = $page->getSpace()) as $active) {
-            $byId[$active->getId()] = $active;
-        }
+        $space = $page->getSpace();
+        $byId ??= $this->activeById($space);
         $current = $byId[$page->getId()] ?? null;
         if (!$current instanceof WikiPage) {
             throw new WikiPageMoveException('page_missing');
@@ -348,6 +416,8 @@ final readonly class WikiPageMover
                 $siblings[] = $candidate;
             }
         }
+        // Audit ZLF-v-L-1: in tree order (a batch's earlier moves changed positions after the tree was read).
+        $siblings               = $this->inTreeOrder($siblings);
         [$index, $count, $real] = $this->slot($siblings, $index, $scope);
         $result                 = new WikiPageMoveResult($index, $count + 1, true);
 
@@ -429,7 +499,21 @@ final readonly class WikiPageMover
             }
         }
 
-        return (int) array_search($page, $siblings, true);
+        return (int) array_search($page, $this->inTreeOrder($siblings), true);
+    }
+
+    /**
+     * The pages in tree order (position, title, id: the order the repository reads them in).
+     *
+     * @param list<WikiPage> $pages
+     *
+     * @return list<WikiPage>
+     */
+    private function inTreeOrder(array $pages): array
+    {
+        usort($pages, static fn (WikiPage $a, WikiPage $b): int => [$a->getPosition(), $a->getTitle(), $a->getId()] <=> [$b->getPosition(), $b->getTitle(), $b->getId()]);
+
+        return $pages;
     }
 
     /**

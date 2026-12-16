@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "¿Mover esta página a la papelera?"
     delete_confirm_message: "«%title%» y sus subpáginas irán a la papelera. Podrás restaurarlas desde allí."
     deleted: "«%title%» y sus subpáginas se han movido a la papelera."
+    delete_refused: "«%title%» tiene subpáginas que no puedes ver o eliminar: no se ha movido nada a la papelera."
     restore: "Restaurar"
     restored: "«%title%» se ha restaurado con sus subpáginas."
     purge: "Borrar definitivamente"
@@ -369,7 +370,46 @@ wiki:
       being_edited: "Alguien está editando esta página: renómbrala desde la vista de edición."
       conflict: "La página ha cambiado mientras tanto: recarga e inténtalo de nuevo."
       page_gone: "Esta página se archivó o eliminó mientras tanto: recarga la página."
+      forbidden_subtree: "«%title%» tiene subpáginas que no puedes ver o eliminar: no se ha movido nada a la papelera."
       denied: "No puedes hacer esto en esta página."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Actualizada %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Páginas seleccionadas"
+    title: "Páginas seleccionadas"
+    count: "Seleccionadas: %count%"
+    cleared: "Selección vaciada."
+    archive_confirm: "¿Archivar las %count% páginas seleccionadas? Sus subpáginas se quedan donde están."
+    delete_confirm: "{1} La página seleccionada y sus subpáginas (1 página que puedes ver, y las que no puedas ver) irán a la papelera. Puedes restaurarlas desde la papelera.|]1,Inf[ Las páginas seleccionadas y sus subpáginas (%count% páginas que puedes ver, y las que no puedas ver) irán a la papelera. Puedes restaurarlas desde la papelera."
+    move_context: "Mover las %count% páginas seleccionadas (con sus subpáginas) bajo:"
+    parent: "Nueva página padre"
+    exported: "Exportación lista: %count% páginas."
+    action:
+      move: "Mover a…"
+      archive: "Archivar"
+      delete: "Eliminar"
+      export: "Exportar"
+      clear: "Vaciar selección"
+    done:
+      move: "{1} 1 página movida bajo «%parent%».|]1,Inf[ %count% páginas movidas bajo «%parent%»."
+      archive: "{1} 1 página archivada.|]1,Inf[ %count% páginas archivadas."
+      delete: "{1} 1 página enviada a la papelera.|]1,Inf[ %count% páginas enviadas a la papelera (con sus subpáginas)."
+    error:
+      too_many: "Selecciona como máximo %max% páginas para una acción."
+      not_found: "Algunas páginas seleccionadas ya no existen o ya no están disponibles para ti: recarga la página."
+      forbidden:
+        move: "No puedes mover «%title%»: no se ha movido nada."
+        archive: "No puedes archivar «%title%»: no se ha archivado nada."
+        delete: "No puedes eliminar «%title%»: no se ha eliminado nada."
+      forbidden_space: "No puedes hacer esto en esta wiki."
+      forbidden_parent: "No puedes mover páginas bajo «%title%»."
+      forbidden_root: "No puedes mover páginas al nivel superior."
+      forbidden_subtree: "«%title%» tiene subpáginas que no puedes ver o eliminar: no se ha eliminado nada."
+      rate_limited: "Demasiadas acciones en bloque en poco tiempo: espera un momento y vuelve a intentarlo."
+      invalid_parent: "«%title%» está seleccionada o debajo de una página seleccionada: elige otra página padre."
+      conflict: "La selección ha cambiado mientras tanto: no se ha cambiado nada. Recarga e inténtalo de nuevo."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Favoritos"

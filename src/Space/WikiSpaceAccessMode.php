@@ -137,8 +137,8 @@ final readonly class WikiSpaceAccessMode implements WikiSpaceAccessModeInterface
         $action = $creatorOnly ? WikiSpaceLifecycleAction::CreatorOnlyOn : WikiSpaceLifecycleAction::CreatorOnlyOff;
         $this->authorize($spaceId, $actor, $action);
 
+        $actorId = $this->creatorOnlyViewer->idOf($actor);
         // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
-        $actorId          = $this->creatorOnlyViewer->idOf($actor);
         [$before, $after] = $this->runner->run(function () use ($spaceId, $creatorOnly, $actorId, $expectedVersion, $action): array {
             $space = $this->lockedSpace($spaceId);
             // Read again under the lock: an operator recovery may have named another creator meanwhile.

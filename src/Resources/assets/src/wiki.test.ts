@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { currentNonce, initWikiTrees, renderWikiRichContent, revealInScroller, treeScroller, whenLoaded } from './wiki';
+import { currentNonce, initWikiTrees, renderWikiRichContent, revealInScroller, startWikiControllers, treeScroller, whenLoaded } from './wiki';
 
 describe('wiki page tree', () => {
     afterEach(() => {
@@ -144,6 +144,20 @@ describe('wiki rich content', () => {
 });
 
 describe('wiki boot helpers', () => {
+    it('starts the controllers only on a page that has one', async () => {
+        document.body.innerHTML = '<p>No preview here</p>';
+        expect(startWikiControllers(document)).toBeNull();
+
+        document.body.innerHTML = '<div data-controller="nowo-wiki-preview"></div>';
+        const application = startWikiControllers(document);
+        expect(application).not.toBeNull();
+        await Promise.resolve();
+        expect(application?.router.modules.map((module) => module.identifier)).toEqual(['nowo-wiki-preview']);
+        document.body.innerHTML = '';
+        await Promise.resolve();
+        application?.stop();
+    });
+
     it('reads the nonce of a script element', () => {
         const script = document.createElement('script');
         expect(currentNonce(script)).toBeUndefined();

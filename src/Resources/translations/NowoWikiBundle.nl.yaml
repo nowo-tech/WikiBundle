@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Deze pagina naar de prullenbak verplaatsen?"
     delete_confirm_message: "“%title%” en de subpagina’s gaan naar de prullenbak. Je kunt ze daar terugzetten."
     deleted: "“%title%” en de subpagina’s zijn naar de prullenbak verplaatst."
+    delete_refused: "“%title%” heeft subpagina’s die je niet mag zien of verwijderen: er is niets naar de prullenbak verplaatst."
     restore: "Terugzetten"
     restored: "“%title%” is met de subpagina’s teruggezet."
     purge: "Definitief verwijderen"
@@ -369,7 +370,46 @@ wiki:
       being_edited: "Iemand bewerkt deze pagina: hernoem haar vanuit de bewerkweergave."
       conflict: "De pagina is intussen gewijzigd: laad opnieuw en probeer het nog eens."
       page_gone: "Deze pagina is intussen gearchiveerd of verwijderd: laad de pagina opnieuw."
+      forbidden_subtree: "“%title%” heeft subpagina’s die je niet mag zien of verwijderen: er is niets naar de prullenbak verplaatst."
       denied: "Je mag dit niet doen op deze pagina."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Bijgewerkt %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Geselecteerde pagina's"
+    title: "Geselecteerde pagina's"
+    count: "Geselecteerd: %count%"
+    cleared: "Selectie gewist."
+    archive_confirm: "De %count% geselecteerde pagina's archiveren? Hun subpagina's blijven waar ze zijn."
+    delete_confirm: "{1} De geselecteerde pagina en haar subpagina's (1 pagina die je kunt zien, en alle die je niet kunt zien) gaan naar de prullenbak. Je kunt ze daar herstellen.|]1,Inf[ De geselecteerde pagina's en hun subpagina's (%count% pagina's die je kunt zien, en alle die je niet kunt zien) gaan naar de prullenbak. Je kunt ze daar herstellen."
+    move_context: "De %count% geselecteerde pagina's (met hun subpagina's) verplaatsen onder:"
+    parent: "Nieuwe bovenliggende pagina"
+    exported: "Export klaar: %count% pagina's."
+    action:
+      move: "Verplaatsen naar…"
+      archive: "Archiveren"
+      delete: "Verwijderen"
+      export: "Exporteren"
+      clear: "Selectie wissen"
+    done:
+      move: "{1} 1 pagina verplaatst onder „%parent%”.|]1,Inf[ %count% pagina's verplaatst onder „%parent%”."
+      archive: "{1} 1 pagina gearchiveerd.|]1,Inf[ %count% pagina's gearchiveerd."
+      delete: "{1} 1 pagina naar de prullenbak verplaatst.|]1,Inf[ %count% pagina's naar de prullenbak verplaatst (met hun subpagina's)."
+    error:
+      too_many: "Selecteer hoogstens %max% pagina's voor één actie."
+      not_found: "Sommige geselecteerde pagina's bestaan niet meer of zijn niet meer beschikbaar voor jou: laad de pagina opnieuw."
+      forbidden:
+        move: "Je mag „%title%” niet verplaatsen: er is niets verplaatst."
+        archive: "Je mag „%title%” niet archiveren: er is niets gearchiveerd."
+        delete: "Je mag „%title%” niet verwijderen: er is niets verwijderd."
+      forbidden_space: "Dit mag je in deze wiki niet doen."
+      forbidden_parent: "Je mag geen pagina's onder „%title%” verplaatsen."
+      forbidden_root: "Je mag geen pagina's naar het hoogste niveau verplaatsen."
+      forbidden_subtree: "“%title%” heeft subpagina’s die je niet mag zien of verwijderen: er is niets verwijderd."
+      rate_limited: "Te veel bulkacties in korte tijd: wacht even en probeer het opnieuw."
+      invalid_parent: "„%title%” is geselecteerd of staat onder een geselecteerde pagina: kies een andere bovenliggende pagina."
+      conflict: "De selectie is intussen gewijzigd: er is niets gewijzigd. Laad opnieuw en probeer het nog eens."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Favorieten"

@@ -42,20 +42,33 @@ final readonly class WikiRevisionBodyRenderer
      */
     public function body(WikiPageRevision $revision): string
     {
+        return $this->bodyWithLinks($revision)['html'];
+    }
+
+    /**
+     * 2.12.0: the body of {@see self::body()} and the page links its render resolved for the viewer (URL => page id;
+     * empty for a stored body), which the hover preview marks.
+     *
+     * @return array{html: string, links: array<string, string>}
+     */
+    public function bodyWithLinks(WikiPageRevision $revision): array
+    {
         $markdown = $revision->getContentMarkdown();
         if ($markdown === null || !$this->renderer instanceof WikiViewerMarkdownRendererInterface) {
-            return $revision->getContentHtml();
+            return ['html' => $revision->getContentHtml(), 'links' => []];
         }
 
-        $renderer = $this->renderer;
-        $page     = $revision->getPage();
-        $html     = $this->sanitizer->sanitize($this->renderContext instanceof WikiRenderContext
-            ? $this->renderContext->within($page->getSpace(), $page, static fn (): string => $renderer->renderForViewer($markdown))
-            : $renderer->renderForViewer($markdown));
+        $renderer       = $this->renderer;
+        $page           = $revision->getPage();
+        [$html, $links] = $this->renderContext instanceof WikiRenderContext
+            ? $this->renderContext->within($page->getSpace(), $page, static fn (WikiRenderFrame $frame): array => [$renderer->renderForViewer($markdown), $frame->pageLinks()])
+            : [$renderer->renderForViewer($markdown), []];
+        $html = $this->sanitizer->sanitize($html);
 
-        return $this->attachmentFilter instanceof WikiAttachmentReferenceFilter
-            ? $this->attachmentFilter->filter($page->getSpace(), $html)
-            : $html;
+        return [
+            'html'  => $this->attachmentFilter instanceof WikiAttachmentReferenceFilter ? $this->attachmentFilter->filter($page->getSpace(), $html) : $html,
+            'links' => $links,
+        ];
     }
 
     /**

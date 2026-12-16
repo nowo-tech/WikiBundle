@@ -8,10 +8,7 @@
             "type": "path",
             "url": "/var/wiki-bundle",
             "options": {
-                "symlink": true,
-                "versions": {
-                    "nowo-tech/wiki-bundle": "1.0.0"
-                }
+                "symlink": true
             }
         }
     ],
@@ -26,7 +23,7 @@
         "nowo-tech/milkdown-editor-bundle": "^1.18",
         "nowo-tech/tiptap-editor-bundle": "^1.0",
         "nowo-tech/ui-kit-bundle": "^2.68",
-        "nowo-tech/wiki-bundle": "^1.0",
+        "nowo-tech/wiki-bundle": "@dev",
         "php": ">=8.4,<8.6",
         "symfony/ai-agent": "^0.1",
         "symfony/ai-bundle": "^0.1",

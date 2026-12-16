@@ -14,6 +14,7 @@
 - [SearchKit provider (1.44)](#searchkit-provider-144)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
 - [Client API (2.10.0)](#client-api-2100)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
@@ -394,6 +395,47 @@ else stays behind the host's firewall and the space checker.
   each change is audited by an event and a log line with ids only.
 - **Host duties.** Mount the routes outside login-only firewalls, set the content security policy of the public layout,
   rate-limit the public search if the application is exposed to abuse.
+
+## Hover preview and tree multi-select (2.12)
+
+**Hover preview** (`preview.enabled`, two `GET` JSON routes):
+
+- **No existence oracle.** A missing page, a page the reader may not read (or below one), an archived page, a page of
+  an archived or trashed wiki, a page of another tenant, an invalid id, a missing or unreadable wiki, and an unknown
+  or invalid handle all answer the same 404 with the same body (`{"error":"not_found"}`) and headers. The page id must
+  match the stored id byte for byte (no case-folded twin). Each check is a constant number of lookups; nothing
+  depends on the content of a page the reader may not read.
+- **Same tenant only**: the asking wiki, or another wiki of the same non-null tenant key that is one of the reader's
+  wikis (`WikiReadableSpaces`: the resolver's list and View). Mentions are marked only with a host person card
+  provider.
+- **Content**: the excerpt comes from the reader's own render, sanitized, reduced to plain text without control or
+  format characters (bidi overrides, zero-width) and capped; never the stored Markdown or HTML. Person cards are
+  cleaned the same way; URLs other than `https:` or a same-site path are dropped (again in the browser). The browser
+  writes text only (`textContent`), never HTML.
+- **Abuse**: firewall-trusted user only, same origin (`Sec-Fetch-Site` / `Origin`), `Accept: application/json`, a
+  required per-user rate limiter (429 + `Retry-After`); `Cache-Control: no-store, private` and `Vary: Cookie` on
+  every answer.
+
+**Tree multi-select** (`tree.multi_select`, one `POST` route):
+
+- The tree's CSRF token, the same origin, a firewall-trusted user, a required per-user rate limiter
+  (`tree.bulk_rate_limiter`, 429 + `Retry-After`), a JSON body of at most 64 KiB (no more is read from the stream) and
+  at most `tree.max_batch` ids on every request.
+- A move or a delete takes the wiki's lock and reads the tree once for the whole selection, then writes.
+- A delete takes whole sub-trees: every page of them (archived ones included, checked again under the lock) must be
+  readable and deletable by the person, else nothing is deleted (`forbidden_subtree`, the selected page named, the
+  blocking sub-page never). The tree menu's and the page view's single Delete follow the same rule since 2.12
+  (before, hidden sub-pages went to the trash with their parent).
+- An archive re-reads each page under its row lock: one archived meanwhile refuses the whole action (409
+  `CONFLICT_001`, no event) instead of counting a silent no-op.
+- The client list is never trusted: every id is read again; a page that is gone or hidden refuses the whole request
+  with a generic 404 that never names it. A page the person may read but not act on refuses the whole request and is
+  named (its title is already visible to them).
+- All or nothing in one transaction of the wiki's private entity manager (never the host's); a concurrent change or a
+  lock conflict rolls back and answers 409 with `X-Conflict-Code` (REQ-RUNTIME-003). Events only after the commit.
+- Export takes only the sub-pages the person may read (a hidden page hides its sub-tree) and records the export access
+  event, like the wiki export. The temporary ZIP is deleted after it is sent, and also at the end of the process or,
+  in worker mode, at the next reset of the archive helper (a download the client aborted).
 
 ## Creator-only spaces (2.7)
 

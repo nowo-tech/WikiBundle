@@ -19,6 +19,11 @@
   - Archive (1.41): behind the confirm dialog below; then the undo line offers Unarchive. Delete (1.41, trash.enabled):
     behind the confirm dialog, which says how many pages go to the trash.
   - The confirm dialog of Archive / Delete is a bare confirm: no form, its sentence is written in when it opens.
+  2.12.0 (tree.multi_select): with tree_menu.bulk (the bulk actions the person may take: move, archive, delete,
+  export) the bulk bar (a labelled group, hidden until a row is selected: the count, the actions, Clear) and the bulk
+  dialog (a sentence, the parent field of Move written in by wiki.js, the action's button). wiki.js
+  (wiki-tree-select.ts) selects rows (Ctrl / Cmd + click, Shift + click, Space, Shift + Space, Ctrl + A, Escape) and
+  posts the selection to the bulk endpoints.
   Variables: tree_menu ({icon_src: URL|null, move_src: URL|null (1.53), dialog: bool, items: {edit, rename, icon,
   create, move, archive, delete}}), bundle, nowo_ui_page_type. Without `items` (a host's 1.39 / 1.40 variables) the
   1.40 entries. 2.0: icon_form / move_form (FormView, the inline forms of 1.39–1.52) are no longer rendered.
@@ -48,6 +53,41 @@
     {% endfor %}
 </div>
 <p class="nowo-wiki-sr-only" role="status" aria-live="polite" data-wiki-tree-menu-status data-testid="wiki-tree-menu-status"></p>
+{% set _bulk = tree_menu.bulk|default({}) %}
+{% if _bulk is not empty %}
+    <div class="nowo-wiki-tree-bulk" role="group" aria-label="{{ 'wiki.tree_bulk.label'|trans }}" hidden data-wiki-tree-bulk data-testid="wiki-tree-bulk"
+         data-count="{{ 'wiki.tree_bulk.count'|trans }}" data-cleared="{{ 'wiki.tree_bulk.cleared'|trans }}" data-too-many="{{ 'wiki.tree_bulk.error.too_many'|trans }}"
+         data-archive-confirm="{{ 'wiki.tree_bulk.archive_confirm'|trans }}" data-move-context="{{ 'wiki.tree_bulk.move_context'|trans }}" data-exported="{{ 'wiki.tree_bulk.exported'|trans }}"
+         data-failed="{{ 'wiki.tree.error.failed'|trans }}" data-parent-label="{{ 'wiki.tree_bulk.parent'|trans }}" data-root="{{ 'wiki.tree.move_root'|trans }}" data-select-class="{{ nowo_ui_class('input', bundle) }}">
+        <span class="nowo-wiki-tree-bulk__count" data-wiki-tree-bulk-count data-testid="wiki-tree-bulk-count"></span>
+        {% for _action in ['move', 'archive', 'delete', 'export'] %}
+            {% if attribute(_bulk, _action) is defined and attribute(_bulk, _action) %}
+                <button type="button" class="{{ nowo_ui_class(_action == 'delete' ? 'btn_danger' : 'btn_secondary', bundle) }} nowo-wiki-tree-bulk__action" data-wiki-tree-bulk-action="{{ _action }}" data-testid="wiki-tree-bulk-{{ _action }}">{{ ('wiki.tree_bulk.action.' ~ _action)|trans }}</button>
+            {% endif %}
+        {% endfor %}
+        <button type="button" class="{{ nowo_ui_class('btn_link', bundle) }} nowo-wiki-tree-bulk__action" data-wiki-tree-bulk-action="clear" data-testid="wiki-tree-bulk-clear">{{ 'wiki.tree_bulk.action.clear'|trans }}</button>
+    </div>
+    {% set _footer %}
+        <button type="button" class="{{ nowo_ui_class('btn_secondary', bundle) }}" data-nowo-ui-dialog-close>{{ 'wiki.action.cancel'|trans }}</button>
+        <button type="button" class="{{ nowo_ui_class('btn_primary', bundle) }}" data-wiki-tree-bulk-ok data-move="{{ 'wiki.tree.move'|trans }}" data-archive="{{ 'wiki.tree_menu.archive'|trans }}" data-delete="{{ 'wiki.tree_menu.delete'|trans }}" data-testid="wiki-tree-bulk-ok"></button>
+    {% endset %}
+    {% set _body %}
+        <p data-wiki-tree-bulk-message data-testid="wiki-tree-bulk-message"></p>
+        <div data-wiki-tree-bulk-slot></div>
+        <p class="nowo-wiki-tree-icon__error" role="alert" hidden data-wiki-tree-bulk-error data-testid="wiki-tree-bulk-error"></p>
+    {% endset %}
+    {{ include(nowo_ui_partial('dialog', bundle), {
+        id: 'nowo-wiki-tree-bulk-dialog',
+        title: 'wiki.tree_bulk.title'|trans,
+        size: 'medium',
+        body: _body,
+        footer: _footer,
+        backdrop_close: false,
+        bundle: bundle,
+        nowo_ui_page_type: nowo_ui_page_type|default(null),
+        attr: {'data-testid': 'wiki-tree-bulk-dialog', 'data-wiki-tree-bulk-dialog': true},
+    }, false) }}
+{% endif %}
 {% if tree_menu.icon_src|default(null) %}
     {% set _footer %}
         <button type="button" class="{{ nowo_ui_class('btn_secondary', bundle) }}" data-nowo-ui-dialog-close>{{ 'wiki.action.cancel'|trans }}</button>

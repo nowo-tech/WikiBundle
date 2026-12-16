@@ -70,6 +70,9 @@ use Nowo\WikiBundle\Command\WikiSpaceRecoverOwnerCommand;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
+use Nowo\WikiBundle\Controller\WikiManageController;
+use Nowo\WikiBundle\Controller\WikiPreviewController;
+use Nowo\WikiBundle\Controller\WikiTreeBulkController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\DependencyInjection\Compiler\MilkdownBridgePass;
 use Nowo\WikiBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
@@ -88,6 +91,8 @@ use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryThinner;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
+use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
+use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
 use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
 use Nowo\WikiBundle\Link\WikiObjectLinkSourceInterface;
 use Nowo\WikiBundle\LinkPicker\ConfiguredWikiLinkPickerSettings;
@@ -130,6 +135,10 @@ use Nowo\WikiBundle\Port\Internal\WikiSpaceLocatorInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTeamMembershipResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
 use Nowo\WikiBundle\Port\Internal\WikiUserAvatarResolverInterface;
+use Nowo\WikiBundle\Preview\NullWikiPersonCardProvider;
+use Nowo\WikiBundle\Preview\WikiPagePreviewService;
+use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
+use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\Provenance\NullWikiWriteProvenanceProvider;
 use Nowo\WikiBundle\Provenance\WikiProvenanceAuthorErasedListener;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenanceErasure;
@@ -236,6 +245,7 @@ use Nowo\WikiBundle\Trash\WikiTrashErasureListener;
 use Nowo\WikiBundle\Trash\WikiTrashRetentionInterface;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\SessionWikiTreeStateStore;
+use Nowo\WikiBundle\Tree\WikiTreeBulk;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
 use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
 use Nowo\WikiBundle\Ui\WikiDefaultDateFormatter;
@@ -278,6 +288,7 @@ use function in_array;
 use function interface_exists;
 use function is_array;
 use function is_bool;
+use function is_int;
 use function is_string;
 use function rtrim;
 use function sprintf;
@@ -371,6 +382,16 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if (!$config['editor']['milkdown']['link_picker']['enabled']) {
             unset($config['routes']['link_candidates'], $config['routes']['link_sections']);
         }
+        // 2.12.0: the bulk route of the tree exists only with tree.multi_select (checked by registerTreeBulk()), the preview
+        // routes only with preview.enabled (registerPreview()).
+        $config['tree']['multi_select'] = $config['tree']['enabled'] && $this->literalBool($config['tree']['multi_select'], 'tree.multi_select');
+        if (!$config['tree']['multi_select']) {
+            unset($config['routes']['space_tree_bulk']);
+        }
+        $config['preview']['enabled'] = $this->literalBool($config['preview']['enabled'], 'preview.enabled');
+        if (!$config['preview']['enabled']) {
+            unset($config['routes']['page_preview'], $config['routes']['person_preview']);
+        }
         // 1.19.1: with the AI off (default) its question route is not registered, so no endpoint or link exists.
         if (!$config['ai']['enabled']) {
             unset($config['routes']['ai_ask']);
@@ -447,6 +468,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setParameter('nowo_wiki.space_icon.accepted_prefixes', self::iconPicker($config)['space']['prefixes']);
         $container->setParameter('nowo_wiki.space_icon.picker', self::iconPicker($config)['space']['picker']);
         $container->setParameter('nowo_wiki.page_icon.accepted_prefixes', self::iconPicker($config)['page']['prefixes']);
+        $container->setParameter('nowo_wiki.tree.max_batch', $config['tree']['max_batch']);
         $container->setParameter('nowo_wiki.tree.context_menu', $config['tree']['enabled'] && $this->literalBool($config['tree']['context_menu'], 'tree.context_menu'));
         $container->setParameter('nowo_wiki.attachments', $config['attachments']);
         $container->setParameter('nowo_wiki.tenant_paths', $config['tenant_paths']);
@@ -647,6 +669,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $this->registerPanelState($container, $config);
         $this->registerComments($container, $config, $emProviderRef);
         $this->registerLinkPicker($container, $config);
+        $this->registerTreeBulk($container, $config);
+        $this->registerPreview($container, $config);
         $this->registerQuickAccess($container, $config);
         $this->registerSeedClaims($container);
         $this->registerBacklinks($container, $config);
@@ -1764,6 +1788,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$retention', new Reference(WikiTrashRetentionInterface::class))
             ->setArgument('$lifecycle', new Reference(WikiSpaceLifecycle::class))
             ->setArgument('$creatorOnlyViewer', new Reference(WikiCreatorOnlyViewer::class))
+            // 2.12.0: the trash event of a deletion inside a caller's scope (the tree's bulk actions) waits for its commit.
+            ->setArgument('$deferral', new Reference(WikiEventDeferral::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
     }
 
@@ -1872,6 +1898,102 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$icons', new Reference(WikiPageIconService::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$dispatcher', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class)));
+    }
+
+    /**
+     * 2.12.0 (`tree.multi_select`): the bulk actions of the page tree — {@see WikiTreeBulk} (move with the mover, archive
+     * with the page service, delete with the trash when it is on, export with the document exporter when
+     * import/export is on) behind {@see WikiTreeBulkController}. Needs the tree and its context menu (its dialogs).
+     *
+     * @param array<string, mixed> $config processed configuration
+     *
+     * @throws LogicException with multi_select on and the tree's context menu off, or without a rate limiter
+     */
+    private function registerTreeBulk(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{enabled: bool, multi_select: bool, max_batch: int, bulk_rate_limiter: string|null, context_menu: mixed} $tree */
+        $tree = $config['tree'];
+        if (!$tree['multi_select']) {
+            return;
+        }
+        if (!$this->literalBool($tree['context_menu'], 'tree.context_menu')) {
+            throw new LogicException('nowo_wiki.tree.multi_select needs nowo_wiki.tree.context_menu: true (the bulk actions use its confirm and "Move to…" dialogs).');
+        }
+        // Audit ZLF-L-1: every bulk action takes locks and writes up to tree.max_batch pages; limited per user.
+        if (!is_string($tree['bulk_rate_limiter']) || $tree['bulk_rate_limiter'] === '') {
+            throw new LogicException('nowo_wiki.tree.multi_select needs a rate limiter: set tree.bulk_rate_limiter to the service id of a Symfony RateLimiterFactory (e.g. limiter.wiki_tree_bulk from framework.rate_limiter.wiki_tree_bulk: {policy: sliding_window, limit: 30, interval: "1 minute"}). It limits the bulk actions of the tree per user.');
+        }
+        $pagination = $config['pagination'];
+        $container->setDefinition(WikiTreeBulk::class, (new Definition(WikiTreeBulk::class))
+            ->setArgument('$pages', new Reference(WikiPageRepositoryInterface::class))
+            ->setArgument('$guard', new Reference(WikiSpaceGuard::class))
+            ->setArgument('$accessChecker', new Reference(WikiAccessCheckerInterface::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$deferral', new Reference(WikiEventDeferral::class))
+            ->setArgument('$dispatcher', new Reference('event_dispatcher'))
+            ->setArgument('$pageService', isset($config['routes']['page_archive']) ? new Reference(WikiPageServiceInterface::class) : null)
+            ->setArgument('$trash', new Reference(WikiTrashService::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$mover', new Reference(WikiPageMover::class))
+            ->setArgument('$exporter', $config['import_export']['enabled'] ? new Reference(WikiDocumentExporter::class) : null)
+            ->setArgument('$archives', $config['import_export']['enabled'] ? new Reference(WikiArchiveHelper::class) : null)
+            ->setArgument('$accessEvents', new Reference(WikiSpaceAccessEvents::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$maxTreePages', is_array($pagination) && is_int($pagination['max_tree_pages'] ?? null) ? $pagination['max_tree_pages'] : 500));
+        $container->getDefinition(WikiTreeBulkController::class)
+            ->setArgument('$bulk', new Reference(WikiTreeBulk::class))
+            ->setArgument('$maxBatch', $tree['max_batch'])
+            ->setArgument('$rateLimiter', new Reference($tree['bulk_rate_limiter']));
+    }
+
+    /**
+     * 2.12.0 (`preview.enabled`): the hover preview — {@see WikiPagePreviewService}, the person cards over the host's
+     * {@see WikiPersonCardProviderInterface} (a host alias wins; {@see NullWikiPersonCardProvider} otherwise) and the two
+     * JSON routes ({@see WikiPreviewController}). Same-tenant reach through the link picker's tenant port.
+     *
+     * @param array<string, mixed> $config processed configuration
+     *
+     * @throws LogicException without a rate limiter
+     */
+    private function registerPreview(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{enabled: bool, rate_limiter: string|null, excerpt_length: int} $preview */
+        $preview = $config['preview'];
+        if (!$preview['enabled']) {
+            return;
+        }
+        if (!is_string($preview['rate_limiter']) || $preview['rate_limiter'] === '') {
+            throw new LogicException('nowo_wiki.preview needs a rate limiter: set preview.rate_limiter to the service id of a Symfony RateLimiterFactory (e.g. limiter.wiki_preview from framework.rate_limiter.wiki_preview: {policy: sliding_window, limit: 300, interval: "1 minute"}). It limits both preview routes per user.');
+        }
+        if (!$container->hasAlias(WikiLinkTenantResolverInterface::class) && !$container->hasDefinition(WikiLinkTenantResolverInterface::class)) {
+            $container->setDefinition(WikiTenantPathsLinkTenantResolver::class, (new Definition(WikiTenantPathsLinkTenantResolver::class))
+                ->setArgument('$tenantPaths', new Reference(WikiTenantPaths::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+            $container->setAlias(WikiLinkTenantResolverInterface::class, WikiTenantPathsLinkTenantResolver::class);
+        }
+        if (!$container->hasAlias(WikiPersonCardProviderInterface::class) && !$container->hasDefinition(WikiPersonCardProviderInterface::class)) {
+            $container->setDefinition(NullWikiPersonCardProvider::class, new Definition(NullWikiPersonCardProvider::class));
+            $container->setAlias(WikiPersonCardProviderInterface::class, NullWikiPersonCardProvider::class);
+        }
+        // Audit ZLF-I-3: a preview across wikis needs the wiki among the reader's own (the quick-access scope).
+        if (!$container->hasDefinition(WikiReadableSpaces::class)) {
+            $this->registerReadableSpaces($container);
+        }
+        $container->setDefinition(WikiPagePreviewService::class, (new Definition(WikiPagePreviewService::class))
+            ->setArgument('$pages', new Reference(WikiPageRepositoryInterface::class))
+            ->setArgument('$guard', new Reference(WikiSpaceGuard::class))
+            ->setArgument('$accessChecker', new Reference(WikiAccessCheckerInterface::class))
+            ->setArgument('$renderer', new Reference(WikiMarkdownRendererInterface::class))
+            ->setArgument('$sanitizer', new Reference(WikiHtmlSanitizerInterface::class))
+            ->setArgument('$renderContext', new Reference(WikiRenderContext::class))
+            ->setArgument('$tenants', new Reference(WikiLinkTenantResolverInterface::class))
+            ->setArgument('$excerptLength', $preview['excerpt_length'])
+            ->setArgument('$readableSpaces', new Reference(WikiReadableSpaces::class)));
+        $container->setDefinition(WikiPersonCards::class, (new Definition(WikiPersonCards::class))
+            ->setArgument('$provider', new Reference(WikiPersonCardProviderInterface::class)));
+        $container->getDefinition(WikiManageController::class)
+            ->setArgument('$personCards', new Reference(WikiPersonCards::class));
+        $container->getDefinition(WikiPreviewController::class)
+            ->setArgument('$previews', new Reference(WikiPagePreviewService::class))
+            ->setArgument('$people', new Reference(WikiPersonCards::class))
+            ->setArgument('$rateLimiter', new Reference($preview['rate_limiter']));
     }
 
     /**
