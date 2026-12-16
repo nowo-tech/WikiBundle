@@ -368,13 +368,15 @@ final class WikiTreeController extends AbstractController
         }
         // 2.12.0 (audit ZLF-I-1): every page of the deletion must be readable and deletable by the user (the trash asks the
         // rule again under the space lock, archived sub-pages included); the blocking sub-page is never named.
-        $rule = WikiTrashTakeRule::of($this->spaceGuard, $user, $space);
-        if (!$this->subtreePasses($space, $page, $rule)) {
-            return $this->forbiddenSubtree($page);
-        }
+        $rule   = WikiTrashTakeRule::of($this->spaceGuard, $user, $space);
         $count  = $this->readableSubtreeCount($user, $space, $page);
         $params = ['%title%' => $page->getTitle(), '%count%' => $count - 1];
         if ($preview) {
+            // The confirmation asks the rule on the active sub-pages now; the deletion asks it again under the lock.
+            if (!$this->subtreePasses($space, $page, $rule)) {
+                return $this->forbiddenSubtree($page);
+            }
+
             return new JsonResponse(['count' => $count, 'message' => $this->trans('wiki.tree_menu.delete_confirm', $params)], Response::HTTP_OK, self::NO_STORE);
         }
         try {
