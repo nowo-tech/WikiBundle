@@ -181,7 +181,8 @@ export function bindTreeSelect(doc: Document = document, fetcher: typeof fetch =
     const currentSelected = (): boolean => {
         const current = tree.querySelector<HTMLElement>(`${ITEM}[aria-current="page"]`);
         const row = current ? nodeOf(current) : null;
-        for (let r = row; r !== null; r = r.parentElement ? nodeOf(r.parentElement) : null) {
+        // A row always sits in a list of the tree, so it has a parent element.
+        for (let r = row; r !== null; r = nodeOf(r.parentElement as Element)) {
             if (selected.has(`${r.dataset.nowoUiTreeNode}`)) {
                 return true;
             }

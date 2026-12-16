@@ -463,6 +463,11 @@ final class WikiTreeBulkControllerTest extends TestCase
 
     // --- the service on its own ------------------------------------------------------------------------------------
 
+    public function testTheServiceSelectsAPageOnce(): void
+    {
+        self::assertSame([$this->guide, $this->run], $this->bulk()->select($this->user, $this->space, [$this->guide->getId(), $this->run->getId(), $this->guide->getId()]));
+    }
+
     public function testTheServiceWithoutItsCollaborators(): void
     {
         $bulk = $this->bulk(export: false, trash: false, mover: false, pageService: false);

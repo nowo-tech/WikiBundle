@@ -389,6 +389,35 @@ describe('bulk actions', () => {
         expect(JSON.parse(fetcher.mock.calls[3][1].body).parent).toBe('c');
     });
 
+    it('Move to… with no parent list and no select class offers the top level only', async () => {
+        setup({ extra: BAR.replace(' data-select-class="sel"', '').replace(' data-move-context="Move %count% under:"', '') + DIALOG });
+        const fetcher = vi.fn().mockResolvedValueOnce(json(200, { root: true }));
+        bindTreeSelect(document, fetcher);
+        click(link('a'), { ctrlKey: true });
+        click(button('move'));
+        await flush();
+        const select = dialog().querySelector('select') as HTMLSelectElement;
+        expect(select.className).toBe('');
+        expect(dialog().querySelector('[data-wiki-tree-bulk-message]')?.textContent).toBe('');
+        expect([...select.options].map((o) => [o.value, o.text])).toEqual([['', 'Top level']]);
+    });
+
+    it('clicks on the bar outside a button, or on a disabled button, do nothing', async () => {
+        setup();
+        const fetcher = vi.fn();
+        bindTreeSelect(document, fetcher);
+        click(link('a'), { ctrlKey: true });
+        const bar = document.querySelector('[data-wiki-tree-bulk]') as HTMLElement;
+        click(bar);
+        (bar.querySelector('[data-wiki-tree-bulk-count]') as HTMLElement).append(document.createTextNode('x'));
+        const text = (bar.querySelector('[data-wiki-tree-bulk-count]') as HTMLElement).lastChild as Text;
+        text.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        button('export').disabled = true;
+        click(button('export'));
+        await flush();
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it('Move to… refused by the parents endpoint', async () => {
         setup();
         const fetcher = vi.fn().mockResolvedValue(json(404, { error: 'not_found', message: 'Gone' }));
