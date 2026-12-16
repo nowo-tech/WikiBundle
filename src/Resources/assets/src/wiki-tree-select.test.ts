@@ -288,6 +288,25 @@ describe('bulk actions', () => {
         setup();
         bindTreeSelect(document, vi.fn());
         expect(key(document.querySelector('[data-wiki-tree]') as Element, ' ').defaultPrevented).toBe(false);
+        // An event from a text node is not a row's either.
+        const label = (link('a').querySelector('.nowo-ui-tree__label') as HTMLElement).firstChild as Text;
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        label.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(link('a').getAttribute('aria-selected')).not.toBe('true');
+    });
+
+    it('a tree without the open page reloads after an archive', async () => {
+        setup({ nodes: [['a'], ['c']] });
+        const fetcher = vi.fn().mockResolvedValueOnce(json(200, { message: 'Archived 1' }));
+        bindTreeSelect(document, fetcher);
+        click(link('a'), { ctrlKey: true });
+        click(button('archive'));
+        await flush();
+        click(ok());
+        await flush();
+        expect(location.reload).toHaveBeenCalled();
+        expect(location.assign).not.toHaveBeenCalled();
     });
 
     it('a refusal shows its message in the dialog and focuses the named row once closed', async () => {
