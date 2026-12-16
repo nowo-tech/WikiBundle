@@ -35,6 +35,15 @@ final readonly class WikiPersonCards
     }
 
     /**
+     * Whether a host provider answers person cards (audit ZLF-I-4: with the null provider no mention is marked for a
+     * preview, so none asks the server for a card that can never come).
+     */
+    public function enabled(): bool
+    {
+        return !$this->provider instanceof NullWikiPersonCardProvider;
+    }
+
+    /**
      * The cleaned card of the handle for the viewer, or null (an invalid handle, an unknown person, a person the
      * viewer may not see, or a card without a name).
      *

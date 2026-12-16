@@ -554,6 +554,7 @@ Both are off by default (no route, no change in the pages).
 framework:
     rate_limiter:
         wiki_preview: { policy: sliding_window, limit: 300, interval: '1 minute' }
+        wiki_tree_bulk: { policy: sliding_window, limit: 30, interval: '1 minute' }
 
 nowo_wiki:
     preview:
@@ -565,6 +566,7 @@ nowo_wiki:
         context_menu: true                   # required by multi_select
         multi_select: true
         max_batch: 100                       # 1..500 pages per bulk action
+        bulk_rate_limiter: limiter.wiki_tree_bulk  # required with multi_select: one limit per user
 ```
 
 | Key | Default | Effect |
@@ -574,10 +576,12 @@ nowo_wiki:
 | `preview.excerpt_length` | `200` | Longest excerpt (characters). |
 | `tree.multi_select` | `false` | Multi-select and bulk actions in the tree; route `space_tree_bulk` (`POST /tools/wiki/spaces/{spaceSlug}/tree/bulk/{action}`). Needs `tree.context_menu: true` (the build fails otherwise). Archive needs the archive routes, Delete `trash.enabled`, Export `import_export.enabled`. |
 | `tree.max_batch` | `100` | Most pages of one bulk action. |
+| `tree.bulk_rate_limiter` | `null` | Service id of a `RateLimiterFactory` limiting the bulk actions per user (429 with `Retry-After`); the container build fails without it when `multi_select` is on. |
 
-Mention cards come from your `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` alias (default: none). The
-same-tenant reach of the page preview uses `WikiLinkTenantResolverInterface` (`tenant_paths` by default, as the link
-picker). The routes can be renamed or moved under `routes.page_preview`, `routes.person_preview` and
+Mention cards come from your `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` alias (default: none, and then
+mentions are not marked for a preview at all). A page of another wiki is previewed only when that wiki has the same
+tenant key (`WikiLinkTenantResolverInterface`: `tenant_paths` by default, as the link picker) and is one of the
+reader's wikis (`WikiSpaceAccessResolverInterface`, as the favourites and recent pages). The routes can be renamed or moved under `routes.page_preview`, `routes.person_preview` and
 `routes.space_tree_bulk` like any other route.
 
 ## Creator-only spaces (2.7)

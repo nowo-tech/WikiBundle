@@ -16,7 +16,9 @@ use RuntimeException;
  * - `forbidden_parent`: a move under `$page` (null: to the top level) the person may not make;
  * - `invalid_parent`: the new parent is a selected page or below one;
  * - `too_deep` / `cycle`: the mover's refusals (tree.max_depth, a cycle);
- * - `conflict`: another request changed one of the pages meanwhile (stale parent, already in the trash).
+ * - `forbidden_subtree`: a delete of `$page` would take a sub-page the person may not see or delete (audit ZLF-I-1;
+ *   that sub-page is never named);
+ * - `conflict`: another request changed one of the pages meanwhile (stale parent, already archived or in the trash).
  */
 final class WikiTreeBulkRefusedException extends RuntimeException
 {

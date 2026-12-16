@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Diese Seite in den Papierkorb verschieben?"
     delete_confirm_message: "„%title%“ und ihre Unterseiten kommen in den Papierkorb. Dort können sie wiederhergestellt werden."
     deleted: "„%title%“ und ihre Unterseiten wurden in den Papierkorb verschoben."
+    delete_refused: "„%title%“ hat Unterseiten, die Sie nicht sehen oder löschen dürfen: Nichts wurde in den Papierkorb verschoben."
     restore: "Wiederherstellen"
     restored: "„%title%“ wurde mit ihren Unterseiten wiederhergestellt."
     purge: "Endgültig löschen"
@@ -369,6 +370,7 @@ wiki:
       being_edited: "Jemand bearbeitet diese Seite: Benennen Sie sie in der Bearbeitungsansicht um."
       conflict: "Die Seite wurde inzwischen geändert: Laden Sie neu und versuchen Sie es erneut."
       page_gone: "Diese Seite wurde inzwischen archiviert oder gelöscht: Laden Sie die Seite neu."
+      forbidden_subtree: "„%title%“ hat Unterseiten, die Sie nicht sehen oder löschen dürfen: Nichts wurde in den Papierkorb verschoben."
       denied: "Sie dürfen dies auf dieser Seite nicht tun."
   # 2.12.0 (preview.enabled): the hover preview card.
   preview:
@@ -404,6 +406,8 @@ wiki:
       forbidden_space: "Das darfst du in diesem Wiki nicht."
       forbidden_parent: "Du darfst keine Seiten unter „%title%“ verschieben."
       forbidden_root: "Du darfst keine Seiten auf die oberste Ebene verschieben."
+      forbidden_subtree: "„%title%“ hat Unterseiten, die Sie nicht sehen oder löschen dürfen: Nichts wurde gelöscht."
+      rate_limited: "Zu viele Sammelaktionen in kurzer Zeit: Warten Sie einen Moment und versuchen Sie es erneut."
       invalid_parent: "„%title%“ ist ausgewählt oder liegt unter einer ausgewählten Seite: wähle eine andere übergeordnete Seite."
       conflict: "Die Auswahl hat sich inzwischen geändert: nichts wurde geändert. Lade neu und versuche es erneut."
   # 1.45: favourites, recently viewed pages and backlinks.

@@ -26,6 +26,7 @@ nowo_wiki:
         # 2.12 (opt-in): multi-select in the tree (Ctrl / Cmd / Shift + click, Space) and bulk Move / Archive /
         # Delete / Export.
         multi_select: true
+        bulk_rate_limiter: limiter.wiki_tree_bulk
     # 1.39: page and space icons through the IconSelector picker, emoji allowed (stored as emoji:<grapheme>). The demo
     # draws icons with UiKit's Bootstrap Icons set, so the allowed prefix is bi.
     space_icon:

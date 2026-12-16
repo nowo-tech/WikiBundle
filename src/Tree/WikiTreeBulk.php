@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tree;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Nowo\TransactionContract\TransientStorageFailure;
@@ -29,6 +30,8 @@ use Nowo\WikiBundle\Service\WikiPageTreeBuilder;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Trash\WikiTrashSubTreeRefusedException;
+use Nowo\WikiBundle\Trash\WikiTrashTakeRule;
 use Nowo\WikiBundle\ValueObject\Uuid;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -175,6 +178,47 @@ final readonly class WikiTreeBulk
                 throw new WikiTreeBulkRefusedException('forbidden', $page);
             }
         }
+        if ($action === WikiTreeBulkAction::Delete) {
+            $this->checkSubtrees($user, $space, $pages);
+        }
+    }
+
+    /**
+     * Audit ZLF-I-1: a delete takes the whole sub-tree of each page, so every active sub-page must pass
+     * {@see self::deleteRule()} (the trash asks it again under the lock, archived pages included).
+     *
+     * @param list<WikiPage> $pages the selection
+     *
+     * @throws WikiTreeBulkRefusedException `forbidden_subtree` naming the selected page whose sub-tree holds a page the
+     *                                      person may not see or delete (that page is never named)
+     */
+    private function checkSubtrees(UserInterface $user, WikiSpace $space, array $pages): void
+    {
+        $children = [];
+        foreach ($this->pages->findActiveBySpace($space) as $candidate) {
+            $parentId = $candidate->getParent()?->getId();
+            if ($parentId !== null) {
+                $children[$parentId][] = $candidate;
+            }
+        }
+        $rule = $this->deleteRule($user, $space);
+        foreach ($pages as $page) {
+            // A parent cycle ends the walk (each page is visited once).
+            $seen  = [$page->getId() => true];
+            $queue = [$page];
+            while ($queue !== []) {
+                $node = array_shift($queue);
+                foreach ($children[$node->getId()] ?? [] as $child) {
+                    if (!isset($seen[$child->getId()])) {
+                        $seen[$child->getId()] = true;
+                        if (!$rule($child)) {
+                            throw new WikiTreeBulkRefusedException('forbidden_subtree', $page);
+                        }
+                        $queue[] = $child;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -300,6 +344,9 @@ final readonly class WikiTreeBulk
             throw new WikiTreeBulkRefusedException(in_array($exception->reason, ['too_deep', 'cycle'], true) ? $exception->reason : 'conflict');
         } catch (WikiPageArchivedException|WikiPageNotFoundException) {
             throw new WikiTreeBulkRefusedException('conflict');
+        } catch (WikiTrashSubTreeRefusedException $exception) {
+            // A sub-page changed between the check and the space lock (moved in, hidden): the same refusal as the check.
+            throw new WikiTreeBulkRefusedException('forbidden_subtree', $exception->root);
         }
 
         return $targets;
@@ -313,14 +360,69 @@ final readonly class WikiTreeBulk
      */
     private function writeAll(UserInterface $user, WikiSpace $space, WikiTreeBulkAction $action, array $targets, ?WikiPage $parent, string $operation, array $scope, DateTimeImmutable $now): bool
     {
+        // Audit ZLF-L-1: a move or a delete takes the space lock and reads the tree once for the whole selection.
+        match ($action) {
+            // @igor-ignore - The mover is stateless: moveMany() writes the tree rows under the space lock, nothing is kept.
+            WikiTreeBulkAction::Move => $this->mover?->moveMany($targets, $parent, self::LAST, $user, $this->moveScopes($targets, $scope)),
+            // @igor-ignore - The trash is stateless: deleteMany() writes the deletions under the space lock, nothing is kept.
+            WikiTreeBulkAction::Delete => $this->trash?->deleteMany($targets, $user, $this->deleteRule($user, $space)),
+            default                    => $this->archiveAll($user, $targets),
+        };
         $total = count($targets);
         foreach ($targets as $at => $page) {
-            $title = $page->getTitle();
-            $this->write($user, $action, $page, $parent, $scope);
-            $this->deferral->dispatch($this->dispatcher, new WikiTreeBulkActionEvent($operation, $action, $space->getId(), $page->getId(), $title, $at + 1, $total, $user, $now, $action === WikiTreeBulkAction::Move ? $parent?->getId() : null), WikiEvents::PAGE_BULK_ACTION);
+            $this->deferral->dispatch($this->dispatcher, new WikiTreeBulkActionEvent($operation, $action, $space->getId(), $page->getId(), $page->getTitle(), $at + 1, $total, $user, $now, $action === WikiTreeBulkAction::Move ? $parent?->getId() : null), WikiEvents::PAGE_BULK_ACTION);
         }
 
         return true;
+    }
+
+    /**
+     * Archives every page, each under its row lock. Audit ZLF-L-2: a page another request archived (or put in the
+     * trash) between the check and the lock would be a silent no-op counted as done: it refuses the whole action as
+     * `conflict` instead (rolled back, no event).
+     *
+     * @param list<WikiPage> $targets
+     *
+     * @throws WikiTreeBulkRefusedException `conflict`
+     */
+    private function archiveAll(UserInterface $user, array $targets): void
+    {
+        foreach ($targets as $page) {
+            $current = $this->runner->attach($page);
+            if (!$this->runner->lockEntity($current) || $current->isArchived()) {
+                throw new WikiTreeBulkRefusedException('conflict');
+            }
+            // @igor-ignore - The page service is stateless: archive() writes the page row under its lock.
+            $this->pageService?->archive($current, $user);
+        }
+    }
+
+    /**
+     * The scope of each move: what the person sees and the parent they were allowed to take the page out of.
+     *
+     * @param list<WikiPage> $targets
+     * @param array<string, true> $scope
+     *
+     * @return array<string, WikiPageMoveScope>
+     */
+    private function moveScopes(array $targets, array $scope): array
+    {
+        $scopes = [];
+        foreach ($targets as $page) {
+            $scopes[$page->getId()] = new WikiPageMoveScope($scope, $page->getParent()?->getId());
+        }
+
+        return $scopes;
+    }
+
+    /**
+     * Audit ZLF-I-1: the deletion rule of the person ({@see WikiTrashTakeRule}).
+     *
+     * @return Closure(WikiPage): bool
+     */
+    private function deleteRule(UserInterface $user, WikiSpace $space): Closure
+    {
+        return WikiTrashTakeRule::of($this->guard, $user, $space);
     }
 
     /**
@@ -347,6 +449,11 @@ final readonly class WikiTreeBulk
         try {
             $report = $this->exporter->export($space, $dir, $format, static fn (array $candidates): array => array_values(array_filter($candidates, static fn (WikiPage $candidate): bool => isset($taken[$candidate->getId()]))));
             $this->archives->createZipFromDirectory($dir, $zip);
+            // Audit ZLF-I-6: the controller deletes the file after sending it; a download the client aborted (or a fatal
+            // error) skips that, so the helper also removes it when the process ends and, in worker mode, at its reset
+            // between requests.
+            // @igor-ignore - WikiArchiveHelper implements ResetInterface: its pending removals are cleared at every reset.
+            $this->archives->removeAtShutdown($zip);
         } catch (Throwable $exception) {
             // @codeCoverageIgnoreStart
             if (is_file($zip)) {
@@ -386,21 +493,6 @@ final readonly class WikiTreeBulk
         if (!$this->accessChecker->canEdit($user) || !$this->guard->isGranted($user, WikiAction::Edit, $space, $parent)) {
             throw new WikiTreeBulkRefusedException('forbidden_parent', $parent);
         }
-    }
-
-    /**
-     * @param array<string, true> $scope ids of the pages the person may read (a move's scope)
-     */
-    private function write(UserInterface $user, WikiTreeBulkAction $action, WikiPage $page, ?WikiPage $parent, array $scope): void
-    {
-        match ($action) {
-            // @igor-ignore - The mover is stateless: move() writes the tree rows under the space lock, nothing is kept.
-            WikiTreeBulkAction::Move => $this->mover?->move($page, $parent, self::LAST, $user, new WikiPageMoveScope($scope, $page->getParent()?->getId())),
-            // @igor-ignore - The page service is stateless: archive() writes the page row under its lock.
-            WikiTreeBulkAction::Archive => $this->pageService?->archive($page, $user),
-            // @igor-ignore - The trash is stateless: delete() writes the deletion under the space lock.
-            default => $this->trash?->delete($page, $user),
-        };
     }
 
     /**

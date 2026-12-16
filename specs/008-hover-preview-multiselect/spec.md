@@ -83,6 +83,20 @@ the page body, and multi-select in the page tree with bulk Move, Archive, Delete
 - `tree.multi_select` needs `tree.context_menu` (its confirm dialog conventions); a container build fails otherwise.
 - Stimulus is bundled into `wiki.js` (its own application, started only on a page with a wiki controller).
 
+## Independent audit ZLF (2026-12-16)
+
+- **ZLF-L-1**: a bulk move or delete takes the space lock and reads the tree once (`WikiPageMover::moveMany()`,
+  `WikiTrashService::deleteMany()`); the bulk route needs `tree.bulk_rate_limiter` (429 + `Retry-After`).
+- **ZLF-L-2**: an archive re-reads each page under its row lock; one archived meanwhile refuses the whole action (409
+  `CONFLICT_001`, no event).
+- **ZLF-I-1**: a delete (bulk, tree menu, page view) takes only sub-trees whose every page the person may read and
+  delete (`Trash\WikiTrashTakeRule`, the REST API's `$mayTake` rule); else 403 `forbidden_subtree` / an error message,
+  the blocking sub-page never named.
+- **ZLF-I-3**: a preview across wikis also needs the wiki among the reader's wikis (`WikiReadableSpaces`).
+- **ZLF-I-4**: mentions are marked only with a host person card provider.
+- **ZLF-I-6**: the bulk body is read up to 64 KiB + 1 from the stream; the export ZIP is also removed at shutdown /
+  the archive helper's reset (an aborted download).
+
 ## Code inventory
 
 | Source file | Requirement IDs |
@@ -100,6 +114,7 @@ the page body, and multi-select in the page tree with bulk Move, Archive, Delete
 | `Tree/WikiTreeBulk.php` | FR-BULK-002 / 003 / 004 / 005 / 006 |
 | `Tree/WikiTreeBulkAction.php` | FR-BULK-001 |
 | `Tree/WikiTreeBulkRefusedException.php` | FR-BULK-002 / 003 |
+| `Trash/WikiTrashTakeRule.php` | FR-BULK-003 (ZLF-I-1) |
 | `Resources/assets/src/wiki-preview.ts` | FR-PREVIEW-007 |
 | `Resources/assets/src/wiki-tree-select.ts` | FR-BULK-007 |
-| Changed: `Controller/WikiManageController.php`, `DependencyInjection/Configuration.php`, `DependencyInjection/WikiExtension.php`, `Event/WikiEvents.php`, `Markdown/WikiRenderFrame.php`, `Markdown/WikiRevisionBodyRenderer.php`, `Routing/WikiRouteLoader.php`, `Service/WikiPageService.php`, `Trash/WikiTrashService.php`, `Twig/WikiHtmlTwigExtension.php`, `Resources/config/services.yaml`, `Resources/views/manage/page_view.html.twig`, `Resources/views/manage/_tree_menu.html.twig`, `Resources/assets/src/wiki.ts`, `Resources/assets/src/wiki.css`, `Resources/public/wiki.css`, `Resources/public/wiki.js`, `Resources/translations/*.yaml` | FR-PREVIEW-001..007, FR-BULK-001..007 |
+| Changed: `Controller/WikiManageController.php`, `DependencyInjection/Configuration.php`, `DependencyInjection/WikiExtension.php`, `Event/WikiEvents.php`, `Markdown/WikiRenderFrame.php`, `Markdown/WikiRevisionBodyRenderer.php`, `Routing/WikiRouteLoader.php`, `Service/WikiPageService.php`, `Service/WikiPageMover.php`, `Trash/WikiTrashService.php`, `Trash/WikiTrashSubTreeRefusedException.php`, `Controller/WikiTreeController.php`, `Controller/WikiTrashController.php`, `Preview/WikiPagePreviewService.php`, `Twig/WikiHtmlTwigExtension.php`, `Resources/config/services.yaml`, `Resources/views/manage/page_view.html.twig`, `Resources/views/manage/_tree_menu.html.twig`, `Resources/assets/src/wiki.ts`, `Resources/assets/src/wiki.css`, `Resources/public/wiki.css`, `Resources/public/wiki.js`, `Resources/translations/*.yaml` | FR-PREVIEW-001..007, FR-BULK-001..007 |

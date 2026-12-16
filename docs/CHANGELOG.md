@@ -371,8 +371,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deletes (to the trash) or exports (ZIP) the selection — all or nothing, at most `tree.max_batch` (default 100)
   pages. Every page is checked again on the server; a page the person may read but not act on refuses the action and
   is named. One new event `nowo_wiki.page.bulk_action` (`WikiTreeBulkActionEvent`) per page after the commit. Route
-  `space_tree_bulk`. See [USAGE › Tree multi-select](USAGE.md#tree-multi-select-212).
-- Translations: `wiki.preview.*` and `wiki.tree_bulk.*` in every bundle locale.
+  `space_tree_bulk`, limited per user by the required `tree.bulk_rate_limiter` (429 with `Retry-After`). A move or a
+  delete takes the wiki's lock and reads the tree once for the whole selection (`WikiPageMover::moveMany()`,
+  `WikiTrashService::deleteMany()`). See [USAGE › Tree multi-select](USAGE.md#tree-multi-select-212).
+- Translations: `wiki.preview.*`, `wiki.tree_bulk.*`, `wiki.tree_menu.error.forbidden_subtree` and
+  `wiki.trash.delete_refused` in every bundle locale.
 
 ### Changed (2.12.0, Unreleased)
 
@@ -381,7 +384,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outer wiki transaction they now fire after its commit, never for a rolled-back write. Alone, they fire as before.
 - `WikiRevisionBodyRenderer` gains `bodyWithLinks()` (the body and the page links the render resolved);
   `WikiRenderFrame` gains `pageLinks()`. `WikiTrashService` gains an optional last constructor parameter `$deferral`;
-  `WikiManageController` an optional last `$treeMaxBatch`.
+  `WikiManageController` optional last `$treeMaxBatch` and `$personCards`. `WikiTrashSubTreeRefusedException` gains
+  an optional `$root` (the deleted page the refused page belongs to).
+
+### Fixed (2.12.0, Unreleased)
+
+- **Delete no longer takes sub-pages the user cannot see or delete (audit ZLF-I-1).** The tree menu's Delete and the
+  page view's Delete moved the page with its whole sub-tree to the trash, sub-pages hidden from the user included
+  (uncounted). They now follow the REST API's rule (`$mayTake`, new `Trash\WikiTrashTakeRule`): every page of the
+  deletion — archived sub-pages included, checked under the wiki's lock — must be readable by the user and deletable
+  by them, else nothing is deleted (the tree answers 403 `forbidden_subtree`; the page view shows
+  `wiki.trash.delete_refused`). The blocking sub-page is never named. The bulk Delete of 2.12.0 follows the same rule.
 
 ## [2.11.0] - 2026-12-15
 

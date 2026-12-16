@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Move this page to the trash?"
     delete_confirm_message: "“%title%” and its sub-pages go to the trash. You can restore them from there."
     deleted: "“%title%” and its sub-pages were moved to the trash."
+    delete_refused: "“%title%” has sub-pages you may not see or delete: nothing was moved to the trash."
     restore: "Restore"
     restored: "“%title%” was restored with its sub-pages."
     purge: "Delete for good"
@@ -369,6 +370,7 @@ wiki:
       being_edited: "Someone is editing this page: rename it from the edit view."
       conflict: "The page changed meanwhile: reload and try again."
       page_gone: "This page was archived or deleted meanwhile: reload the page."
+      forbidden_subtree: "“%title%” has sub-pages you may not see or delete: nothing was moved to the trash."
       denied: "You may not do this on this page."
   # 2.12.0 (preview.enabled): the hover preview card.
   preview:
@@ -404,6 +406,8 @@ wiki:
       forbidden_space: "You may not do this in this wiki."
       forbidden_parent: "You may not move pages under “%title%”."
       forbidden_root: "You may not move pages to the top level."
+      forbidden_subtree: "“%title%” has sub-pages you may not see or delete: nothing was deleted."
+      rate_limited: "Too many bulk actions in a short time: wait a moment and try again."
       invalid_parent: "“%title%” is selected or below a selected page: choose another parent."
       conflict: "The selection changed meanwhile: nothing was changed. Reload and try again."
   # 1.45: favourites, recently viewed pages and backlinks.

@@ -25,6 +25,9 @@ use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
+use Nowo\WikiBundle\Preview\WikiPersonCard;
+use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
+use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRevisionRepository;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
@@ -43,6 +46,8 @@ use Nowo\WikiBundle\Tests\Support\WikiControllerContainerBuilder;
 use Nowo\WikiBundle\Ui\WikiNewPageMenu;
 use Nowo\WikiBundle\Ui\WikiTreeMenu;
 use Nowo\WikiBundle\Util\WikiSlugger;
+use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -458,8 +463,19 @@ final class WikiManageControllerNewPageTest extends TestCase
     /** 2.12.0 (preview.enabled): the page view gets the preview URL templates and the render's page links. */
     public function testThePreviewVariablesOfThePageView(): void
     {
-        $this->controller(preview: true)->viewPage('eng', 'run');
-        self::assertSame(['page_url' => '/generated/nowo_wiki_page_preview', 'person_url' => '/generated/nowo_wiki_person_preview', 'links' => []], $this->twig->context['wiki_preview']);
+        // Audit ZLF-I-4: without a host person card provider (the null one, or none) mentions are not marked.
+        foreach ([null, new WikiPersonCards()] as $people) {
+            $this->controller(preview: true, people: $people)->viewPage('eng', 'run');
+            self::assertSame(['page_url' => '/generated/nowo_wiki_page_preview', 'person_url' => '', 'people' => false, 'links' => []], $this->twig->context['wiki_preview']);
+        }
+        $host = new WikiPersonCards(new class implements WikiPersonCardProviderInterface {
+            public function card(WikiUserRef $viewer, string $handle, WikiSpaceSnapshot $space): ?WikiPersonCard
+            {
+                return null;
+            }
+        });
+        $this->controller(preview: true, people: $host)->viewPage('eng', 'run');
+        self::assertSame(['page_url' => '/generated/nowo_wiki_page_preview', 'person_url' => '/generated/nowo_wiki_person_preview', 'people' => true, 'links' => []], $this->twig->context['wiki_preview']);
 
         $this->controller()->viewPage('eng', 'run');
         self::assertArrayNotHasKey('wiki_preview', $this->twig->context);
@@ -571,7 +587,7 @@ final class WikiManageControllerNewPageTest extends TestCase
      * @param (Closure(WikiAction, WikiSpace, ?WikiPage): bool)|null $decide
      * @param list<WikiSpace>|null $spaces
      */
-    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false, bool $bulk = false, bool $export = false, bool $preview = false): WikiManageController
+    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false, bool $bulk = false, bool $export = false, bool $preview = false, ?WikiPersonCards $people = null): WikiManageController
     {
         $repository = new DoctrineOrmWikiPageRepository($this->em);
         $revisions  = new DoctrineOrmWikiPageRevisionRepository($this->em);
@@ -635,6 +651,7 @@ final class WikiManageControllerNewPageTest extends TestCase
             pageIconField: $iconField,
             treeContextMenu: $menu,
             treeMaxBatch: 7,
+            personCards: $people,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $this->user, ['twig' => $this->twig]);
 

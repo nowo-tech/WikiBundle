@@ -50,6 +50,7 @@ use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiAiAssistantInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
+use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\QuickAccess\WikiViewerScope;
@@ -208,6 +209,7 @@ final class WikiManageController extends AbstractController
      * @param WikiReadableSpaces|null $readableSpaces 1.45: the per-view scope of those lists (null = all three off)
      * @param WikiRenderedRevisionDiff|null $renderedDiff 1.45: the rendered Compare (`history.rendered_diff`; null = the line diff)
      * @param int $treeMaxBatch 2.12.0 `tree.max_batch`: most pages of one bulk action of the tree (`tree.multi_select`)
+     * @param WikiPersonCards|null $personCards 2.12.0 (preview.enabled): whether mentions get a person preview
      */
     public function __construct(
         private readonly WikiAccessCheckerInterface $accessChecker,
@@ -263,6 +265,7 @@ final class WikiManageController extends AbstractController
         private readonly ?RemoteDialogResponder $remoteDialogs = null,
         private readonly ?WikiSpaceAccessEvents $accessEvents = null,
         private readonly int $treeMaxBatch = WikiTreeBulk::MAX_BATCH,
+        private readonly ?WikiPersonCards $personCards = null,
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -479,9 +482,12 @@ final class WikiManageController extends AbstractController
         $content = $this->revisionBody($revision, $links);
         // 2.12.0 (preview.enabled): the hover preview of page links and mentions in the body.
         if (isset($this->routes['page_preview'], $this->routes['person_preview'])) {
+            // Audit ZLF-I-4: mentions are marked only when a host provider answers person cards.
+            $people               = $this->personCards instanceof WikiPersonCards && $this->personCards->enabled();
             $vars['wiki_preview'] = [
                 'page_url'   => $this->generateUrl($this->routes['page_preview']['name'], ['spaceSlug' => $space->getSlug(), 'pageId' => '__ID__']),
-                'person_url' => $this->generateUrl($this->routes['person_preview']['name'], ['spaceSlug' => $space->getSlug(), 'handle' => '__HANDLE__']),
+                'person_url' => $people ? $this->generateUrl($this->routes['person_preview']['name'], ['spaceSlug' => $space->getSlug(), 'handle' => '__HANDLE__']) : '',
+                'people'     => $people,
                 'links'      => $links,
             ];
         }

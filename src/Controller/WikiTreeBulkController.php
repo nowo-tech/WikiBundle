@@ -30,6 +30,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException;
+use Symfony\Component\RateLimiter\RateLimit;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -41,9 +43,12 @@ use function count;
 use function is_array;
 use function is_string;
 use function json_decode;
+use function max;
 use function preg_match;
 use function str_starts_with;
+use function stream_get_contents;
 use function strlen;
+use function time;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -59,13 +64,15 @@ use const JSON_THROW_ON_ERROR;
  * | `export` | `format` (`notion`, else the default Markdown layout) | the ZIP archive |
  * | `parents` | — | `{parents: [{id, label, depth}], root}` (the "Move to…" choices) |
  *
- * Every request asks a firewall-trusted user (403), the same origin (403), a JSON body of at most {@see self::MAX_BODY}
- * bytes (415 / 400), the tree's CSRF token of the wiki ({@see WikiTreeController::csrfTokenId()}, 403) and 1 to
+ * Every request asks a firewall-trusted user (403), the same origin (403), the per-user rate limiter (429 with
+ * `Retry-After`), a JSON body of at most {@see self::MAX_BODY} bytes (415 / 400; no more is read), the tree's CSRF token of the wiki ({@see WikiTreeController::csrfTokenId()}, 403) and 1 to
  * `tree.max_batch` page ids (400 / 422 `too_many`). The server never trusts the list: every id is read again
  * ({@see WikiTreeBulk}). All or nothing:
  *
  * - a page that is missing, archived, of another wiki or not readable: 404 `not_found`, **never named**;
  * - a page the person may read but not act on: 403 `forbidden` with `page` and `title` (the first such page);
+ * - a delete whose sub-tree holds a page the person may not see or delete: 403 `forbidden_subtree` naming the selected
+ *   page (never the sub-page);
  * - a move under a selected page: 422 `invalid_parent`; the tree's own refusals (depth, cycle): 422;
  * - a change by another request meanwhile, or a lock conflict (REQ-RUNTIME-003): 409 with `X-Conflict-Code`
  *   (`CONFLICT_001` and `Retry-After`: nothing was written; {@see WikiConflictAnswer}).
@@ -80,12 +87,16 @@ final class WikiTreeBulkController extends AbstractController
     /** A page id as the browser may send it (the service compares it with the stored id byte for byte). */
     private const ID = '/^[A-Za-z0-9-]{1,36}$/';
 
+    /** Prefix of the rate limiter key (per user). */
+    private const LIMITER_KEY = 'nowo_wiki_tree_bulk:';
+
     /** Headers of every answer: never cached. */
     private const NO_STORE = ['Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff'];
 
     /**
      * @param WikiTreeBulk|null $bulk the bulk actions (null: `tree.multi_select` off, 404)
      * @param int $maxBatch `tree.max_batch`
+     * @param RateLimiterFactory|null $rateLimiter per-user limiter (`tree.bulk_rate_limiter`, required with the feature)
      */
     public function __construct(
         private readonly WikiSpaceGuard $spaceGuard,
@@ -94,6 +105,7 @@ final class WikiTreeBulkController extends AbstractController
         private readonly ?WikiTokenGuard $tokenGuard = null,
         private readonly ?TranslatorInterface $translator = null,
         private readonly ?WikiConflictAnswer $conflicts = null,
+        private readonly ?RateLimiterFactory $rateLimiter = null,
     ) {
     }
 
@@ -113,6 +125,11 @@ final class WikiTreeBulkController extends AbstractController
         $origin = $request->headers->get('Origin');
         if ($origin !== null ? $origin !== $request->getSchemeAndHttpHost() : $request->headers->get('Sec-Fetch-Site', 'same-origin') !== 'same-origin') {
             throw new AccessDeniedHttpException('Cross-origin request refused.');
+        }
+        // Audit ZLF-L-1: each action locks and writes up to tree.max_batch pages; limited per user before any work.
+        $limit = $this->rateLimiter?->create(self::LIMITER_KEY . $user->getUserIdentifier())->consume();
+        if ($limit instanceof RateLimit && !$limit->isAccepted()) {
+            return new JsonResponse(['error' => 'rate_limited', 'message' => $this->trans('wiki.tree_bulk.error.rate_limited')], Response::HTTP_TOO_MANY_REQUESTS, self::NO_STORE + ['Retry-After' => (string) max(1, $limit->getRetryAfter()->getTimestamp() - time())]);
         }
         $space = $this->spaceGuard->requireSpace($user, $spaceSlug);
         $body  = $this->body($request);
@@ -212,6 +229,8 @@ final class WikiTreeBulkController extends AbstractController
             'forbidden_parent' => $this->answer(Response::HTTP_FORBIDDEN, 'forbidden', $page instanceof WikiPage
                 ? $this->trans('wiki.tree_bulk.error.forbidden_parent', ['%title%' => $page->getTitle()])
                 : $this->trans('wiki.tree_bulk.error.forbidden_root'), $page),
+            // Audit ZLF-I-1: the selected page is named, never the sub-page that blocks it (it may be hidden).
+            'forbidden_subtree' => $this->answer(Response::HTTP_FORBIDDEN, 'forbidden_subtree', $this->trans('wiki.tree_bulk.error.forbidden_subtree', ['%title%' => $page?->getTitle() ?? '']), $page),
             'invalid_parent'    => $this->answer(Response::HTTP_UNPROCESSABLE_ENTITY, 'invalid_parent', $this->trans('wiki.tree_bulk.error.invalid_parent', ['%title%' => $page?->getTitle() ?? ''])),
             'too_deep', 'cycle' => $this->answer(Response::HTTP_UNPROCESSABLE_ENTITY, $refusal->reason, $this->trans('wiki.tree.error.' . $refusal->reason)),
             default             => $this->conflict(),
@@ -277,7 +296,9 @@ final class WikiTreeBulkController extends AbstractController
         if (!str_starts_with((string) $request->headers->get('Content-Type'), 'application/json')) {
             throw new UnsupportedMediaTypeHttpException('JSON expected.');
         }
-        $content = $request->getContent();
+        // Audit ZLF-I-6: at most MAX_BODY + 1 bytes are read from the stream, whatever the client sends.
+        $stream  = $request->getContent(true);
+        $content = (string) stream_get_contents($stream, self::MAX_BODY + 1);
         if (strlen($content) > self::MAX_BODY) {
             throw new BadRequestHttpException('Body too large.');
         }

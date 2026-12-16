@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Mover esta página para o lixo?"
     delete_confirm_message: "«%title%» e as suas subpáginas vão para o lixo. Pode restaurá-las a partir dali."
     deleted: "«%title%» e as suas subpáginas foram movidas para o lixo."
+    delete_refused: "«%title%» tem subpáginas que não pode ver ou eliminar: nada foi movido para o lixo."
     restore: "Restaurar"
     restored: "«%title%» foi restaurada com as suas subpáginas."
     purge: "Eliminar definitivamente"
@@ -369,6 +370,7 @@ wiki:
       being_edited: "Alguém está a editar esta página: mude o nome na vista de edição."
       conflict: "A página mudou entretanto: recarregue e tente de novo."
       page_gone: "Esta página foi arquivada ou eliminada entretanto: recarregue a página."
+      forbidden_subtree: "«%title%» tem subpáginas que não pode ver ou eliminar: nada foi movido para o lixo."
       denied: "Não pode fazer isto nesta página."
   # 2.12.0 (preview.enabled): the hover preview card.
   preview:
@@ -404,6 +406,8 @@ wiki:
       forbidden_space: "Não pode fazer isto nesta wiki."
       forbidden_parent: "Não pode mover páginas para baixo de «%title%»."
       forbidden_root: "Não pode mover páginas para o nível superior."
+      forbidden_subtree: "«%title%» tem subpáginas que não pode ver ou eliminar: nada foi eliminado."
+      rate_limited: "Demasiadas ações em massa em pouco tempo: aguarde um momento e tente novamente."
       invalid_parent: "«%title%» está selecionada ou abaixo de uma página selecionada: escolha outra página principal."
       conflict: "A seleção mudou entretanto: nada foi alterado. Recarregue e tente novamente."
   # 1.45: favourites, recently viewed pages and backlinks.

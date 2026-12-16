@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Spostare questa pagina nel cestino?"
     delete_confirm_message: "«%title%» e le sue sottopagine finiscono nel cestino. Potrai ripristinarle da lì."
     deleted: "«%title%» e le sue sottopagine sono state spostate nel cestino."
+    delete_refused: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato spostato nel cestino."
     restore: "Ripristina"
     restored: "«%title%» è stata ripristinata con le sue sottopagine."
     purge: "Elimina definitivamente"
@@ -369,6 +370,7 @@ wiki:
       being_edited: "Qualcuno sta modificando questa pagina: rinominala dalla vista di modifica."
       conflict: "La pagina è cambiata nel frattempo: ricarica e riprova."
       page_gone: "Questa pagina è stata archiviata o eliminata nel frattempo: ricarica la pagina."
+      forbidden_subtree: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato spostato nel cestino."
       denied: "Non puoi farlo su questa pagina."
   # 2.12.0 (preview.enabled): the hover preview card.
   preview:
@@ -404,6 +406,8 @@ wiki:
       forbidden_space: "Non puoi farlo in questo wiki."
       forbidden_parent: "Non puoi spostare pagine sotto «%title%»."
       forbidden_root: "Non puoi spostare pagine al livello superiore."
+      forbidden_subtree: "«%title%» ha sottopagine che non puoi vedere o eliminare: nulla è stato eliminato."
+      rate_limited: "Troppe azioni multiple in poco tempo: attendi un momento e riprova."
       invalid_parent: "«%title%» è selezionata o sotto una pagina selezionata: scegli un'altra pagina padre."
       conflict: "La selezione è cambiata nel frattempo: non è stato cambiato nulla. Ricarica e riprova."
   # 1.45: favourites, recently viewed pages and backlinks.

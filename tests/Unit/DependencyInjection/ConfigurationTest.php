@@ -426,7 +426,7 @@ final class ConfigurationTest extends TestCase
     public function testTreeDefaults(): void
     {
         $defaults = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User']]);
-        self::assertSame(['enabled' => false, 'context_menu' => false, 'multi_select' => false, 'max_batch' => 100, 'max_depth' => 10, 'state_store' => null, 'default_expanded' => 'current_path'], $defaults['tree']);
+        self::assertSame(['enabled' => false, 'context_menu' => false, 'multi_select' => false, 'max_batch' => 100, 'bulk_rate_limiter' => null, 'max_depth' => 10, 'state_store' => null, 'default_expanded' => 'current_path'], $defaults['tree']);
         // 2.12.0: the hover preview and the bulk / preview routes.
         self::assertSame(['enabled' => false, 'rate_limiter' => null, 'excerpt_length' => 200], $defaults['preview']);
         self::assertSame('/tools/wiki/spaces/{spaceSlug}/tree/bulk/{action}', $defaults['routes']['space_tree_bulk']['path']);

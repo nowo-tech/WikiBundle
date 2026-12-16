@@ -70,6 +70,7 @@ use Nowo\WikiBundle\Command\WikiSpaceRecoverOwnerCommand;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
+use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Controller\WikiPreviewController;
 use Nowo\WikiBundle\Controller\WikiTreeBulkController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
@@ -1906,17 +1907,21 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      *
      * @param array<string, mixed> $config processed configuration
      *
-     * @throws LogicException with multi_select on and the tree's context menu off
+     * @throws LogicException with multi_select on and the tree's context menu off, or without a rate limiter
      */
     private function registerTreeBulk(ContainerBuilder $container, array $config): void
     {
-        /** @var array{enabled: bool, multi_select: bool, max_batch: int, context_menu: mixed} $tree */
+        /** @var array{enabled: bool, multi_select: bool, max_batch: int, bulk_rate_limiter: string|null, context_menu: mixed} $tree */
         $tree = $config['tree'];
         if (!$tree['multi_select']) {
             return;
         }
         if (!$this->literalBool($tree['context_menu'], 'tree.context_menu')) {
             throw new LogicException('nowo_wiki.tree.multi_select needs nowo_wiki.tree.context_menu: true (the bulk actions use its confirm and "Move to…" dialogs).');
+        }
+        // Audit ZLF-L-1: every bulk action takes locks and writes up to tree.max_batch pages; limited per user.
+        if (!is_string($tree['bulk_rate_limiter']) || $tree['bulk_rate_limiter'] === '') {
+            throw new LogicException('nowo_wiki.tree.multi_select needs a rate limiter: set tree.bulk_rate_limiter to the service id of a Symfony RateLimiterFactory (e.g. limiter.wiki_tree_bulk from framework.rate_limiter.wiki_tree_bulk: {policy: sliding_window, limit: 30, interval: "1 minute"}). It limits the bulk actions of the tree per user.');
         }
         $pagination = $config['pagination'];
         $container->setDefinition(WikiTreeBulk::class, (new Definition(WikiTreeBulk::class))
@@ -1935,7 +1940,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$maxTreePages', is_array($pagination) && is_int($pagination['max_tree_pages'] ?? null) ? $pagination['max_tree_pages'] : 500));
         $container->getDefinition(WikiTreeBulkController::class)
             ->setArgument('$bulk', new Reference(WikiTreeBulk::class))
-            ->setArgument('$maxBatch', $tree['max_batch']);
+            ->setArgument('$maxBatch', $tree['max_batch'])
+            ->setArgument('$rateLimiter', new Reference($tree['bulk_rate_limiter']));
     }
 
     /**
@@ -1966,6 +1972,10 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             $container->setDefinition(NullWikiPersonCardProvider::class, new Definition(NullWikiPersonCardProvider::class));
             $container->setAlias(WikiPersonCardProviderInterface::class, NullWikiPersonCardProvider::class);
         }
+        // Audit ZLF-I-3: a preview across wikis needs the wiki among the reader's own (the quick-access scope).
+        if (!$container->hasDefinition(WikiReadableSpaces::class)) {
+            $this->registerReadableSpaces($container);
+        }
         $container->setDefinition(WikiPagePreviewService::class, (new Definition(WikiPagePreviewService::class))
             ->setArgument('$pages', new Reference(WikiPageRepositoryInterface::class))
             ->setArgument('$guard', new Reference(WikiSpaceGuard::class))
@@ -1974,9 +1984,12 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$sanitizer', new Reference(WikiHtmlSanitizerInterface::class))
             ->setArgument('$renderContext', new Reference(WikiRenderContext::class))
             ->setArgument('$tenants', new Reference(WikiLinkTenantResolverInterface::class))
-            ->setArgument('$excerptLength', $preview['excerpt_length']));
+            ->setArgument('$excerptLength', $preview['excerpt_length'])
+            ->setArgument('$readableSpaces', new Reference(WikiReadableSpaces::class)));
         $container->setDefinition(WikiPersonCards::class, (new Definition(WikiPersonCards::class))
             ->setArgument('$provider', new Reference(WikiPersonCardProviderInterface::class)));
+        $container->getDefinition(WikiManageController::class)
+            ->setArgument('$personCards', new Reference(WikiPersonCards::class));
         $container->getDefinition(WikiPreviewController::class)
             ->setArgument('$previews', new Reference(WikiPagePreviewService::class))
             ->setArgument('$people', new Reference(WikiPersonCards::class))

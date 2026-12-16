@@ -62,6 +62,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Throwable;
 use ZipArchive;
 
@@ -316,26 +318,87 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertNotNull($response->headers->get('X-Conflict-Code'));
     }
 
+    public function testAnArchiveByAnotherRequestMeanwhileIsAConflictForTheWholeSelection(): void
+    {
+        // Audit ZLF-L-2: Runbooks was archived by another request after the check (this request still reads it active).
+        $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = ? WHERE id = ?', ['2026-12-16 10:00:00', $this->run->getId()]);
+
+        $response = $this->controller()->bulk($this->post(['pages' => [$this->guide->getId(), $this->run->getId()]]), 'eng', 'archive');
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('CONFLICT_001', $response->headers->get('X-Conflict-Code'));
+        self::assertSame(['conflict', 'CONFLICT_001'], [$this->json($response)['error'], $this->json($response)['code']]);
+        self::assertNull($this->archivedAt($this->guide));
+        self::assertSame([], $this->events);
+    }
+
+    public function testTheBulkRouteIsRateLimitedPerUser(): void
+    {
+        $limiter    = new RateLimiterFactory(['id' => 'bulk', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 minute'], new InMemoryStorage());
+        $controller = $this->controller(limiter: $limiter);
+
+        self::assertSame(200, $controller->bulk($this->post(['pages' => [$this->guide->getId()]]), 'eng', 'parents')->getStatusCode());
+        $limited = $controller->bulk($this->post(['pages' => [$this->guide->getId()]]), 'eng', 'archive');
+        self::assertSame(429, $limited->getStatusCode());
+        self::assertSame(['error' => 'rate_limited', 'message' => 'wiki.tree_bulk.error.rate_limited'], $this->json($limited));
+        self::assertGreaterThanOrEqual(1, (int) $limited->headers->get('Retry-After'));
+        self::assertSame('no-store, private', $limited->headers->get('Cache-Control'));
+        self::assertFalse($this->guide->isArchived());
+    }
+
+    public function testTheBodyIsReadUpToTheLimitOnly(): void
+    {
+        $body    = '{"pages":["' . $this->guide->getId() . '"],"_token":"' . str_repeat(' ', WikiTreeBulkController::MAX_BODY) . '"}';
+        $request = $this->raw($body);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->controller()->bulk($request, 'eng', 'archive');
+    }
+
     // --- delete -----------------------------------------------------------------------------------------------------
 
     public function testDeleteCountsThenMovesTheTopMostPagesToTheTrash(): void
     {
+        $child      = $this->page('Child', $this->guide);
         $controller = $this->controller();
+        $ids        = [$this->run->getId(), $this->guide->getId(), $child->getId()];
 
-        $preview = $controller->bulk($this->post(['pages' => [$this->ops->getId(), $this->run->getId(), $this->guide->getId()], 'preview' => true]), 'eng', 'delete');
-        // Operations + Runbooks (Secret is hidden: uncounted) + Guide; Runbooks is under Operations (taken once).
-        self::assertSame(['delete', 3, [$this->ops->getId(), $this->guide->getId()]], [$this->json($preview)['action'], $this->json($preview)['count'], $this->json($preview)['pages']]);
+        $preview = $controller->bulk($this->post(['pages' => $ids, 'preview' => true]), 'eng', 'delete');
+        // Runbooks + Guide + Child; Child is under Guide (taken once).
+        self::assertSame(['delete', 3, [$this->run->getId(), $this->guide->getId()]], [$this->json($preview)['action'], $this->json($preview)['count'], $this->json($preview)['pages']]);
         self::assertSame('wiki.tree_bulk.delete_confirm', $this->json($preview)['message']);
         self::assertSame([], $this->bulkEvents());
 
-        $response = $controller->bulk($this->post(['pages' => [$this->ops->getId(), $this->run->getId(), $this->guide->getId()]]), 'eng', 'delete');
+        $response = $controller->bulk($this->post(['pages' => $ids]), 'eng', 'delete');
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(3, $this->json($response)['count']);
         self::assertCount(2, $this->bulkEvents());
-        // One trash batch per top-most page; each batch holds the page and its sub-tree (Secret included).
+        self::assertCount(2, array_filter($this->events, static fn (array $event): bool => $event[0] === WikiEvents::PAGE_TRASHED));
+        // One trash batch per top-most page, written under one space lock.
         $entries = $this->em->getRepository(WikiTrashEntry::class)->findAll();
-        self::assertCount(4, $entries);
+        self::assertCount(3, $entries);
         self::assertCount(2, array_unique(array_map(static fn (WikiTrashEntry $entry): string => $entry->getBatchId(), $entries)));
+        self::assertTrue($child->isArchived());
+    }
+
+    public function testDeleteRefusesASubTreeWithPagesThePersonMayNotSeeOrDelete(): void
+    {
+        // Audit ZLF-I-1: Secret (under Operations) is hidden; up to 2.11 it went to the trash with its parent, uncounted.
+        foreach ([true, false] as $preview) {
+            $response = $this->controller()->bulk($this->post(['pages' => [$this->guide->getId(), $this->ops->getId()], 'preview' => $preview]), 'eng', 'delete');
+            self::assertSame(403, $response->getStatusCode());
+            self::assertSame(['error' => 'forbidden_subtree', 'message' => 'wiki.tree_bulk.error.forbidden_subtree', 'page' => $this->ops->getId(), 'title' => 'Operations'], $this->json($response));
+        }
+
+        // A sub-page that is archived is read by the trash under the space lock only: the same refusal from there.
+        $old = $this->page('Old', $this->guide);
+        $this->service->archive($old);
+        $locked = $this->controller(denyOn: [WikiAction::Delete, $old])->bulk($this->post(['pages' => [$this->guide->getId()]]), 'eng', 'delete');
+        self::assertSame(403, $locked->getStatusCode());
+        self::assertSame(['forbidden_subtree', $this->guide->getId()], [$this->json($locked)['error'], $this->json($locked)['page']]);
+        self::assertFalse($this->guide->isArchived());
+        self::assertSame([], $this->em->getRepository(WikiTrashEntry::class)->findAll());
+        self::assertSame([], $this->bulkEvents());
     }
 
     // --- move -------------------------------------------------------------------------------------------------------
@@ -462,6 +525,34 @@ final class WikiTreeBulkControllerTest extends TestCase
     }
 
     // --- the service on its own ------------------------------------------------------------------------------------
+
+    public function testTheServicesTakeEmptyListsAsNothingToDo(): void
+    {
+        $repository = new DoctrineOrmWikiPageRepository($this->em);
+        self::assertSame([], (new WikiTrashService($repository, new DoctrineOrmWikiTrashRepository($this->em), $repository, new EventDispatcher()))->deleteMany([]));
+        self::assertSame([], (new WikiPageMover($repository, $repository))->moveMany([], null, 0));
+    }
+
+    public function testTheExportArchiveIsRemovedEvenIfTheDownloadNeverEnds(): void
+    {
+        $archives = new WikiArchiveHelper();
+        $bulk     = new WikiTreeBulk(
+            new DoctrineOrmWikiPageRepository($this->em),
+            $this->guard(),
+            $this->access(),
+            new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0),
+            new WikiEventDeferral(),
+            new EventDispatcher(),
+            exporter: $this->exporter(),
+            archives: $archives,
+        );
+
+        $result = $bulk->export($this->user, $this->space, [$this->guide], WikiInterchangeFormat::Notion);
+        self::assertFileExists($result['path']);
+        // Audit ZLF-I-6: an aborted download skips deleteFileAfterSend(); the helper's reset (worker) or shutdown removes it.
+        $archives->reset();
+        self::assertFileDoesNotExist($result['path']);
+    }
 
     public function testTheServiceSelectsAPageOnce(): void
     {
@@ -687,12 +778,14 @@ final class WikiTreeBulkControllerTest extends TestCase
         int $maxDepth = 10,
         ?Closure $onLock = null,
         int $maxTreePages = 500,
+        ?RateLimiterFactory $limiter = null,
     ): WikiTreeBulkController {
         $controller = new WikiTreeBulkController(
             $this->guard($denyOn),
             $this->bulk($roles, $denyOn, $export, pageService: $pageService ?? true, maxDepth: $maxDepth, onLock: $onLock, maxTreePages: $maxTreePages),
             $maxBatch,
             $trusted ? null : new WikiTokenGuard(new RequestStack([new Request()])),
+            rateLimiter: $limiter,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $this->user);
 

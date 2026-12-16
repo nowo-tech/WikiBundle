@@ -18,10 +18,12 @@ use Nowo\WikiBundle\LinkPicker\WikiLinkTenantResolverInterface;
 use Nowo\WikiBundle\Markdown\Milkdown\MilkdownWikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiRenderContext;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
+use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Preview\WikiPagePreviewService;
 use Nowo\WikiBundle\Preview\WikiPersonCard;
 use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
+use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
@@ -42,7 +44,9 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
+use Symfony\Component\Security\Core\User\UserInterface;
 
+use function in_array;
 use function json_decode;
 use function str_repeat;
 
@@ -150,6 +154,9 @@ final class WikiPreviewControllerTest extends TestCase
         yield 'no tenant port' => ['sibling', 'eng', 'no-tenants'];
         yield 'archived wiki' => ['sibling', 'eng', 'archived-wiki'];
         yield 'trashed wiki' => ['sibling', 'eng', 'trashed-wiki'];
+        // Audit ZLF-I-3: a same-tenant wiki the reader may view but that is not one of their wikis, or no such list.
+        yield 'not one of the reader\'s wikis' => ['sibling', 'eng', 'not-member'];
+        yield 'no readable spaces' => ['sibling', 'eng', 'no-readable-spaces'];
     }
 
     /**
@@ -174,7 +181,7 @@ final class WikiPreviewControllerTest extends TestCase
             'page'     => $this->page->getId(),
             default    => $which,
         };
-        $controller = $this->controller(sibling: $variant !== 'no-sibling', list: $variant !== 'no-list', tenants: $variant !== 'no-tenants');
+        $controller = $this->controller(sibling: $variant !== 'no-sibling', list: $variant !== 'no-list', tenants: $variant !== 'no-tenants', member: $variant !== 'not-member', readable: $variant !== 'no-readable-spaces');
 
         $expected = $controller->page($this->request(), 'eng', self::MISSING);
         $actual   = $controller->page($this->request(), $slug, $id);
@@ -286,6 +293,29 @@ final class WikiPreviewControllerTest extends TestCase
         return $page;
     }
 
+    /** The reader's wikis (the tenant / team resolver): all three, or without the sibling wiki. */
+    private function memberships(bool $member): WikiSpaceAccessResolverInterface
+    {
+        $spaces = $member ? [$this->space, $this->sibling, $this->foreign] : [$this->space, $this->foreign];
+
+        return new class($spaces) implements WikiSpaceAccessResolverInterface {
+            /** @param list<WikiSpace> $spaces */
+            public function __construct(private readonly array $spaces)
+            {
+            }
+
+            public function listSpacesForUser(UserInterface $user): array
+            {
+                return $this->spaces;
+            }
+
+            public function canAccessSpace(UserInterface $user, WikiSpace $space): bool
+            {
+                return in_array($space, $this->spaces, true);
+            }
+        };
+    }
+
     private function guard(bool $sibling = true): WikiSpaceGuard
     {
         return new WikiSpaceGuard(
@@ -295,7 +325,7 @@ final class WikiPreviewControllerTest extends TestCase
         );
     }
 
-    private function controller(bool $user = true, bool $trusted = true, int $limit = 100, bool $sibling = true, bool $list = true, bool $tenants = true): WikiPreviewController
+    private function controller(bool $user = true, bool $trusted = true, int $limit = 100, bool $sibling = true, bool $list = true, bool $tenants = true, bool $member = true, bool $readable = true): WikiPreviewController
     {
         $guard  = $this->guard($sibling);
         $access = $this->createStub(WikiAccessCheckerInterface::class);
@@ -314,6 +344,7 @@ final class WikiPreviewControllerTest extends TestCase
             new WikiHtmlSanitizer(),
             new WikiRenderContext(),
             $tenants ? $tenantPort : null,
+            readableSpaces: $readable ? new WikiReadableSpaces($access, $this->memberships($member), new CallbackSpaceAccessChecker(fn (WikiAction $action, WikiSpace $space, ?WikiPage $page): bool => $sibling || $space !== $this->sibling), $tenantPort) : null,
         );
         $people = new WikiPersonCards(new class implements WikiPersonCardProviderInterface {
             public function card(WikiUserRef $viewer, string $handle, WikiSpaceSnapshot $space): ?WikiPersonCard

@@ -13,3 +13,6 @@
 - [x] T008 Configuration, DI, translations (de, en, es, fr, it, nl, pt)
 - [x] T009 Tests: denied / missing parity, cross-tenant, partial-forbidden refusal, CSRF, rollback without events, TS
 - [x] T010 Docs: USAGE, CONFIGURATION, SECURITY, UPGRADING, CHANGELOG
+- [x] T011 Audit ZLF fixes: one lock per batch + bulk rate limiter (L-1), archive no-op conflict (L-2), delete rule for
+      hidden / undeletable sub-pages in bulk and single Delete (I-1), reader's wikis for cross-wiki previews (I-3), no
+      mention marks with the null provider (I-4), body read cap and aborted-download ZIP removal (I-6)

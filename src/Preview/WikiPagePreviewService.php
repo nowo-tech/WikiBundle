@@ -14,12 +14,14 @@ use Nowo\WikiBundle\Markdown\WikiRenderContext;
 use Nowo\WikiBundle\Markdown\WikiViewerMarkdownRendererInterface;
 use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\WikiSnapshots;
+use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Search\WikiPlainText;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Symfony\Component\Security\Core\User\UserInterface;
 
+use function in_array;
 use function max;
 use function mb_strlen;
 use function mb_substr;
@@ -33,8 +35,8 @@ use function rtrim;
  * Null — which the endpoint answers exactly like a missing page — for an id that is not a page id (any byte that
  * differs from the stored id), a missing, archived or trashed page, a page of an archived or trashed space, a page the
  * reader may not read with every ancestor ({@see WikiSpaceGuard::isPageReadable()}), and a page of another wiki unless
- * both wikis are of the **same tenant** ({@see WikiLinkTenantResolverInterface}, the same non-null key) and the reader
- * may read that wiki too. The wiki the preview is asked from must be readable too, and the reader must pass the
+ * both wikis are of the **same tenant** ({@see WikiLinkTenantResolverInterface}, the same non-null key) and that wiki is
+ * one of the reader's wikis they may read ({@see WikiReadableSpaces}: the tenant / team resolver's list and View). The wiki the preview is asked from must be readable too, and the reader must pass the
  * general list gate.
  *
  * The excerpt is the plain text ({@see WikiPlainText::fromHtml()}) of the **reader's own render** of the current
@@ -53,6 +55,7 @@ final readonly class WikiPagePreviewService
 
     /**
      * @param int $excerptLength `preview.excerpt_length`
+     * @param WikiReadableSpaces|null $readableSpaces the reader's spaces (audit ZLF-I-3; null: no preview across wikis)
      */
     public function __construct(
         private WikiPageRepositoryInterface $pages,
@@ -63,6 +66,7 @@ final readonly class WikiPagePreviewService
         private WikiRenderContext $renderContext,
         private ?WikiLinkTenantResolverInterface $tenants = null,
         private int $excerptLength = self::EXCERPT_LENGTH,
+        private ?WikiReadableSpaces $readableSpaces = null,
     ) {
     }
 
@@ -106,7 +110,8 @@ final readonly class WikiPagePreviewService
     }
 
     /**
-     * The page's own wiki, or a readable wiki of the same tenant (never across tenants: a null key matches nothing).
+     * The page's own wiki, or a readable wiki of the same tenant that is one of the reader's wikis
+     * ({@see WikiReadableSpaces}; never across tenants: a null key matches nothing).
      */
     private function inReach(UserInterface $user, WikiSpace $from, WikiSpace $space): bool
     {
@@ -117,7 +122,10 @@ final readonly class WikiPagePreviewService
 
         return $tenant !== null
             && $this->tenants?->tenantOf(WikiSnapshots::space($space)) === $tenant
-            && $this->guard->isGranted($user, WikiAction::View, $space);
+            && $this->guard->isGranted($user, WikiAction::View, $space)
+            // Audit ZLF-I-3: and one of the reader's own wikis (the tenant / team resolver's list), as the quick-access lists.
+            && $this->readableSpaces instanceof WikiReadableSpaces
+            && in_array($space->getId(), $this->readableSpaces->forView($user, $from)->spaceIds(), true);
     }
 
     private function excerpt(WikiPage $page): string

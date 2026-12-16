@@ -25,6 +25,8 @@ use Nowo\WikiBundle\Security\WikiTokenGuard;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
 use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Trash\WikiTrashSubTreeRefusedException;
+use Nowo\WikiBundle\Trash\WikiTrashTakeRule;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
 use Nowo\WikiBundle\User\WikiUserId;
@@ -101,7 +103,8 @@ final class WikiTrashController extends AbstractController
     }
 
     /**
-     * Moves the page and its sub-pages to the trash, then back to the space.
+     * Moves the page and its sub-pages to the trash, then back to the space. 2.12.0 (audit ZLF-I-1): refused (an error
+     * message, back to the page) when a sub-page is one the user may not see or delete.
      *
      * @throws NotFoundHttpException without the trash, or for a page that is missing, archived or not readable
      * @throws AccessDeniedHttpException without the rights or a valid token
@@ -123,10 +126,18 @@ final class WikiTrashController extends AbstractController
         }
 
         try {
-            $trash->delete($page, $user);
+            // 2.12.0 (audit ZLF-I-1): every page of the deletion must be readable and deletable by the user.
+            $trash->delete($page, $user, WikiTrashTakeRule::of($this->spaceGuard, $user, $space));
         } catch (WikiPageArchivedException) {
             // 1.41: another request put it in the trash meanwhile; the trash lists that deletion.
             throw new NotFoundHttpException('Page not found.');
+        } catch (WikiTrashSubTreeRefusedException) {
+            // The sub-page that blocks it is never named (it may be one the user cannot see).
+            $this->flash('error', new TranslatableMessage('wiki.trash.delete_refused', ['%title%' => $page->getTitle()], WikiPages::DOMAIN));
+
+            return isset($this->routes['page_view'])
+                ? $this->redirectToRoute($this->routes['page_view']['name'], ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()])
+                : $this->redirectToRoute($this->routes['space']['name'], ['spaceSlug' => $space->getSlug()]);
         }
         $this->flash('success', new TranslatableMessage('wiki.trash.deleted', ['%title%' => $page->getTitle()], WikiPages::DOMAIN));
 

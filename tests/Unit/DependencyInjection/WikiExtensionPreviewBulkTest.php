@@ -15,6 +15,7 @@ use Nowo\WikiBundle\Preview\NullWikiPersonCardProvider;
 use Nowo\WikiBundle\Preview\WikiPagePreviewService;
 use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
+use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\Tree\WikiTreeBulk;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -64,6 +65,10 @@ final class WikiExtensionPreviewBulkTest extends TestCase
         self::assertSame(WikiPagePreviewService::class, (string) $controller->getArgument('$previews'));
         self::assertSame(WikiPersonCards::class, (string) $controller->getArgument('$people'));
         self::assertSame('limiter.wiki_preview', (string) $controller->getArgument('$rateLimiter'));
+        // Audit ZLF-I-3 / ZLF-I-4: the reader's wikis for previews across wikis; the page view asks whether mentions are marked.
+        self::assertTrue($container->hasDefinition(WikiReadableSpaces::class));
+        self::assertSame(WikiReadableSpaces::class, (string) $container->getDefinition(WikiPagePreviewService::class)->getArgument('$readableSpaces'));
+        self::assertSame(WikiPersonCards::class, (string) $container->getDefinition(WikiManageController::class)->getArgument('$personCards'));
     }
 
     public function testAHostPersonCardProviderAndTenantPortWin(): void
@@ -93,7 +98,7 @@ final class WikiExtensionPreviewBulkTest extends TestCase
     public function testMultiSelectWiresTheBulkService(): void
     {
         $container = $this->load([
-            'tree'          => ['enabled' => true, 'context_menu' => true, 'multi_select' => true, 'max_batch' => 25],
+            'tree'          => ['enabled' => true, 'context_menu' => true, 'multi_select' => true, 'max_batch' => 25, 'bulk_rate_limiter' => 'limiter.wiki_tree_bulk'],
             'import_export' => ['enabled' => true],
         ]);
 
@@ -107,12 +112,20 @@ final class WikiExtensionPreviewBulkTest extends TestCase
         $controller = $container->getDefinition(WikiTreeBulkController::class);
         self::assertSame(WikiTreeBulk::class, (string) $controller->getArgument('$bulk'));
         self::assertSame(25, $controller->getArgument('$maxBatch'));
+        self::assertSame('limiter.wiki_tree_bulk', (string) $controller->getArgument('$rateLimiter'));
         self::assertSame(25, $container->getParameter('nowo_wiki.tree.max_batch'));
         self::assertSame('%nowo_wiki.tree.max_batch%', $container->getDefinition(WikiManageController::class)->getArgument('$treeMaxBatch'));
 
-        $plain = $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true], 'import_export' => ['enabled' => false]]);
+        $plain = $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true, 'bulk_rate_limiter' => 'limiter.x'], 'import_export' => ['enabled' => false]]);
         self::assertNull($plain->getDefinition(WikiTreeBulk::class)->getArgument('$exporter'));
         self::assertNull($plain->getDefinition(WikiTreeBulk::class)->getArgument('$archives'));
+    }
+
+    public function testMultiSelectNeedsARateLimiter(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('tree.bulk_rate_limiter');
+        $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true]]);
     }
 
     public function testMultiSelectNeedsTheContextMenu(): void

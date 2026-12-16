@@ -96,6 +96,7 @@ wiki:
     delete_confirm_title: "Mettre cette page à la corbeille ?"
     delete_confirm_message: "« %title% » et ses sous-pages vont à la corbeille. Vous pourrez les restaurer depuis celle-ci."
     deleted: "« %title% » et ses sous-pages ont été mises à la corbeille."
+    delete_refused: "« %title% » a des sous-pages que vous ne pouvez pas voir ou supprimer : rien n’a été mis à la corbeille."
     restore: "Restaurer"
     restored: "« %title% » a été restaurée avec ses sous-pages."
     purge: "Supprimer définitivement"
@@ -369,6 +370,7 @@ wiki:
       being_edited: "Quelqu’un modifie cette page : renommez-la depuis la vue d’édition."
       conflict: "La page a changé entre-temps : rechargez et réessayez."
       page_gone: "Cette page a été archivée ou supprimée entre-temps : rechargez la page."
+      forbidden_subtree: "« %title% » a des sous-pages que vous ne pouvez pas voir ou supprimer : rien n’a été mis à la corbeille."
       denied: "Vous ne pouvez pas faire cela sur cette page."
   # 2.12.0 (preview.enabled): the hover preview card.
   preview:
@@ -404,6 +406,8 @@ wiki:
       forbidden_space: "Vous ne pouvez pas faire cela dans ce wiki."
       forbidden_parent: "Vous ne pouvez pas déplacer des pages sous « %title% »."
       forbidden_root: "Vous ne pouvez pas déplacer des pages au premier niveau."
+      forbidden_subtree: "« %title% » a des sous-pages que vous ne pouvez pas voir ou supprimer : rien n’a été supprimé."
+      rate_limited: "Trop d’actions groupées en peu de temps : patientez un instant et réessayez."
       invalid_parent: "« %title% » est sélectionnée ou sous une page sélectionnée : choisissez un autre parent."
       conflict: "La sélection a changé entre-temps : rien n’a été modifié. Rechargez et réessayez."
   # 1.45: favourites, recently viewed pages and backlinks.

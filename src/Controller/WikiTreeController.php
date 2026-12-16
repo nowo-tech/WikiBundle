@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Controller;
 
+use Closure;
 use JsonException;
 use Nowo\WikiBundle\Collaboration\WikiCollabService;
 use Nowo\WikiBundle\Entity\WikiPage;
@@ -32,6 +33,8 @@ use Nowo\WikiBundle\Service\WikiRevisionConflictException;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Trash\WikiTrashSubTreeRefusedException;
+use Nowo\WikiBundle\Trash\WikiTrashTakeRule;
 use Nowo\WikiBundle\Ui\WikiPages;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -351,8 +354,9 @@ final class WikiTreeController extends AbstractController
 
     /**
      * 1.41: Delete (`trash.enabled`): the page and its sub-pages go to the trash in one deletion, as the page view's
-     * Delete. `$preview` writes nothing and answers the count and the confirmation sentence. The count holds the pages
-     * the user may read (as the trash list, audit DO-I2): sub-pages hidden from them go too, uncounted.
+     * Delete. `$preview` writes nothing and answers the count and the confirmation sentence. 2.12.0 (audit ZLF-I-1): a
+     * sub-tree holding a page the user may not see or delete refuses the deletion (403 `forbidden_subtree`, that page
+     * never named); up to 2.11 such hidden sub-pages went to the trash too, uncounted.
      */
     private function delete(UserInterface $user, WikiSpace $space, WikiPage $page, bool $preview): JsonResponse
     {
@@ -362,6 +366,12 @@ final class WikiTreeController extends AbstractController
         if (!$this->accessChecker->canArchive($user) || !$this->spaceGuard->isGranted($user, WikiAction::Delete, $space, $page)) {
             throw new AccessDeniedHttpException('Access denied.');
         }
+        // 2.12.0 (audit ZLF-I-1): every page of the deletion must be readable and deletable by the user (the trash asks the
+        // rule again under the space lock, archived sub-pages included); the blocking sub-page is never named.
+        $rule = WikiTrashTakeRule::of($this->spaceGuard, $user, $space);
+        if (!$this->subtreePasses($space, $page, $rule)) {
+            return $this->forbiddenSubtree($page);
+        }
         $count  = $this->readableSubtreeCount($user, $space, $page);
         $params = ['%title%' => $page->getTitle(), '%count%' => $count - 1];
         if ($preview) {
@@ -369,10 +379,12 @@ final class WikiTreeController extends AbstractController
         }
         try {
             // @igor-ignore - WikiTrashService is stateless: delete() writes the deletion under the space lock.
-            $this->trash->delete($page, $user);
+            $this->trash->delete($page, $user, $rule);
         } catch (WikiPageArchivedException) {
             // Another request put the page in the trash between the read and the lock.
             return $this->pageGone();
+        } catch (WikiTrashSubTreeRefusedException) {
+            return $this->forbiddenSubtree($page);
         }
 
         return new JsonResponse(['page' => $page->getId(), 'count' => $count, 'message' => $this->trans('wiki.tree_menu.deleted', $params)], Response::HTTP_OK, self::NO_STORE);
@@ -510,6 +522,45 @@ final class WikiTreeController extends AbstractController
     }
 
     /** 410: the page left between the read and the write (archived, trashed or deleted meanwhile). */
+    /**
+     * Whether every active sub-page of the page passes the deletion rule.
+     *
+     * @param Closure(WikiPage): bool $rule
+     */
+    private function subtreePasses(WikiSpace $space, WikiPage $page, Closure $rule): bool
+    {
+        $children = [];
+        foreach ($this->pageRepository->findActiveBySpace($space) as $candidate) {
+            $parentId = $candidate->getParent()?->getId();
+            if ($parentId !== null) {
+                $children[$parentId][] = $candidate;
+            }
+        }
+        // A parent cycle ends the walk (each page is visited once).
+        $seen  = [$page->getId() => true];
+        $queue = [$page];
+        while ($queue !== []) {
+            $node = array_shift($queue);
+            foreach ($children[$node->getId()] ?? [] as $child) {
+                if (!isset($seen[$child->getId()])) {
+                    $seen[$child->getId()] = true;
+                    if (!$rule($child)) {
+                        return false;
+                    }
+                    $queue[] = $child;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /** 403: the page's sub-tree holds a page the user may not see or delete (never named). */
+    private function forbiddenSubtree(WikiPage $page): JsonResponse
+    {
+        return new JsonResponse(['error' => 'forbidden_subtree', 'message' => $this->trans('wiki.tree_menu.error.forbidden_subtree', ['%title%' => $page->getTitle()])], Response::HTTP_FORBIDDEN, self::NO_STORE);
+    }
+
     private function pageGone(): JsonResponse
     {
         return $this->refusal(Response::HTTP_GONE, 'page_gone', 'wiki.tree_menu.error.page_gone');

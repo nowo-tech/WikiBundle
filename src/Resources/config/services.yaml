@@ -366,6 +366,7 @@ services:
         tags: ['controller.service_arguments', 'container.service_subscriber']
         arguments:
             $bulk: null
+            $rateLimiter: null
             $translator: '@?translator'
             $conflicts: '@Nowo\WikiBundle\Transaction\WikiConflictAnswer'
 

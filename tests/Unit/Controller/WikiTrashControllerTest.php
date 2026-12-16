@@ -13,6 +13,7 @@ use Nowo\UiKitBundle\View\ShowPage;
 use Nowo\WikiBundle\Controller\WikiTrashController;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Entity\WikiTrashEntry;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
@@ -52,6 +53,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use Throwable;
 
 use function array_column;
+use function array_diff_key;
 use function array_map;
 use function sort;
 
@@ -121,6 +123,30 @@ final class WikiTrashControllerTest extends TestCase
         $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = NULL WHERE id = ?', [$this->ops->getId()]);
         $this->ops->unarchive();
         $this->assertThrows(NotFoundHttpException::class, fn (): RedirectResponse => $controller->delete($this->post(WikiTrashController::deleteTokenId($this->ops)), 'eng', 'ops'));
+    }
+
+    public function testDeleteRefusesASubTreeWithAPageTheUserMayNotSeeOrDelete(): void
+    {
+        // Audit ZLF-I-1: Runbooks is hidden from the user (then: may not be deleted by them); up to 2.11 it went too.
+        $rules = [
+            static fn (WikiAction $a, WikiSpace $s, ?WikiPage $p): bool => $a !== WikiAction::View || $p?->getSlug() !== 'run',
+            static fn (WikiAction $a, WikiSpace $s, ?WikiPage $p): bool => $a !== WikiAction::Delete || $p?->getSlug() !== 'run',
+        ];
+        foreach ($rules as $at => $decide) {
+            $routes     = $at === 0 ? null : array_diff_key(PageFixtures::routes(), ['page_view' => true]) + ['space_trash' => ['path' => '/t', 'name' => 'nowo_wiki_space_trash']];
+            $controller = $this->controller(decide: $decide, routes: $routes);
+            $response   = $controller->delete($this->post(WikiTrashController::deleteTokenId($this->ops)), 'eng', 'ops');
+            self::assertInstanceOf(RedirectResponse::class, $response);
+            /** @var RequestStack $stack */
+            $stack = $this->container->get('request_stack');
+            /** @var FlashBagAwareSessionInterface $session */
+            $session = $stack->getSession();
+            $message = $session->getFlashBag()->get('error')[0] ?? null;
+            self::assertInstanceOf(TranslatableMessage::class, $message);
+            self::assertSame(['wiki.trash.delete_refused', ['%title%' => 'Operations']], [$message->getMessage(), $message->getParameters()]);
+        }
+        self::assertFalse($this->ops->isArchived() || $this->run->isArchived());
+        self::assertSame([], $this->em->getRepository(WikiTrashEntry::class)->findAll());
     }
 
     public function testDeleteRefusals(): void

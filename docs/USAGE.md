@@ -1909,7 +1909,10 @@ layout). At most `tree.max_batch` pages per action.
 Every action is **all or nothing**: the server reads every page again, and if one of them is gone or hidden from you
 nothing is done (generic message); if you may read it but not act on it, nothing is done and that page is named (and
 focused in the tree). A move or a delete of a page and one of its sub-pages takes the upper page (the sub-page comes
-with it); an archive takes every selected page. A bulk delete makes one trash entry per top-most page.
+with it); an archive takes every selected page. A bulk delete makes one trash entry per top-most page. A delete is
+refused when a selected page has a sub-page you may not see or delete (the selected page is named, never that
+sub-page), as the single Delete since 2.12. A page that another person archived or moved meanwhile refuses the whole
+action with a conflict (reload and try again). The actions are limited per user (`tree.bulk_rate_limiter`).
 
 Each page of a bulk action dispatches `nowo_wiki.page.bulk_action` (`Nowo\WikiBundle\Event\WikiTreeBulkActionEvent`:
 `operationId` shared by the pages of one action, `action`, `spaceId`, `pageId`, `title`, `position` / `total`,
