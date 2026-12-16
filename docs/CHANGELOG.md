@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.13.0] - 2026-12-17](#2130---2026-12-17)
   - [Added (2.13.0, Unreleased)](#added-2130-unreleased)
   - [Changed (2.13.0, Unreleased)](#changed-2130-unreleased)
 - [[2.12.0] - 2026-12-16](#2120---2026-12-16)
@@ -359,6 +360,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+## [2.13.0] - 2026-12-17
 
 ### Added (2.13.0, Unreleased)
 
@@ -3566,7 +3569,7 @@ No application or config API changes. See [UPGRADING.md](UPGRADING.md).
 
 - HTML sanitized on every revision save; see [SECURITY.md](SECURITY.md).
 
-[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.13.0...HEAD
 [1.2.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.0.5...v1.1.0
