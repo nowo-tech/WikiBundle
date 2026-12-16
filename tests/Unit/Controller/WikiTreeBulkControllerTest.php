@@ -457,7 +457,8 @@ final class WikiTreeBulkControllerTest extends TestCase
 
         $root = $controller->bulk($this->post(['pages' => [$this->run->getId(), $drill->getId()], 'parent' => null]), 'eng', 'move');
         self::assertSame(200, $root->getStatusCode());
-        self::assertSame(['Operations', 'Guide', 'Hidden', 'Runbooks', 'Drills'], $this->childTitles(null));
+        // At the end of the siblings the user can see (Hidden is not readable and keeps its place last).
+        self::assertSame(['Operations', 'Guide', 'Runbooks', 'Drills', 'Hidden'], $this->childTitles(null));
     }
 
     public function testMoveUnderASelectedPageOrBelowOneIsInvalid(): void
