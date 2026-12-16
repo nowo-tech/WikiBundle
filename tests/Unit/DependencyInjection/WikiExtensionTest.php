@@ -7,9 +7,11 @@ namespace Nowo\WikiBundle\Tests\Unit\DependencyInjection;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\DoctrineExtension;
 use LogicException;
 use Nowo\BreadcrumbKitBundle\Event\BreadcrumbTrailBuiltEvent;
+use Nowo\MilkdownEditorBundle\Embed\EmbedProviderSourceInterface;
 use Nowo\MilkdownEditorBundle\Form\MilkdownEditorType;
 use Nowo\MilkdownEditorBundle\Markdown\MilkdownMarkdownRenderer;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\FilePreviewResolverInterface;
+use Nowo\MilkdownEditorBundle\ProfileRegistry;
 use Nowo\WikiBundle\Ai\NullWikiAiAssistant;
 use Nowo\WikiBundle\Ai\SymfonyAiWikiAssistant;
 use Nowo\WikiBundle\Ai\Tool\WikiKnowledgeSearchTool;
@@ -29,6 +31,9 @@ use Nowo\WikiBundle\DependencyInjection\Configuration;
 use Nowo\WikiBundle\DependencyInjection\WikiExtension;
 use Nowo\WikiBundle\Doctrine\WikiEntityManagerProvider;
 use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
+use Nowo\WikiBundle\Embed\WikiEmbedProviderRegistryInterface;
+use Nowo\WikiBundle\Embed\WikiEmbedResolver;
+use Nowo\WikiBundle\Embed\WikiMilkdownEmbedProviderRegistry;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryThinner;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
@@ -223,7 +228,14 @@ final class WikiExtensionTest extends TestCase
         // 1.28 (spec 212 B): previews need file_cards: card.
         self::assertNull($container->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$filePreviews'));
         self::assertNull($container->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$previewFrames'));
-        self::assertFalse($container->hasDefinition(WikiFilePreviewFrames::class));
+        // 2.13.0 (Milkdown 1.20): ::embed from the provider registry; its frames go through the frames service.
+        self::assertTrue($container->hasDefinition(WikiFilePreviewFrames::class));
+        self::assertSame(WikiEmbedResolver::class, (string) $container->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$embeds'));
+        self::assertSame(WikiFilePreviewFrames::class, (string) $container->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$embedFrames'));
+        self::assertSame(WikiMilkdownEmbedProviderRegistry::class, (string) $container->getAlias(WikiEmbedProviderRegistryInterface::class));
+        self::assertSame(WikiEmbedProviderRegistryInterface::class, (string) $container->getDefinition(WikiEmbedResolver::class)->getArgument('$registry'));
+        self::assertSame(ProfileRegistry::class, (string) $container->getDefinition(WikiMilkdownEmbedProviderRegistry::class)->getArgument('$profiles'));
+        self::assertSame(EmbedProviderSourceInterface::class, (string) $container->getDefinition(WikiMilkdownEmbedProviderRegistry::class)->getArgument('$source'));
 
         $sanitizer = $container->getDefinition(WikiHtmlSanitizer::class);
         self::assertSame(['details' => ['data-x', 'open'], 'summary' => []], $sanitizer->getArgument('$extraAllowedElements'));
@@ -255,7 +267,18 @@ final class WikiExtensionTest extends TestCase
             'editor'     => ['type' => 'milkdown', 'milkdown' => ['file_cards' => 'card', 'file_previews' => false]],
         ]], $off);
         self::assertNull($off->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$filePreviews'));
-        self::assertFalse($off->hasDefinition(WikiFilePreviewFrames::class));
+        self::assertNull($off->getDefinition(MilkdownWikiMarkdownRenderer::class)->getArgument('$previewFrames'));
+    }
+
+    public function testEmbedsNeedMilkdown120(): void
+    {
+        $container = new ContainerBuilder();
+        $method    = new ReflectionMethod(WikiExtension::class, 'registerEmbeds');
+
+        self::assertFalse($method->invoke(new WikiExtension(), $container, 'Missing\\EmbedProviders'));
+        self::assertFalse($container->hasDefinition(WikiEmbedResolver::class));
+        self::assertTrue($method->invoke(new WikiExtension(), $container));
+        self::assertTrue($container->hasDefinition(WikiEmbedResolver::class));
     }
 
     public function testMilkdownEditorNeedsTheMilkdownBundle(): void

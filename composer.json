@@ -69,7 +69,7 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.0",
         "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
-        "nowo-tech/milkdown-editor-bundle": "^1.18",
+        "nowo-tech/milkdown-editor-bundle": "^1.20",
         "nowo-tech/migrations-kit-bundle": "^2.8",
         "nowo-tech/phpstan-frankenphp": "^1.4",
         "phpstan/extension-installer": "^1.0",
@@ -129,7 +129,7 @@
         "nowo-tech/breadcrumb-kit-bundle": "^2.17: the current crumb named after the wiki page (nowo_wiki.web_ui.breadcrumb_current_label); optional, older versions are ignored.",
         "symfony/mercure-bundle": "Co-editing of Milkdown pages (nowo_wiki.collaboration): private Mercure updates and the subscriber cookie.",
         "symfony/rate-limiter": "Rate limits of the co-editing endpoints (nowo_wiki.collaboration.rate_limiter).",
-        "nowo-tech/milkdown-editor-bundle": "Milkdown editor for wiki pages (nowo_wiki.editor.type: milkdown, ^1.18): page links, mentions, icons, math and Mermaid, stable heading ids, section anchors and the link picker (editor.milkdown.link_picker).",
+        "nowo-tech/milkdown-editor-bundle": "Milkdown editor for wiki pages (nowo_wiki.editor.type: milkdown, ^1.18): page links, mentions, icons, math and Mermaid, stable heading ids, section anchors and the link picker (editor.milkdown.link_picker); ^1.20 for embeds (::embed from the provider registry).",
         "symfony/ai-bundle": "Ask questions about wiki pages with configurable AI agents and RAG tools.",
         "nowo-tech/html-to-word-bundle": "Export wiki pages to DOCX/PDF (phase 2).",
         "nowo-tech/translation-yaml-tools-bundle": "Translate wiki content across locales.",

@@ -251,6 +251,39 @@ by your own tenant. A wiki in `search.excluded_spaces` gets no candidates. See [
 `page_view.html.twig`, after `nowo_wiki_safe_html`), and links to a section read `Title › Section text` (section text
 from the linked page's top-level headings, only for pages the viewer may open).
 
+### Embeds (2.13)
+
+No `nowo_wiki` key: with `nowo-tech/milkdown-editor-bundle` **>= 1.20** the page view renders Milkdown's
+`::embed{provider=<name> id=<id>}` from the providers the editor offers. Configure them once, on Milkdown's default
+profile (or serve them at runtime through Milkdown's `EmbedProviderSourceInterface`):
+
+```yaml
+nowo_milkdown_editor:
+    profiles:
+        wiki:                                 # the default profile (default_profile)
+            embeds:
+                own_origins: ['https://wiki.example.com']   # your application's origins: never framed
+                providers:
+                    - name: youtube
+                      match: '^https://(?:www\.)?youtube\.com/watch\?v=([\w-]{11})'
+                      id: '[\w-]{11}'
+                      template: 'https://www.youtube-nocookie.com/embed/{id}'
+                      aspect: '16/9'
+                      title: 'Video'
+```
+
+- **Registry port.** `Nowo\WikiBundle\Embed\WikiEmbedProviderRegistryInterface::embedProviders(): array` returns the
+  raw provider entries (Milkdown's keys). The default, `WikiMilkdownEmbedProviderRegistry`, returns what Milkdown's
+  `EmbedProviderSourceInterface` answers for the default profile, else that profile's `embeds.providers`. Alias the
+  port to your own service when the page field uses another profile or your providers live elsewhere; every entry is
+  validated again (`EmbedProviders::fromUntrusted()`): invalid ones are dropped.
+- **Own origins.** The profile's `embeds.own_origins` and the origin of the current request are never framed (a
+  template on them is dropped), whatever the registry returns.
+- **CSP.** Add each provider's template origin, and only those, to `frame-src` (for example
+  `frame-src 'self' https://www.youtube-nocookie.com`). Never `*` or `https:` for embeds.
+- Without providers, or with Milkdown older than 1.20, nothing changes: `::embed` reads as text. See
+  [USAGE](USAGE.md#embeds-213) and [SECURITY](SECURITY.md#embeds-213).
+
 ## Page tree (1.14)
 
 ```yaml

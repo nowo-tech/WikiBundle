@@ -1,0 +1,5 @@
+# 2.3 (published_spaces): the anonymous public knowledge base, outside /tools/wiki.
+nowo_wiki_published:
+    resource: .
+    type: nowo_wiki_published
+    prefix: /kb

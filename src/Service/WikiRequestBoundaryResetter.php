@@ -24,7 +24,7 @@ use Symfony\Contracts\Service\ResetInterface;
  * `console.terminate` (long-running commands), and Messenger's `WorkerMessageHandledEvent` / `WorkerMessageFailedEvent`
  * (consumers). The Messenger events are subscribed by class name, so `symfony/messenger` stays optional.
  *
- * Cleared: {@see LegacyWikiSpaceAccessChecker}, {@see WikiAvatars}, {@see WikiFilePreviewFrames} (when file previews are
+ * Cleared: {@see LegacyWikiSpaceAccessChecker}, {@see WikiAvatars}, {@see WikiFilePreviewFrames} (when file previews or embeds
  * on), {@see WikiRenderContext} and {@see WikiEventDeferral}. Each one still implements
  * {@see ResetInterface} (`kernel.reset`) too.
  *

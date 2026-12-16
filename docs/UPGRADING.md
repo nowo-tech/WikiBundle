@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.13.0](#to-2130)
 - [To 2.12.0](#to-2120)
 - [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
@@ -167,6 +168,27 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.13.0
+
+```bash
+composer update nowo-tech/wiki-bundle nowo-tech/milkdown-editor-bundle
+php bin/console cache:clear
+php bin/console assets:install
+```
+
+**Additive.** No schema change, no new `nowo_wiki` key.
+
+- **Embeds** need MilkdownEditorBundle >= 1.20 and providers in Milkdown's default profile
+  (`nowo_milkdown_editor.profiles.<default>.embeds.providers`, plus `own_origins`) or in your Milkdown
+  `EmbedProviderSourceInterface`. Without them nothing changes. If the page field uses another profile, or your
+  providers live elsewhere, alias `Nowo\WikiBundle\Embed\WikiEmbedProviderRegistryInterface` to your own service.
+  See [CONFIGURATION](CONFIGURATION.md#embeds-213).
+- **CSP**: add each provider's template origin to `frame-src` (e.g. `https://www.youtube-nocookie.com`), and nothing
+  broader.
+- If you registered a Milkdown `DirectiveRendererInterface` for `embed`, the wiki no longer asks it (Milkdown >= 1.20):
+  move your providers to the registry instead.
+- Run `assets:install`: `wiki.css` has the embed box classes (`nowo-wiki-embed*`).
 
 ## To 2.12.0
 

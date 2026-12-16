@@ -6,6 +6,7 @@ namespace Nowo\WikiBundle\Markdown;
 
 use Nowo\WikiBundle\Attachment\WikiAttachmentReferenceFilter;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
+use Nowo\WikiBundle\Markdown\Milkdown\WikiFilePreviewFrames;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 
 /**
@@ -15,6 +16,9 @@ use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
  * Markdown revision rendered by a {@see WikiViewerMarkdownRendererInterface} (the Milkdown bridge) is rendered again
  * for the viewer — page links with the titles of pages they may read, mentions, host blocks — then sanitized and
  * stripped of attachment URLs of other spaces exactly like the stored cache. The result is never stored.
+ *
+ * 2.13.0: the render asks for embed frames ({@see WikiFilePreviewFrames::withEmbedFrames()}): an accepted `::embed` is a
+ * sandboxed frame once `nowo_wiki_safe_html` has put it back; the page view is the only place that does.
  */
 final readonly class WikiRevisionBodyRenderer
 {
@@ -24,12 +28,14 @@ final readonly class WikiRevisionBodyRenderer
      * @param WikiAttachmentReferenceFilter|null $attachmentFilter drops attachment URLs of other spaces
      * @param WikiRenderContext|null $renderContext 1.24: the render runs inside a frame naming the revision's space and
      *                                              page, for the bundle's and the host's resolvers
+     * @param WikiFilePreviewFrames|null $frames 2.13.0: the request's frames (embeds frame only inside this render)
      */
     public function __construct(
         private WikiMarkdownRendererInterface $renderer,
         private WikiHtmlSanitizerInterface $sanitizer,
         private ?WikiAttachmentReferenceFilter $attachmentFilter = null,
         private ?WikiRenderContext $renderContext = null,
+        private ?WikiFilePreviewFrames $frames = null,
     ) {
     }
 
@@ -58,11 +64,15 @@ final readonly class WikiRevisionBodyRenderer
             return ['html' => $revision->getContentHtml(), 'links' => []];
         }
 
-        $renderer       = $this->renderer;
-        $page           = $revision->getPage();
+        $renderer = $this->renderer;
+        $page     = $revision->getPage();
+        $frames   = $this->frames;
+        $render   = $frames instanceof WikiFilePreviewFrames
+            ? static fn (): string => $frames->withEmbedFrames(static fn (): string => $renderer->renderForViewer($markdown))
+            : static fn (): string => $renderer->renderForViewer($markdown);
         [$html, $links] = $this->renderContext instanceof WikiRenderContext
-            ? $this->renderContext->within($page->getSpace(), $page, static fn (WikiRenderFrame $frame): array => [$renderer->renderForViewer($markdown), $frame->pageLinks()])
-            : [$renderer->renderForViewer($markdown), []];
+            ? $this->renderContext->within($page->getSpace(), $page, static fn (WikiRenderFrame $frame): array => [$render(), $frame->pageLinks()])
+            : [$render(), []];
         $html = $this->sanitizer->sanitize($html);
 
         return [

@@ -14,6 +14,8 @@ use Nowo\MilkdownEditorBundle\Markdown\Directive\DirectiveRendererInterface;
 use Nowo\MilkdownEditorBundle\Markdown\FileCard;
 use Nowo\MilkdownEditorBundle\Markdown\Node\LeafDirective;
 use Nowo\UiKitBundle\Avatar\AvatarUrlPolicy;
+use Nowo\WikiBundle\Embed\WikiEmbedRenderer;
+use Nowo\WikiBundle\Embed\WikiEmbedResolver;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function implode;
@@ -51,6 +53,11 @@ use function trim;
  * policy, in a frame with the `file_preview_sandbox` sandbox, `loading="lazy"` and `referrerpolicy="no-referrer"`. The
  * frame leaves the render as a {@see WikiFilePreviewFrames} placeholder and is put back after the wiki sanitizer. Without
  * the frames service (previews off) or an approved URL, the card reads as before.
+ *
+ * 2.13.0: an `::embed` checked by {@see WikiEmbedResolver} (MilkdownEditorBundle >= 1.20) is rendered by the
+ * environment's {@see WikiEmbedRenderer} — before any host renderer, so a host renderer for `embed` is no longer asked:
+ * a frame from the host's provider registry on the page view, a link card on published pages, the provider's title in
+ * the neutral cache, plain text when refused.
  */
 final readonly class WikiLeafDirectiveRenderer implements NodeRendererInterface
 {
@@ -73,6 +80,7 @@ final readonly class WikiLeafDirectiveRenderer implements NodeRendererInterface
      * @param bool $fileCards 1.25 (WK-8): `::file` cards as Milkdown's file card instead of a plain link
      * @param WikiFilePreviewFrames|null $previewFrames 1.28: keeps approved preview frames past the sanitizer (null: no previews)
      * @param string $previewSandbox 1.28: Milkdown's `file_preview_sandbox` tokens, space separated
+     * @param WikiEmbedRenderer|null $embeds 2.13.0: renders `::embed` (null: embeds off, the directive reads as any other)
      */
     public function __construct(
         private array $directiveRenderers = [],
@@ -80,6 +88,7 @@ final readonly class WikiLeafDirectiveRenderer implements NodeRendererInterface
         private bool $fileCards = false,
         private ?WikiFilePreviewFrames $previewFrames = null,
         private string $previewSandbox = '',
+        private ?WikiEmbedRenderer $embeds = null,
     ) {
     }
 
@@ -90,6 +99,9 @@ final readonly class WikiLeafDirectiveRenderer implements NodeRendererInterface
     {
         if (!$node instanceof LeafDirective) {
             throw new InvalidArgumentException('Unsupported node ' . $node::class);
+        }
+        if ($this->embeds instanceof WikiEmbedRenderer && WikiEmbedRenderer::supports($node)) {
+            return $this->embeds->render($node);
         }
 
         foreach ($this->directiveRenderers as $renderer) {

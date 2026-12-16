@@ -12,6 +12,10 @@ security:
         dev:
             pattern: ^/(_profiler|_wdt|css|images|js|bundles)/
             security: false
+        # 2.3 published_spaces: the anonymous knowledge base (stateless routes) is outside the auto-login firewall.
+        public_kb:
+            pattern: ^/kb/
+            security: false
         main:
             lazy: true
             provider: app_user_provider

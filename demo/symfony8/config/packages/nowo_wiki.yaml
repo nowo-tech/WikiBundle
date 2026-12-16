@@ -17,6 +17,11 @@ nowo_wiki:
     preview:
         enabled: true
         rate_limiter: limiter.wiki_preview
+    # 2.3: the Engineering wiki and its Embeds page are published (public knowledge base under /kb/{user id}); the
+    # 2.13 e2e checks that a public page shows an embed as a link, never a frame.
+    published_spaces:
+        enabled: true
+        owner_scope_type: user
     # 1.14: the page tree (UiKit tree: fold state, drag, Alt+arrows, Move form).
     tree:
         enabled: true

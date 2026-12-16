@@ -8,6 +8,7 @@ use App\Entity\User;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Published\WikiPublicationOperationsInterface;
 use Nowo\WikiBundle\Service\WikiPageIconService;
 use Nowo\WikiBundle\Service\WikiPageService;
 
@@ -24,9 +25,23 @@ final class WikiDemoSeeder
 {
     private const WIKI_BASE = '/tools/wiki/spaces';
 
+    /** 2.13.0: an embed of the demo provider and a directive the server refuses (it reads as text). */
+    private const EMBEDS = <<<'MD'
+        ## Embeds
+
+        The page stores only the provider and the id; the server rebuilds the frame URL from the provider's template.
+
+        ::embed{provider=youtube id=dQw4w9WgXcQ}
+
+        A crafted directive with its own URL is refused and reads as text:
+
+        ::embed{provider=youtube id=dQw4w9WgXcQ src="https://example.com/frame"}
+        MD;
+
     public function __construct(
         private readonly WikiPageService $pageService,
         private readonly ?WikiPageIconService $pageIcons = null,
+        private readonly ?WikiPublicationOperationsInterface $publication = null,
     ) {
     }
 
@@ -62,11 +77,16 @@ final class WikiDemoSeeder
         // 1.45 (history.rendered_diff): a second revision, so Compare shows the rendered diff (one word changed).
         $this->pageService->saveRevision($showcase, 'Milkdown showcase', str_replace('Questions go to @demo.', 'Questions and ideas go to @demo.', $this->milkdownShowcase($welcome, $deploy)), $user, WikiPageRevision::FORMAT_MARKDOWN);
 
+        // 2.13.0 (Milkdown 1.20 embeds): a frame on the page view, a link on the published page (/kb/{user id}).
+        $embeds = $this->pageService->create($space, 'Embeds', self::EMBEDS, $user, null, 'embeds', WikiPageRevision::FORMAT_MARKDOWN);
+        $this->publication?->publishSpace($space->getId());
+        $this->publication?->publishPage($embeds->getId());
+
         // 1.39 (page_icon.emoji, page_icon.picker): a few emoji page icons in the tree, the titles and the previous / next links.
         foreach ([[$welcome, 'emoji:👋'], [$gettingStarted, 'emoji:🚀'], [$architecture, 'emoji:🧩'], [$runbooks, 'emoji:📘'], [$deploy, 'emoji:🚢']] as [$page, $icon]) {
             $this->pageIcons?->setIcon($page, $icon);
         }
-        unset($showcase, $legacy, $welcome, $gettingStarted, $installation, $configuration, $architecture, $frontend, $tiptap, $backend, $runbooks, $deploy, $rollback);
+        unset($embeds, $showcase, $legacy, $welcome, $gettingStarted, $installation, $configuration, $architecture, $frontend, $tiptap, $backend, $runbooks, $deploy, $rollback);
     }
 
     public function seedProductSpace(WikiSpace $space, User $user): void

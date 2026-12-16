@@ -19,6 +19,9 @@
 	root * /app/public
 	encode zstd br gzip
 
+	# WikiBundle 2.13 embeds: frames only from the embed providers' origins (nowo_milkdown_editor embeds.providers).
+	header Content-Security-Policy "frame-src 'self' https://www.youtube-nocookie.com"
+
 	@phpRoute {
 		not file {path}
 		not path /.well-known/mercure*

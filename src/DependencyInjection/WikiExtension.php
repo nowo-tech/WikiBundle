@@ -10,6 +10,8 @@ use Nowo\BreadcrumbKitBundle\Event\BreadcrumbTrailBuiltEvent;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Nowo\IconSelectorBundle\Emoji\EmojiCatalogInterface;
 use Nowo\MilkdownEditorBundle\Comment\CommentAnchor;
+use Nowo\MilkdownEditorBundle\Embed\EmbedProviders;
+use Nowo\MilkdownEditorBundle\Embed\EmbedProviderSourceInterface;
 use Nowo\MilkdownEditorBundle\Markdown\HostSchemes;
 use Nowo\MilkdownEditorBundle\Markdown\MilkdownMarkdownRenderer;
 use Nowo\MilkdownEditorBundle\Markdown\Resolver\FilePreviewResolverInterface;
@@ -84,6 +86,9 @@ use Nowo\WikiBundle\Doctrine\WikiEntityManagerProvider;
 use Nowo\WikiBundle\Doctrine\WikiExactKeyColumns;
 use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\Doctrine\WikiSpaceCollationListener;
+use Nowo\WikiBundle\Embed\WikiEmbedProviderRegistryInterface;
+use Nowo\WikiBundle\Embed\WikiEmbedResolver;
+use Nowo\WikiBundle\Embed\WikiMilkdownEmbedProviderRegistry;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\History\WikiActorLabels;
@@ -1044,7 +1049,9 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         // 1.28 (spec 212 B): the request's preview frames, kept past the sanitizer (WikiHtmlTwigExtension puts them back).
         $filePreviews = ($config['editor']['milkdown']['file_previews'] ?? true) === true
             && ($config['editor']['milkdown']['file_cards'] ?? Configuration::FILE_CARDS_LINK) === Configuration::FILE_CARDS_CARD;
-        if ($filePreviews) {
+        // 2.13.0: ::embed from the host's provider registry (Milkdown >= 1.20); the frames go through the same service.
+        $embeds = $this->registerEmbeds($container);
+        if ($filePreviews || $embeds) {
             $container->setDefinition(WikiFilePreviewFrames::class, (new Definition(WikiFilePreviewFrames::class))
                 ->addTag('kernel.reset', ['method' => 'reset']));
         }
@@ -1078,6 +1085,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$filePreviews', $filePreviews ? new Reference(FilePreviewResolverInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE) : null)
             ->setArgument('$previewFrames', $filePreviews ? new Reference(WikiFilePreviewFrames::class) : null)
             ->setArgument('$sections', new Reference(WikiMilkdownSectionResolver::class))
+            ->setArgument('$embeds', $embeds ? new Reference(WikiEmbedResolver::class) : null)
+            ->setArgument('$embedFrames', $embeds ? new Reference(WikiFilePreviewFrames::class) : null)
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki'])
             // 1.25: MilkdownBridgePass drops the host file arguments when editor.milkdown.host_files says so.
             ->addTag(MilkdownBridgePass::HOST_FILES_TAG, ['mode' => $config['editor']['milkdown']['host_files'] ?? Configuration::HOST_FILES_AUTO]));
@@ -1089,6 +1098,36 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$icons', new Reference(IconResolverInterface::class)));
         $container->setDefinition(WikiMilkdownRichContent::class, (new Definition(WikiMilkdownRichContent::class))
             ->setArgument('$twig', new Reference(MilkdownEditorTwig::class)));
+    }
+
+    /**
+     * 2.13.0: the server render of Milkdown's `::embed` — the host's provider registry
+     * ({@see WikiEmbedProviderRegistryInterface}, default {@see WikiMilkdownEmbedProviderRegistry}: what the editor
+     * reads) and the per-document check ({@see WikiEmbedResolver}). Only with nowo-tech/milkdown-editor-bundle >= 1.20
+     * (its `EmbedProviders`); with an older Milkdown nothing is registered and `::embed` reads as any other directive.
+     *
+     * @param string $embedProviders class that proves Milkdown >= 1.20 is installed
+     *
+     * @return bool whether embeds are on
+     */
+    private function registerEmbeds(ContainerBuilder $container, string $embedProviders = EmbedProviders::class): bool
+    {
+        if (!class_exists($embedProviders)) {
+            return false;
+        }
+        $container->setDefinition(WikiMilkdownEmbedProviderRegistry::class, (new Definition(WikiMilkdownEmbedProviderRegistry::class))
+            ->setArgument('$profiles', new Reference(ProfileRegistry::class))
+            ->setArgument('$source', new Reference(EmbedProviderSourceInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        // A host alias of the port replaces the default (host services override the extension's).
+        $container->setAlias(WikiEmbedProviderRegistryInterface::class, WikiMilkdownEmbedProviderRegistry::class);
+        $container->setDefinition(WikiEmbedResolver::class, (new Definition(WikiEmbedResolver::class))
+            ->setArgument('$registry', new Reference(WikiEmbedProviderRegistryInterface::class))
+            ->setArgument('$profiles', new Reference(ProfileRegistry::class))
+            ->setArgument('$requestStack', new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+
+        return true;
     }
 
     /**

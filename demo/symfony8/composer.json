@@ -20,7 +20,7 @@
         "doctrine/orm": "^3.0",
         "nowo-tech/form-kit-bundle": "^2.0",
         "nowo-tech/icon-selector-bundle": "^1.8",
-        "nowo-tech/milkdown-editor-bundle": "^1.18",
+        "nowo-tech/milkdown-editor-bundle": "^1.20",
         "nowo-tech/tiptap-editor-bundle": "^1.0",
         "nowo-tech/ui-kit-bundle": "^2.68",
         "nowo-tech/wiki-bundle": "@dev",
