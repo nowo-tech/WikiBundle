@@ -386,8 +386,8 @@ describe('bulk actions', () => {
             expect(this.href).toBe('blob:x');
         });
         const fetcher = vi.fn()
-            .mockResolvedValueOnce(new Response(new Blob(['zip']), { status: 200, headers: { 'Content-Disposition': 'attachment; filename="w-selection.zip"', 'X-Wiki-Exported-Pages': '4' } }))
-            .mockResolvedValueOnce(new Response(new Blob(['zip']), { status: 200 }));
+            .mockResolvedValueOnce(new Response('zip', { status: 200, headers: { 'Content-Disposition': 'attachment; filename="w-selection.zip"', 'X-Wiki-Exported-Pages': '4' } }))
+            .mockResolvedValueOnce(new Response('zip', { status: 200 }));
         bindTreeSelect(document, fetcher);
         click(link('a'), { ctrlKey: true });
         click(button('export'));

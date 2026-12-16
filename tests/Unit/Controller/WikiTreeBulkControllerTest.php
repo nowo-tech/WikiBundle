@@ -25,6 +25,7 @@ use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRevisionRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiTrashRepository;
+use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
@@ -49,6 +50,7 @@ use Nowo\WikiBundle\Tree\WikiTreeBulkRefusedException;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -67,9 +69,11 @@ use function array_filter;
 use function array_map;
 use function array_unique;
 use function array_values;
+use function glob;
 use function json_decode;
 use function json_encode;
 use function str_repeat;
+use function sys_get_temp_dir;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -464,6 +468,32 @@ final class WikiTreeBulkControllerTest extends TestCase
         self::assertNull($bulk->parent($this->user, $this->space, null));
         $this->expectException(WikiTreeBulkRefusedException::class);
         $bulk->export($this->user, $this->space, [$this->guide], WikiInterchangeFormat::Notion);
+    }
+
+    public function testAFailedExportLeavesNoFilesBehind(): void
+    {
+        $failing = $this->createStub(WikiPageRepositoryInterface::class);
+        $failing->method('findActiveBySpace')->willThrowException(new RuntimeException('Disk gone.'));
+        $bulk = new WikiTreeBulk(
+            new DoctrineOrmWikiPageRepository($this->em),
+            $this->guard(),
+            $this->access(),
+            new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0),
+            new WikiEventDeferral(),
+            new EventDispatcher(),
+            exporter: new WikiDocumentExporter($failing, new WikiPageTreeBuilder(), new WikiMarkdownConverter(), new WikiFrontMatterParser()),
+            archives: new WikiArchiveHelper(),
+        );
+        $before = glob(sys_get_temp_dir() . '/wiki-bulk-export-*') ?: [];
+
+        try {
+            $bulk->export($this->user, $this->space, [$this->guide], WikiInterchangeFormat::Notion);
+            self::fail('The export should fail.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Disk gone.', $exception->getMessage());
+        }
+        self::assertSame($before, glob(sys_get_temp_dir() . '/wiki-bulk-export-*') ?: []);
+        self::assertSame([], $this->bulkEvents());
     }
 
     public function testTheExportNeedsTheArchiveHelper(): void

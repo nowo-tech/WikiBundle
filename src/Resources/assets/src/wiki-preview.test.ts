@@ -48,12 +48,17 @@ beforeEach(() => {
     popover = false;
 });
 
-afterEach(() => {
+afterEach(async () => {
+    // Removing the elements first disconnects the controllers (their document listeners go too); a stopped
+    // application no longer sees the removal.
+    document.body.innerHTML = '';
+    for (let i = 0; i < 5; i += 1) {
+        await Promise.resolve();
+    }
     app?.stop();
     vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    document.body.innerHTML = '';
     if (popover) {
         delete (HTMLElement.prototype as unknown as Record<string, unknown>).popover;
         delete (HTMLElement.prototype as unknown as Record<string, unknown>).showPopover;
