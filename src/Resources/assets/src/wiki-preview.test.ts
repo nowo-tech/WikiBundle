@@ -188,6 +188,22 @@ describe('page preview', () => {
         expect(document.activeElement).toBe(el('l1'));
     });
 
+    it('ignores events from text nodes and a describedby the page removed meanwhile', async () => {
+        await mount();
+        const text = el('l1').firstChild as Text;
+        text.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+        await settle();
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        over(el('l1'));
+        await settle();
+        expect(card().hidden).toBe(false);
+        el('l1').removeAttribute('aria-describedby');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(card().hidden).toBe(true);
+        expect(el('l1').hasAttribute('aria-describedby')).toBe(false);
+    });
+
     it('asks once per page (kept), asks again after a refusal, and shows nothing for a refusal', async () => {
         fetchMock.mockResolvedValueOnce(json(404, { error: 'not_found' }));
         await mount();

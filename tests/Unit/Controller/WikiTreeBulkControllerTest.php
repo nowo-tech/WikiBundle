@@ -357,6 +357,11 @@ final class WikiTreeBulkControllerTest extends TestCase
         $root = $controller->bulk($this->post(['pages' => [$this->ops->getId()], 'parent' => null]), 'eng', 'move');
         self::assertSame(200, $root->getStatusCode());
         self::assertNull($this->ops->getParent());
+
+        // Under a page two levels down (its ancestors are walked, none is selected).
+        $deep = $controller->bulk($this->post(['pages' => [$this->guide->getId()], 'parent' => $this->run->getId()]), 'eng', 'move');
+        self::assertSame(200, $deep->getStatusCode());
+        self::assertSame($this->run, $this->guide->getParent());
     }
 
     public function testMoveUnderASelectedPageOrBelowOneIsInvalid(): void

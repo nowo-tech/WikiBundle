@@ -266,6 +266,30 @@ describe('bulk actions', () => {
         expect(status()).toBe('');
     });
 
+    it('a refusal after the dialog was closed meanwhile goes to the status line', async () => {
+        setup();
+        let answer: (response: Response) => void = () => undefined;
+        const fetcher = vi.fn().mockReturnValueOnce(new Promise<Response>((resolve) => {
+            answer = resolve;
+        }));
+        bindTreeSelect(document, fetcher);
+        click(link('c'), { ctrlKey: true });
+        click(button('archive'));
+        await flush();
+        click(ok());
+        dialog().close();
+        answer(json(409, { error: 'conflict', message: 'Changed meanwhile' }));
+        await flush();
+        expect(status()).toBe('Changed meanwhile');
+        expect((dialog().querySelector('[data-wiki-tree-bulk-error]') as HTMLElement).hidden).toBe(true);
+    });
+
+    it('keys outside a row are left alone', () => {
+        setup();
+        bindTreeSelect(document, vi.fn());
+        expect(key(document.querySelector('[data-wiki-tree]') as Element, ' ').defaultPrevented).toBe(false);
+    });
+
     it('a refusal shows its message in the dialog and focuses the named row once closed', async () => {
         setup();
         const fetcher = vi.fn()
