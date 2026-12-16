@@ -8,3 +8,6 @@ services:
         exclude:
             - '../src/Entity/'
             - '../src/Kernel.php'
+
+    # 2.12: the person cards of the hover preview (preview.enabled).
+    Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface: '@App\Wiki\DemoPersonCards'

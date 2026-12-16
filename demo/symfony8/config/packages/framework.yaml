@@ -23,6 +23,11 @@ framework:
             policy: sliding_window
             limit: 240
             interval: '1 minute'
+        # 2.12: nowo_wiki.preview.rate_limiter (hover preview requests per user).
+        wiki_preview:
+            policy: sliding_window
+            limit: 300
+            interval: '1 minute'
 
 when@test:
     framework:

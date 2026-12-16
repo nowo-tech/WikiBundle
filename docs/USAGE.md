@@ -55,6 +55,8 @@
 | `nowo_wiki_page_move` | `…/pages/{pageSlug}/move` (1.14, only with `tree.enabled`) |
 | `nowo_wiki_page_version_save` / `nowo_wiki_page_version_copy` | `…/pages/{pageSlug}/versions/new`, `…/pages/{pageSlug}/revisions/{revisionNumber}/copy` (1.15, only with `history.timeline`) |
 | `nowo_wiki_space_tree` | `/tools/wiki/spaces/{spaceSlug}/tree/{move\|state}` (1.14, POST JSON, only with `tree.enabled`) |
+| `nowo_wiki_space_tree_bulk` | `/tools/wiki/spaces/{spaceSlug}/tree/bulk/{move\|archive\|delete\|export\|parents}` (2.12, POST JSON, only with `tree.multi_select`) |
+| `nowo_wiki_page_preview` / `nowo_wiki_person_preview` | `/tools/wiki/spaces/{spaceSlug}/preview/{pageId}`, `…/preview/people/{handle}` (2.12, GET JSON, only with `preview.enabled`) |
 
 ## Import / export
 
