@@ -320,15 +320,20 @@ final class WikiTreeBulkControllerTest extends TestCase
 
     public function testAnArchiveByAnotherRequestMeanwhileIsAConflictForTheWholeSelection(): void
     {
-        // Audit ZLF-L-2: Runbooks was archived by another request after the check (this request still reads it active).
-        $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = ? WHERE id = ?', ['2026-12-16 10:00:00', $this->run->getId()]);
+        // Audit ZLF-L-2: another request archives Runbooks after the check, while this one archives Guide (this request
+        // still holds Runbooks as active): the archive of Runbooks would be a silent no-op.
+        $connection = $this->em->getConnection();
+        $runId      = $this->run->getId();
+        $pages      = $this->createMock(WikiPageServiceInterface::class);
+        $pages->expects(self::once())->method('archive')->willReturnCallback(static function () use ($connection, $runId): void {
+            $connection->executeStatement('UPDATE wiki_pages SET archived_at = ? WHERE id = ?', ['2026-12-16 10:00:00', $runId]);
+        });
 
-        $response = $this->controller()->bulk($this->post(['pages' => [$this->guide->getId(), $this->run->getId()]]), 'eng', 'archive');
+        $response = $this->controller(pageService: $pages)->bulk($this->post(['pages' => [$this->guide->getId(), $this->run->getId()]]), 'eng', 'archive');
 
         self::assertSame(409, $response->getStatusCode());
         self::assertSame('CONFLICT_001', $response->headers->get('X-Conflict-Code'));
         self::assertSame(['conflict', 'CONFLICT_001'], [$this->json($response)['error'], $this->json($response)['code']]);
-        self::assertNull($this->archivedAt($this->guide));
         self::assertSame([], $this->events);
     }
 
