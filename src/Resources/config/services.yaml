@@ -50,6 +50,9 @@ services:
             - '../../Interchange/Json/WikiJsonImportAttachments.php'
             - '../../Interchange/Json/WikiMarkdownBudget.php'
             - '../../Markdown/WikiTaskListNormalizer.php'
+            # 2.12.0: registered by WikiExtension with preview.enabled / tree.multi_select only.
+            - '../../Preview/'
+            - '../../Event/WikiTreeBulkActionEvent.php'
             # 1.24: one per render, made by WikiRenderContext, never a shared service.
             - '../../Markdown/WikiRenderFrame.php'
             - '../../Markdown/WikiRenderReachIntersection.php'
@@ -274,6 +277,8 @@ services:
             # 1.39: the icon pickers (page_icon / space_icon .picker, .emoji) and the tree's context menu
             $iconPicker: '%nowo_wiki.icon_picker%'
             $treeContextMenu: '%nowo_wiki.tree.context_menu%'
+            # 2.12.0: the most pages of one bulk action of the tree (tree.multi_select)
+            $treeMaxBatch: '%nowo_wiki.tree.max_batch%'
             # 1.30: optional BreadcrumbKit >= 2.17 (web_ui.breadcrumb_current_label); null without it
             $breadcrumbCurrentLabel: '@?Nowo\BreadcrumbKitBundle\Service\BreadcrumbCurrentLabelInterface'
             # 1.40: stable heading ids and the link picker in the Milkdown page editor (null with another editor)
@@ -343,6 +348,26 @@ services:
         arguments:
             $picker: null
             $rateLimiter: null
+
+    # 2.12.0: the hover preview endpoints (404 without preview.enabled: the services are then null).
+    Nowo\WikiBundle\Controller\WikiPreviewController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $previews: null
+            $people: null
+            $rateLimiter: null
+
+    # 2.12.0: the bulk actions of the page tree (404 without tree.multi_select: the service is then null).
+    Nowo\WikiBundle\Controller\WikiTreeBulkController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $bulk: null
+            $translator: '@?translator'
+            $conflicts: '@Nowo\WikiBundle\Transaction\WikiConflictAnswer'
 
     # 1.45: the favourite toggle (404 without favourites.enabled: the service is then null).
     Nowo\WikiBundle\Controller\WikiFavouriteController:

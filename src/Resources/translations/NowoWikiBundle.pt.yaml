@@ -370,6 +370,42 @@ wiki:
       conflict: "A página mudou entretanto: recarregue e tente de novo."
       page_gone: "Esta página foi arquivada ou eliminada entretanto: recarregue a página."
       denied: "Não pode fazer isto nesta página."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Atualizada %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Páginas selecionadas"
+    title: "Páginas selecionadas"
+    count: "Selecionadas: %count%"
+    cleared: "Seleção limpa."
+    archive_confirm: "Arquivar as %count% páginas selecionadas? As suas subpáginas ficam onde estão."
+    delete_confirm: "{1} A página selecionada e as suas subpáginas (1 página que pode ver, e as que não pode ver) irão para o lixo. Pode restaurá-las a partir do lixo.|]1,Inf[ As páginas selecionadas e as suas subpáginas (%count% páginas que pode ver, e as que não pode ver) irão para o lixo. Pode restaurá-las a partir do lixo."
+    move_context: "Mover as %count% páginas selecionadas (com as suas subpáginas) para baixo de:"
+    parent: "Nova página principal"
+    exported: "Exportação pronta: %count% páginas."
+    action:
+      move: "Mover para…"
+      archive: "Arquivar"
+      delete: "Eliminar"
+      export: "Exportar"
+      clear: "Limpar seleção"
+    done:
+      move: "{1} 1 página movida para baixo de «%parent%».|]1,Inf[ %count% páginas movidas para baixo de «%parent%»."
+      archive: "{1} 1 página arquivada.|]1,Inf[ %count% páginas arquivadas."
+      delete: "{1} 1 página enviada para o lixo.|]1,Inf[ %count% páginas enviadas para o lixo (com as suas subpáginas)."
+    error:
+      too_many: "Selecione no máximo %max% páginas para uma ação."
+      not_found: "Algumas páginas selecionadas já não existem ou já não estão disponíveis para si: recarregue a página."
+      forbidden:
+        move: "Não pode mover «%title%»: nada foi movido."
+        archive: "Não pode arquivar «%title%»: nada foi arquivado."
+        delete: "Não pode eliminar «%title%»: nada foi eliminado."
+      forbidden_space: "Não pode fazer isto nesta wiki."
+      forbidden_parent: "Não pode mover páginas para baixo de «%title%»."
+      forbidden_root: "Não pode mover páginas para o nível superior."
+      invalid_parent: "«%title%» está selecionada ou abaixo de uma página selecionada: escolha outra página principal."
+      conflict: "A seleção mudou entretanto: nada foi alterado. Recarregue e tente novamente."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Favoritos"

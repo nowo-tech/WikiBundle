@@ -430,6 +430,41 @@ final class WikiManageControllerNewPageTest extends TestCase
         self::assertNull($this->twig->context['tree_menu']['icon_src']);
     }
 
+    /** 2.12.0 (tree.multi_select): the tree gets the bulk endpoints of the actions the person may take. */
+    public function testMultiSelectMarksTheTreeWithTheBulkActions(): void
+    {
+        $this->controller(menu: true, bulk: true, export: true)->viewPage('eng', 'run');
+        $attr = $this->twig->context['tree_ui']['attr'];
+        self::assertTrue($attr['data-wiki-tree-multiselect']);
+        self::assertSame('7', $attr['data-wiki-tree-bulk-max']);
+        self::assertSame('/generated/nowo_wiki_space_tree_bulk', $attr['data-wiki-tree-bulk-move']);
+        self::assertSame('/generated/nowo_wiki_space_tree_bulk', $attr['data-wiki-tree-bulk-parents']);
+        self::assertSame('/generated/nowo_wiki_space_tree_bulk', $attr['data-wiki-tree-bulk-export']);
+        self::assertArrayNotHasKey('data-wiki-tree-bulk-archive', $attr);
+        self::assertSame(['move' => true, 'export' => true], $this->twig->context['tree_menu']['bulk']);
+        self::assertSame(7, $this->twig->context['tree_menu']['bulk_max']);
+
+        // Without export (import / export off) and without the Edit right on the wiki: no move nor parents.
+        $this->controller(menu: true, bulk: true, decide: static fn (WikiAction $action, WikiSpace $space, ?WikiPage $page): bool => $action !== WikiAction::Edit || $page instanceof WikiPage)->viewPage('eng', 'run');
+        self::assertArrayNotHasKey('data-wiki-tree-multiselect', $this->twig->context['tree_ui']['attr'] ?? []);
+        self::assertSame([], $this->twig->context['tree_menu']['bulk'] ?? []);
+
+        // Without the feature: nothing.
+        $this->controller(menu: true, export: true)->viewPage('eng', 'run');
+        self::assertArrayNotHasKey('data-wiki-tree-multiselect', $this->twig->context['tree_ui']['attr']);
+        self::assertSame([], $this->twig->context['tree_menu']['bulk']);
+    }
+
+    /** 2.12.0 (preview.enabled): the page view gets the preview URL templates and the render's page links. */
+    public function testThePreviewVariablesOfThePageView(): void
+    {
+        $this->controller(preview: true)->viewPage('eng', 'run');
+        self::assertSame(['page_url' => '/generated/nowo_wiki_page_preview', 'person_url' => '/generated/nowo_wiki_person_preview', 'links' => []], $this->twig->context['wiki_preview']);
+
+        $this->controller()->viewPage('eng', 'run');
+        self::assertArrayNotHasKey('wiki_preview', $this->twig->context);
+    }
+
     public function testReadersGetNoTreeMenuAndEditorsWithoutCreateNoAddEntries(): void
     {
         $this->controller(canEdit: false, menu: true)->viewPage('eng', 'run');
@@ -536,7 +571,7 @@ final class WikiManageControllerNewPageTest extends TestCase
      * @param (Closure(WikiAction, WikiSpace, ?WikiPage): bool)|null $decide
      * @param list<WikiSpace>|null $spaces
      */
-    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false): WikiManageController
+    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false, bool $bulk = false, bool $export = false, bool $preview = false): WikiManageController
     {
         $repository = new DoctrineOrmWikiPageRepository($this->em);
         $revisions  = new DoctrineOrmWikiPageRevisionRepository($this->em);
@@ -567,6 +602,12 @@ final class WikiManageControllerNewPageTest extends TestCase
         if (!$tree) {
             unset($routes['page_move'], $routes['space_tree']);
         }
+        // 2.12.0: tree.multi_select and preview.enabled register these routes.
+        foreach (['space_tree_bulk' => $bulk, 'page_preview' => $preview, 'person_preview' => $preview] as $key => $on) {
+            if ($on) {
+                $routes[$key] = ['path' => '/' . $key, 'name' => 'nowo_wiki_' . $key];
+            }
+        }
 
         $controller = new WikiManageController(
             $roles,
@@ -585,7 +626,7 @@ final class WikiManageControllerNewPageTest extends TestCase
             [],
             null,
             ['tiptap_config' => 'notion'],
-            ['enabled' => false, 'max_upload_bytes' => 1],
+            ['enabled' => $export, 'max_upload_bytes' => 1],
             spaceGuard: new WikiSpaceGuard(new FixedSpaceLocator(...($spaces ?? [$this->space])), new CallbackSpaceAccessChecker($decide)),
             mover: $tree ? new WikiPageMover($repository, $repository, null, $maxDepth) : null,
             treeState: $tree ? $state : null,
@@ -593,6 +634,7 @@ final class WikiManageControllerNewPageTest extends TestCase
             pageIcons: $iconField ? new WikiPageIconService($repository) : null,
             pageIconField: $iconField,
             treeContextMenu: $menu,
+            treeMaxBatch: 7,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $this->user, ['twig' => $this->twig]);
 

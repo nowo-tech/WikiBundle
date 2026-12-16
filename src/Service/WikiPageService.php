@@ -405,7 +405,8 @@ final readonly class WikiPageService implements WikiPageServiceInterface
             'page'   => $page->getSlug(),
         ]);
 
-        $this->eventDispatcher->dispatch(new WikiPageArchivedEvent($page, $actor), WikiEvents::PAGE_ARCHIVED);
+        // 2.12.0: through the deferral, so inside a caller's scope (the tree's bulk actions) it waits for the commit.
+        $this->dispatch(new WikiPageArchivedEvent($page, $actor), WikiEvents::PAGE_ARCHIVED);
     }
 
     /**

@@ -52,6 +52,9 @@
   the card's muted footer line (.nowo-wiki-page-meta; the date in the request locale, nowo_wiki_datetime) and the
   scaffold meta list is empty. 1.38 fix: the body and the line are then one UiKit card (.nowo-wiki-page-card, the body's
   own card drawn flat inside it), the line in its footer slot (card_footer), inside the card's padding.
+  2.12.0 (preview.enabled): wiki_preview ({page_url, person_url: URL templates with __ID__ / __HANDLE__, links: URL =>
+  page id of the render}) makes the body the scope of the nowo-wiki-preview Stimulus controller (wiki.js): its page links
+  and mentions (marked by nowo_wiki_preview_marks) show a hover preview on hover and keyboard focus.
   Blocks filled: nowo_ui_styles, nowo_ui_scripts (parent() + the rich-content assets + wiki.js: scrolls the current page of the tree into view, draws rich content; 1.16 + nowo-ui-side-panel.js with comments), nowo_ui_page_header (the UiKit header without its tabs + the tab row), nowo_ui_content (1.16: inside the side panel container with comments), nowo_ui_show_sections (sidebar tree + content + "Used in").
 #}
 {% extends '@NowoUiKit/page/show.html.twig' %}
@@ -194,8 +197,9 @@
             {% endif %}
             {% block wiki_page_body %}
             <article class="{{ nowo_ui_class('card', _b) }} nowo-wiki-page"{% if comments_view|default(null) %} data-nowo-wiki-server-body{% endif %}{{ nowo_ui_attrs('card', _b) }}>
-                <div class="{{ nowo_ui_class('card_body', _b) }} nowo-wiki-content{% if rich_content|default(false) %} nowo-md{% endif %}" data-testid="wiki-content" data-nowo-ui-rendered-content{% if rich_content|default(false) %} data-wiki-rich-content{% endif %}>
-                    {{ content_html|default('')|nowo_wiki_safe_html|nowo_wiki_section_links('wiki.page.section_link'|trans, 'wiki.page.section_link_copied'|trans)|nowo_wiki_scroll_tables('wiki.table_scroll'|trans) }}
+                {%- set _preview = wiki_preview|default(null) -%}
+                <div class="{{ nowo_ui_class('card_body', _b) }} nowo-wiki-content{% if rich_content|default(false) %} nowo-md{% endif %}" data-testid="wiki-content" data-nowo-ui-rendered-content{% if rich_content|default(false) %} data-wiki-rich-content{% endif %}{% if _preview %} data-controller="nowo-wiki-preview" data-nowo-wiki-preview-page-url-value="{{ _preview.page_url }}" data-nowo-wiki-preview-person-url-value="{{ _preview.person_url }}" data-nowo-wiki-preview-updated-value="{{ 'wiki.preview.updated'|trans }}"{% endif %}>
+                    {{ content_html|default('')|nowo_wiki_safe_html|nowo_wiki_preview_marks(_preview ? _preview.links : null)|nowo_wiki_section_links('wiki.page.section_link'|trans, 'wiki.page.section_link_copied'|trans)|nowo_wiki_scroll_tables('wiki.table_scroll'|trans) }}
                 </div>
             </article>
             {% endblock %}

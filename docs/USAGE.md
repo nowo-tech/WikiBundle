@@ -27,6 +27,8 @@
 - [Translations (REQ-I18N-001)](#translations-req-i18n-001)
 - [Events](#events)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Hover preview (2.12)](#hover-preview-212)
+- [Tree multi-select (2.12)](#tree-multi-select-212)
 - [Links to host objects (1.9)](#links-to-host-objects-19)
 - [Attachments (1.9)](#attachments-19)
 - [Markdown pages (1.11)](#markdown-pages-111)
@@ -1838,6 +1840,79 @@ Dispatched after the change is flushed, except `nowo_wiki.quota.check` and the r
 - `nowo_wiki.page.moved` — `WikiPageMovedEvent` (`page`, `fromParent`, `toParent`, `index`, `actor`, `movedAt`; 1.14, `tree.enabled`): the audit entry of a move
 - `nowo_wiki.space.access_changed` — `WikiSpaceAccessChangedEvent` (`change`, `spaceId`, `actor`, `before`, `after`, `space`, `at`; 2.7): every access-affecting change of a space — host grants, creator-only on / off, owner recovered, rename, archive, unarchive, trash, restore, delete, publish, unpublish, import, export ([Creator-only spaces](#creator-only-spaces-27), [SPACE-ACCESS-CONTRACT § 4](SPACE-ACCESS-CONTRACT.md#4-access-events))
 - `nowo_wiki.editor.options` — `WikiEditorOptionsEvent`: add TiptapEditorType options (e.g. the suggestion hook's candidate URLs) for the space and page being edited (1.9)
+
+## Hover preview (2.12)
+
+With `preview.enabled: true` (and a rate limiter, see [CONFIGURATION](CONFIGURATION.md#hover-preview-and-tree-multi-select-212)),
+the page view shows a small card when the pointer rests on a link to another wiki page, or on a mention, for 300 ms —
+and when the keyboard focus reaches it:
+
+- **Page link**: the page title, its wiki, an excerpt of the page as **you** would read it (your own render, plain
+  text, at most `preview.excerpt_length` characters) and the date of its last edit.
+- **Mention** (`@handle`): the card your application returns from
+  `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` (name, subtitle, avatar, profile link). Without your
+  own provider nothing is shown for mentions.
+
+The card is a hint (`role="tooltip"`, named by the link's `aria-describedby` while it shows); the focus stays on the
+link, Escape closes it, and it stays open while the pointer is over it. A link to a page you may not read, a page of
+another tenant or an archived page shows nothing — the server answers it exactly like a missing page.
+
+A person card provider (the handle is checked by the bundle first; the texts and URLs you return are cleaned again):
+
+```php
+use Nowo\WikiBundle\Preview\WikiPersonCard;
+use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
+use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
+
+final class DirectoryPersonCards implements WikiPersonCardProviderInterface
+{
+    public function __construct(private readonly Directory $directory) {}
+
+    public function card(WikiUserRef $viewer, string $handle, WikiSpaceSnapshot $space): ?WikiPersonCard
+    {
+        $person = $this->directory->visibleTo($viewer, $handle); // null: unknown or hidden from the viewer
+
+        return $person === null ? null : new WikiPersonCard($person->name, $person->title, $person->avatarUrl, $person->profilePath);
+    }
+}
+```
+
+```yaml
+# config/services.yaml
+Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface: '@App\Wiki\DirectoryPersonCards'
+```
+
+Return null for a person the viewer may not see: the answer is then the same as for an unknown handle. Keep the
+provider stateless (FrankenPHP worker mode).
+
+## Tree multi-select (2.12)
+
+With `tree.multi_select: true` (it needs `tree.enabled` and `tree.context_menu`), the page tree selects several pages:
+
+| Gesture | Effect |
+|---|---|
+| Ctrl / Cmd + click | Add or remove the page (the link is not followed) |
+| Shift + click | Select the visible pages from the last one toggled |
+| Space on a page | Add or remove it |
+| Shift + Space | Select the range |
+| Ctrl / Cmd + A | Select every visible page |
+| Escape | Clear the selection |
+
+The bar under the tree shows the count and the actions you may take: **Move to…** (a list of the pages you may move
+them under, or the top level), **Archive**, **Delete** (to the trash; the dialog says how many pages go, sub-pages
+included) and **Export** (a ZIP of the selected pages and the sub-pages you may read, in the default Markdown
+layout). At most `tree.max_batch` pages per action.
+
+Every action is **all or nothing**: the server reads every page again, and if one of them is gone or hidden from you
+nothing is done (generic message); if you may read it but not act on it, nothing is done and that page is named (and
+focused in the tree). A move or a delete of a page and one of its sub-pages takes the upper page (the sub-page comes
+with it); an archive takes every selected page. A bulk delete makes one trash entry per top-most page.
+
+Each page of a bulk action dispatches `nowo_wiki.page.bulk_action` (`Nowo\WikiBundle\Event\WikiTreeBulkActionEvent`:
+`operationId` shared by the pages of one action, `action`, `spaceId`, `pageId`, `title`, `position` / `total`,
+`actor`, `occurredAt`, `toParentId` for a move) after the commit, besides the usual moved / archived / trashed events.
+Nothing is dispatched when the action is refused or rolled back.
 
 ## Creator-only spaces (2.7)
 

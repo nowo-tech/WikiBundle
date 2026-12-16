@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.12.0, Unreleased)](#added-2120-unreleased)
+  - [Changed (2.12.0, Unreleased)](#changed-2120-unreleased)
 - [[2.11.0] - 2026-12-15](#2110---2026-12-15)
   - [Added (2.11.0, Unreleased)](#added-2110-unreleased)
   - [Security (2.11.0, Unreleased)](#security-2110-unreleased)
@@ -353,6 +355,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-12)
 
 ## [Unreleased]
+
+### Added (2.12.0, Unreleased)
+
+- **Hover preview (`preview.enabled`, opt-in).** In the page view, resting the pointer on a link to another wiki page
+  or on a mention for 300 ms — or reaching it with the keyboard — shows a card: the page's title, wiki, an excerpt of
+  the reader's own sanitized render (plain text, `preview.excerpt_length`, default 200) and its last edit; for a
+  mention, the card of the new host port `Preview\WikiPersonCardProviderInterface` (none by default). Two internal
+  JSON routes, `page_preview` and `person_preview`; anything the reader may not see (missing, unreadable, archived,
+  another tenant, invalid) answers exactly like a missing page. Needs `preview.rate_limiter`. Stimulus controller
+  `nowo-wiki-preview` (bundled into `wiki.js`), Twig filter `nowo_wiki_preview_marks`. See
+  [USAGE › Hover preview](USAGE.md#hover-preview-212).
+- **Tree multi-select (`tree.multi_select`, opt-in, with `tree.context_menu`).** Ctrl / Cmd + click, Shift + click,
+  Space, Shift + Space, Ctrl / Cmd + A and Escape select pages in the tree; a bulk bar moves (Move to…), archives,
+  deletes (to the trash) or exports (ZIP) the selection — all or nothing, at most `tree.max_batch` (default 100)
+  pages. Every page is checked again on the server; a page the person may read but not act on refuses the action and
+  is named. One new event `nowo_wiki.page.bulk_action` (`WikiTreeBulkActionEvent`) per page after the commit. Route
+  `space_tree_bulk`. See [USAGE › Tree multi-select](USAGE.md#tree-multi-select-212).
+- Translations: `wiki.preview.*` and `wiki.tree_bulk.*` in every bundle locale.
+
+### Changed (2.12.0, Unreleased)
+
+- `WikiPageService::archive()` and `WikiTrashService::delete()` dispatch `nowo_wiki.page.archived` /
+  `nowo_wiki.page.trashed` through the wiki's event deferral (when wired, as by the bundle's container): inside an
+  outer wiki transaction they now fire after its commit, never for a rolled-back write. Alone, they fire as before.
+- `WikiRevisionBodyRenderer` gains `bodyWithLinks()` (the body and the page links the render resolved);
+  `WikiRenderFrame` gains `pageLinks()`. `WikiTrashService` gains an optional last constructor parameter `$deferral`;
+  `WikiManageController` an optional last `$treeMaxBatch`.
 
 ## [2.11.0] - 2026-12-15
 

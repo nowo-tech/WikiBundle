@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.12.0](#to-2120)
 - [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.8.0](#to-280)
@@ -166,6 +167,33 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.12.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+php bin/console assets:install
+```
+
+**Additive.** No schema change; both new features are off by default.
+
+- **Hover preview**: set `preview.enabled: true` and `preview.rate_limiter` (a `RateLimiterFactory` service id, e.g.
+  `limiter.wiki_preview`); the build fails without the limiter. Alias
+  `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` to your own service for mention cards. See
+  [CONFIGURATION](CONFIGURATION.md#hover-preview-and-tree-multi-select-212).
+- **Tree multi-select**: set `tree.multi_select: true` (with `tree.enabled` and `tree.context_menu`; the build fails
+  without the context menu) and optionally `tree.max_batch`.
+- New routes (only with the features on): `nowo_wiki_page_preview`, `nowo_wiki_person_preview`,
+  `nowo_wiki_space_tree_bulk`. If your firewall or access rules list the wiki paths one by one, add them.
+- `wiki.js` now bundles Stimulus (its own application, started only on a page with the preview). Run
+  `assets:install` so the browser gets the new `wiki.js` and `wiki.css`.
+- If you override `manage/page_view.html.twig` or `manage/_tree_menu.html.twig`, copy the new `wiki_preview` and
+  `tree_menu.bulk` parts from the bundle's templates.
+- Event timing: with the bundle's container, `nowo_wiki.page.archived` and `nowo_wiki.page.trashed` raised inside an
+  outer wiki transaction (a bulk action) fire after its commit. A single archive or delete is unchanged.
+- New event `nowo_wiki.page.bulk_action` (`WikiTreeBulkActionEvent`), one per page of a bulk action.
+- Translations: new keys `wiki.preview.*` and `wiki.tree_bulk.*` (override them if you ship your own translations).
 
 ## To 2.11.0
 

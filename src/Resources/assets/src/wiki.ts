@@ -4,9 +4,12 @@ import { bindCommentsModeration } from './wiki-comments-moderation';
 import { bindFocusTreeDrawer, bindTreeHiddenFocus, observeCardToolbar } from './wiki-layout';
 import { bindNewPageMenu } from './wiki-new-page';
 import { bindTreeMenu } from './wiki-tree-menu';
+import { bindTreeSelect } from './wiki-tree-select';
+import WikiPreviewController from './wiki-preview';
 import { initPlainTrees } from './wiki-plain-tree';
 import { bindSectionLinks, watchLegacyFragments } from './wiki-section-links';
 import { announceScript } from './script-banner';
+import { Application } from '@hotwired/stimulus';
 
 declare const __WIKI_BUILD_TIME__: string;
 
@@ -367,6 +370,22 @@ export function whenLoaded(callback: () => void, doc: Document = document, win: 
     win.addEventListener('load', callback, { once: true });
 }
 
+/**
+ * 2.12.0: starts Stimulus (bundled into wiki.js, its own application) for the wiki's controllers, only on a page that
+ * has one (the hover preview of the page body).
+ *
+ * @returns The application, or null without a wiki controller on the page.
+ */
+export function startWikiControllers(doc: Document = document): Application | null {
+    if (doc.querySelector('[data-controller~="nowo-wiki-preview"]') === null) {
+        return null;
+    }
+    const application = Application.start(doc.documentElement);
+    application.register('nowo-wiki-preview', WikiPreviewController);
+
+    return application;
+}
+
 /** Nonce of the wiki.js script element, read while it runs. */
 const scriptNonce = currentNonce(document.currentScript);
 
@@ -377,6 +396,9 @@ initWikiTrees();
 bindWikiTree();
 bindNewPageMenu();
 bindTreeMenu();
+// 2.12.0 (tree.multi_select): multi-select and the bulk actions of the tree.
+bindTreeSelect();
+startWikiControllers();
 bindWikiComments();
 bindCommentsModeration();
 bindThreadList();

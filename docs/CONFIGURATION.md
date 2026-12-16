@@ -67,6 +67,7 @@ Root key: `nowo_wiki`.
 - [Comments (1.16)](#comments-116)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
 - [Avatars (1.16)](#avatars-116)
 - [Search text (1.16)](#search-text-116)
 - [Sanitizer allowlist (1.11)](#sanitizer-allowlist-111)
@@ -544,6 +545,40 @@ gives it back, so a mapped internal slug answers 404. The route parameter names 
 `{pageSlug}`; `WikiPublishedSpace::$slug`, `WikiPublishedArticle::$spaceSlug` / `$routeParameters` / `$url` and the
 `?space=` filter all use the public segment. See
 [USAGE](USAGE.md#published-spaces-public-knowledge-base-23) and [SECURITY](SECURITY.md#published-spaces-23).
+
+## Hover preview and tree multi-select (2.12)
+
+Both are off by default (no route, no change in the pages).
+
+```yaml
+framework:
+    rate_limiter:
+        wiki_preview: { policy: sliding_window, limit: 300, interval: '1 minute' }
+
+nowo_wiki:
+    preview:
+        enabled: true
+        rate_limiter: limiter.wiki_preview   # required with enabled: one limit per user for both preview routes
+        excerpt_length: 200                  # 40..1000 characters
+    tree:
+        enabled: true
+        context_menu: true                   # required by multi_select
+        multi_select: true
+        max_batch: 100                       # 1..500 pages per bulk action
+```
+
+| Key | Default | Effect |
+|---|---|---|
+| `preview.enabled` | `false` | Hover preview of page links and mentions in the page body; routes `page_preview` (`GET /tools/wiki/spaces/{spaceSlug}/preview/{pageId}`) and `person_preview` (`GET /tools/wiki/spaces/{spaceSlug}/preview/people/{handle}`). |
+| `preview.rate_limiter` | `null` | Service id of a `RateLimiterFactory`; the container build fails without it when enabled. |
+| `preview.excerpt_length` | `200` | Longest excerpt (characters). |
+| `tree.multi_select` | `false` | Multi-select and bulk actions in the tree; route `space_tree_bulk` (`POST /tools/wiki/spaces/{spaceSlug}/tree/bulk/{action}`). Needs `tree.context_menu: true` (the build fails otherwise). Archive needs the archive routes, Delete `trash.enabled`, Export `import_export.enabled`. |
+| `tree.max_batch` | `100` | Most pages of one bulk action. |
+
+Mention cards come from your `Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface` alias (default: none). The
+same-tenant reach of the page preview uses `WikiLinkTenantResolverInterface` (`tenant_paths` by default, as the link
+picker). The routes can be renamed or moved under `routes.page_preview`, `routes.person_preview` and
+`routes.space_tree_bulk` like any other route.
 
 ## Creator-only spaces (2.7)
 

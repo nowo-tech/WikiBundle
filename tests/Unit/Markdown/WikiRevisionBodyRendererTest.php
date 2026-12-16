@@ -86,6 +86,37 @@ final class WikiRevisionBodyRendererTest extends TestCase
         self::assertNull($context->current());
     }
 
+    /** 2.12.0: the page links the render resolved (URL => id), for the hover preview marks. */
+    public function testBodyWithLinksReturnsTheResolvedPageLinks(): void
+    {
+        $context  = new WikiRenderContext();
+        $renderer = new class($context) implements WikiMarkdownRendererInterface, WikiViewerMarkdownRendererInterface {
+            public function __construct(private readonly WikiRenderContext $context)
+            {
+            }
+
+            public function render(string $markdown): string
+            {
+                return 'neutral';
+            }
+
+            public function renderForViewer(string $markdown): string
+            {
+                $this->context->current()?->recordPageLink('/wiki/eng/guide', 'id-1');
+
+                return '<p><a href="/wiki/eng/guide">' . $markdown . '</a></p>';
+            }
+        };
+        $revision = new WikiPageRevision($this->page, 1, '<p>cached</p>', new TestUser(), 'guide');
+
+        $body = (new WikiRevisionBodyRenderer($renderer, new WikiHtmlSanitizer(), null, $context))->bodyWithLinks($revision);
+        self::assertSame(['/wiki/eng/guide' => 'id-1'], $body['links']);
+        self::assertStringContainsString('href="/wiki/eng/guide"', $body['html']);
+
+        self::assertSame([], (new WikiRevisionBodyRenderer($renderer, new WikiHtmlSanitizer()))->bodyWithLinks($revision)['links']);
+        self::assertSame(['html' => '<p>cached</p>', 'links' => []], (new WikiRevisionBodyRenderer(new WikiMarkdownRenderer(), new WikiHtmlSanitizer()))->bodyWithLinks($revision));
+    }
+
     private function viewerRenderer(): WikiMarkdownRendererInterface
     {
         return new class implements WikiMarkdownRendererInterface, WikiViewerMarkdownRendererInterface {

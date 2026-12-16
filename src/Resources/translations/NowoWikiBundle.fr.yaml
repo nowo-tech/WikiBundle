@@ -370,6 +370,42 @@ wiki:
       conflict: "La page a changé entre-temps : rechargez et réessayez."
       page_gone: "Cette page a été archivée ou supprimée entre-temps : rechargez la page."
       denied: "Vous ne pouvez pas faire cela sur cette page."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Mise à jour %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Pages sélectionnées"
+    title: "Pages sélectionnées"
+    count: "Sélectionnées : %count%"
+    cleared: "Sélection effacée."
+    archive_confirm: "Archiver les %count% pages sélectionnées ? Leurs sous-pages restent où elles sont."
+    delete_confirm: "{1} La page sélectionnée et ses sous-pages (1 page que vous voyez, et celles que vous ne voyez pas) iront à la corbeille. Vous pourrez les restaurer depuis la corbeille.|]1,Inf[ Les pages sélectionnées et leurs sous-pages (%count% pages que vous voyez, et celles que vous ne voyez pas) iront à la corbeille. Vous pourrez les restaurer depuis la corbeille."
+    move_context: "Déplacer les %count% pages sélectionnées (avec leurs sous-pages) sous :"
+    parent: "Nouvelle page parente"
+    exported: "Export prêt : %count% pages."
+    action:
+      move: "Déplacer vers…"
+      archive: "Archiver"
+      delete: "Supprimer"
+      export: "Exporter"
+      clear: "Effacer la sélection"
+    done:
+      move: "{1} 1 page déplacée sous « %parent% ».|]1,Inf[ %count% pages déplacées sous « %parent% »."
+      archive: "{1} 1 page archivée.|]1,Inf[ %count% pages archivées."
+      delete: "{1} 1 page mise à la corbeille.|]1,Inf[ %count% pages mises à la corbeille (avec leurs sous-pages)."
+    error:
+      too_many: "Sélectionnez au plus %max% pages pour une action."
+      not_found: "Certaines pages sélectionnées n’existent plus ou ne vous sont plus accessibles : rechargez la page."
+      forbidden:
+        move: "Vous ne pouvez pas déplacer « %title% » : rien n’a été déplacé."
+        archive: "Vous ne pouvez pas archiver « %title% » : rien n’a été archivé."
+        delete: "Vous ne pouvez pas supprimer « %title% » : rien n’a été supprimé."
+      forbidden_space: "Vous ne pouvez pas faire cela dans ce wiki."
+      forbidden_parent: "Vous ne pouvez pas déplacer des pages sous « %title% »."
+      forbidden_root: "Vous ne pouvez pas déplacer des pages au premier niveau."
+      invalid_parent: "« %title% » est sélectionnée ou sous une page sélectionnée : choisissez un autre parent."
+      conflict: "La sélection a changé entre-temps : rien n’a été modifié. Rechargez et réessayez."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Favoris"

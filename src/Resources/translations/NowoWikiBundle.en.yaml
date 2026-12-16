@@ -370,6 +370,42 @@ wiki:
       conflict: "The page changed meanwhile: reload and try again."
       page_gone: "This page was archived or deleted meanwhile: reload the page."
       denied: "You may not do this on this page."
+  # 2.12.0 (preview.enabled): the hover preview card.
+  preview:
+    updated: "Updated %date%"
+  # 2.12.0 (tree.multi_select): multi-select in the tree and the bulk actions.
+  tree_bulk:
+    label: "Selected pages"
+    title: "Selected pages"
+    count: "Selected: %count%"
+    cleared: "Selection cleared."
+    archive_confirm: "Archive the %count% selected pages? Their sub-pages stay where they are."
+    delete_confirm: "{1} The selected page and its sub-pages (1 page that you can see, and any you cannot see) will go to the trash. You can restore them from the trash.|]1,Inf[ The selected pages and their sub-pages (%count% pages that you can see, and any you cannot see) will go to the trash. You can restore them from the trash."
+    move_context: "Move the %count% selected pages (with their sub-pages) under:"
+    parent: "New parent"
+    exported: "Export ready: %count% pages."
+    action:
+      move: "Move to…"
+      archive: "Archive"
+      delete: "Delete"
+      export: "Export"
+      clear: "Clear selection"
+    done:
+      move: "{1} 1 page moved under “%parent%”.|]1,Inf[ %count% pages moved under “%parent%”."
+      archive: "{1} 1 page archived.|]1,Inf[ %count% pages archived."
+      delete: "{1} 1 page moved to the trash.|]1,Inf[ %count% pages moved to the trash (with their sub-pages)."
+    error:
+      too_many: "Select at most %max% pages for one action."
+      not_found: "Some selected pages no longer exist or are no longer available to you: reload the page."
+      forbidden:
+        move: "You may not move “%title%”: nothing was moved."
+        archive: "You may not archive “%title%”: nothing was archived."
+        delete: "You may not delete “%title%”: nothing was deleted."
+      forbidden_space: "You may not do this in this wiki."
+      forbidden_parent: "You may not move pages under “%title%”."
+      forbidden_root: "You may not move pages to the top level."
+      invalid_parent: "“%title%” is selected or below a selected page: choose another parent."
+      conflict: "The selection changed meanwhile: nothing was changed. Reload and try again."
   # 1.45: favourites, recently viewed pages and backlinks.
   favourites:
     title: "Favourites"

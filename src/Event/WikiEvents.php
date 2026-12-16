@@ -180,4 +180,11 @@ final class WikiEvents
      * revoker revoked the token, network). {@see WikiClientLoggedOutEvent}.
      */
     public const CLIENT_API_LOGGED_OUT = 'nowo_wiki.client_api.logged_out';
+
+    /**
+     * 2.12.0 (`tree.multi_select`): one page of a bulk action of the page tree (move, archive, delete to the trash,
+     * export), one event per page, dispatched after the whole action committed (an export: once the archive was built),
+     * for the host's audit. Ids, the title and the action only, never the body. {@see WikiTreeBulkActionEvent}.
+     */
+    public const PAGE_BULK_ACTION = 'nowo_wiki.page.bulk_action';
 }

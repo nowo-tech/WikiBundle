@@ -27,6 +27,7 @@ use Nowo\WikiBundle\Repository\WikiPageTreeWriterInterface;
 use Nowo\WikiBundle\Repository\WikiTrashBatchReaderInterface;
 use Nowo\WikiBundle\Repository\WikiTrashRepositoryInterface;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
+use Nowo\WikiBundle\Service\WikiEventDeferral;
 use Nowo\WikiBundle\Service\WikiPageArchivedException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessDeniedException;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
@@ -109,6 +110,7 @@ final readonly class WikiTrashService
         private ?WikiTrashRetentionInterface $retention = null,
         private ?WikiSpaceLifecycle $lifecycle = null,
         private WikiCreatorOnlyViewer $creatorOnlyViewer = new WikiCreatorOnlyViewer(),
+        private ?WikiEventDeferral $deferral = null,
     ) {
     }
 
@@ -230,7 +232,14 @@ final readonly class WikiTrashService
 
         $ids = array_map(static fn (WikiTrashEntry $e): string => $e->getPage()->getId(), $entries);
         $this->logger->info('Wiki page moved to the trash.', ['bundle' => 'nowo_wiki', 'action' => 'trash', 'space' => $space->getSlug(), 'page' => $page->getSlug(), 'pages' => count($ids)]);
-        $this->dispatcher->dispatch(new WikiTrashEvent($space, $batch, $page->getTitle(), $ids, $actor), WikiEvents::PAGE_TRASHED);
+        // 2.12.0: through the deferral when wired, so inside a caller's scope (the tree's bulk actions) it waits for the
+        // commit of that scope (outside one it is dispatched at once, as before).
+        $event = new WikiTrashEvent($space, $batch, $page->getTitle(), $ids, $actor);
+        if ($this->deferral instanceof WikiEventDeferral) {
+            $this->deferral->dispatch($this->dispatcher, $event, WikiEvents::PAGE_TRASHED);
+        } else {
+            $this->dispatcher->dispatch($event, WikiEvents::PAGE_TRASHED);
+        }
 
         return $batch;
     }
