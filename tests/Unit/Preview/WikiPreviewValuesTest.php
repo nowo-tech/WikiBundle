@@ -93,7 +93,8 @@ final class WikiPreviewValuesTest extends TestCase
         $html = '<p><a href="/wiki/eng/guide#set-up">Guide</a> <a href="/wiki/eng/other">Other</a> <a name="x">x</a>'
             . ' <a href="/wiki/eng/guide" data-wiki-preview-page="old">Again</a> <a href="/wiki/a&amp;b">Amp</a></p>'
             . '<p><span class="nowo-md-mention" title="Ada">@ada</span> <a class="x nowo-md-mention" href="/u">@bob.s</a>'
-            . ' <span class="nowo-md-mention">@ada and more</span> <span class="nowo-md-mentions">@ada</span></p>';
+            . ' <span class="nowo-md-mention">@ada and more</span> <span class="nowo-md-mentions">@ada</span>'
+            . ' <span class="nowo-md-mention" title="Cy">&#64;cy</span> <span class="nowo-md-mention">&#x40;dee</span></p>';
         $links = ['/wiki/eng/guide' => 'id-1', '/wiki/a&b' => 'id"2'];
 
         $marked = WikiPreviewMarks::mark($html, $links, true);
@@ -107,6 +108,9 @@ final class WikiPreviewValuesTest extends TestCase
         self::assertStringContainsString('<a class="x nowo-md-mention" href="/u" data-wiki-preview-person="bob.s">@bob.s</a>', $marked);
         self::assertStringContainsString('<span class="nowo-md-mention">@ada and more</span>', $marked);
         self::assertStringContainsString('<span class="nowo-md-mentions">@ada</span>', $marked);
+        // The sanitized body writes the @ as an entity: kept as written.
+        self::assertStringContainsString('<span class="nowo-md-mention" title="Cy" data-wiki-preview-person="cy">&#64;cy</span>', $marked);
+        self::assertStringContainsString('<span class="nowo-md-mention" data-wiki-preview-person="dee">&#x40;dee</span>', $marked);
 
         self::assertSame($html, WikiPreviewMarks::mark($html, null));
         self::assertSame($html, WikiPreviewMarks::mark($html, []));

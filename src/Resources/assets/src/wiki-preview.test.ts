@@ -170,7 +170,7 @@ describe('page preview', () => {
         expect(card().hidden).toBe(false);
     });
 
-    it('Escape closes it and gives the focus back to the trigger; other keys and no card do nothing', async () => {
+    it('Escape closes it and leaves the focus where it was; other keys and no card do nothing', async () => {
         await mount();
         const escape = (): KeyboardEvent => {
             const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -185,7 +185,28 @@ describe('page preview', () => {
         expect(card().hidden).toBe(false);
         expect(escape().defaultPrevented).toBe(true);
         expect(card().hidden).toBe(true);
+        expect(document.activeElement).not.toBe(el('l1'));
+
+        // A focused trigger keeps the focus; focusing it again later opens the card.
+        el('l1').focus();
+        await settle();
+        expect(card().hidden).toBe(false);
+        expect(escape().defaultPrevented).toBe(true);
+        expect(card().hidden).toBe(true);
         expect(document.activeElement).toBe(el('l1'));
+    });
+
+    it('Escape from inside the card gives the focus back to the trigger without opening the card again', async () => {
+        await mount();
+        over(el('l1'));
+        await settle();
+        const inside = document.createElement('button');
+        card().append(inside);
+        inside.focus();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(document.activeElement).toBe(el('l1'));
+        await settle();
+        expect(card().hidden).toBe(true);
     });
 
     it('ignores events from text nodes and a describedby the page removed meanwhile', async () => {

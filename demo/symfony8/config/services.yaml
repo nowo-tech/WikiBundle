@@ -11,3 +11,5 @@ services:
 
     # 2.12: the person cards of the hover preview (preview.enabled).
     Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface: '@App\Wiki\DemoPersonCards'
+    # 2.12: @demo renders as a mention (Milkdown dialect), the target of the person card above.
+    Nowo\MilkdownEditorBundle\Markdown\Resolver\UserResolverInterface: '@App\Wiki\DemoMentions'

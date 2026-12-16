@@ -101,8 +101,14 @@ export default class WikiPreviewController extends Controller<HTMLElement> {
             if (event.key === 'Escape' && this.shownFor !== null) {
                 event.preventDefault();
                 const back = this.shownFor;
+                const fromCard = this.card.contains(doc.activeElement);
                 this.close();
-                back.focus({ preventScroll: true });
+                // The focus goes back to the trigger only from inside the card, and that focus does not open it again
+                // (the trigger is kept as the current one); a card opened by the pointer leaves the focus where it was.
+                if (fromCard) {
+                    this.trigger = back;
+                    back.focus({ preventScroll: true });
+                }
             }
         }, { signal });
     }

@@ -58,7 +58,7 @@
     <div class="nowo-wiki-tree-bulk" role="group" aria-label="{{ 'wiki.tree_bulk.label'|trans }}" hidden data-wiki-tree-bulk data-testid="wiki-tree-bulk"
          data-count="{{ 'wiki.tree_bulk.count'|trans }}" data-cleared="{{ 'wiki.tree_bulk.cleared'|trans }}" data-too-many="{{ 'wiki.tree_bulk.error.too_many'|trans }}"
          data-archive-confirm="{{ 'wiki.tree_bulk.archive_confirm'|trans }}" data-move-context="{{ 'wiki.tree_bulk.move_context'|trans }}" data-exported="{{ 'wiki.tree_bulk.exported'|trans }}"
-         data-failed="{{ 'wiki.tree.error.failed'|trans }}" data-parent-label="{{ 'wiki.tree_bulk.parent'|trans }}" data-root="{{ 'wiki.tree.move_root'|trans }}" data-select-class="{{ nowo_ui_class('select', bundle) }}">
+         data-failed="{{ 'wiki.tree.error.failed'|trans }}" data-parent-label="{{ 'wiki.tree_bulk.parent'|trans }}" data-root="{{ 'wiki.tree.move_root'|trans }}" data-select-class="{{ nowo_ui_class('input', bundle) }}">
         <span class="nowo-wiki-tree-bulk__count" data-wiki-tree-bulk-count data-testid="wiki-tree-bulk-count"></span>
         {% for _action in ['move', 'archive', 'delete', 'export'] %}
             {% if attribute(_bulk, _action) is defined and attribute(_bulk, _action) %}

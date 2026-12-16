@@ -32,8 +32,8 @@ final class WikiPreviewMarks
     /** An opening `<a>` tag of sanitized HTML. */
     private const ANCHOR = '#<a\b([^>]*)>#';
 
-    /** A mention element whose whole text is `@handle`. */
-    private const MENTION = '#<(a|span)\b([^>]*\sclass="(?:[^"]*\s)?nowo-md-mention(?:\s[^"]*)?"[^>]*)>@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9_])?)</\1>#';
+    /** A mention element whose whole text is `@handle` (the sanitizer may write the `@` as `&#64;` / `&#x40;`). */
+    private const MENTION = '#<(a|span)\b([^>]*\sclass="(?:[^"]*\s)?nowo-md-mention(?:\s[^"]*)?"[^>]*)>(@|&\#64;|&\#x40;)([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9_])?)</\1>#i';
 
     /**
      * @param string $html sanitized HTML
@@ -56,7 +56,7 @@ final class WikiPreviewMarks
         if ($people && str_contains($html, 'nowo-md-mention')) {
             $html = preg_replace_callback(
                 self::MENTION,
-                static fn (array $match): string => '<' . $match[1] . $match[2] . ' data-wiki-preview-person="' . $match[3] . '">@' . $match[3] . '</' . $match[1] . '>',
+                static fn (array $match): string => '<' . $match[1] . $match[2] . ' data-wiki-preview-person="' . $match[4] . '">' . $match[3] . $match[4] . '</' . $match[1] . '>',
                 $html,
             ) ?? $html;
         }

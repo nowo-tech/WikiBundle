@@ -153,7 +153,7 @@ test.describe('Tree menu: page actions (1.41)', () => {
 
     // Leave the demo as it was: the copy goes for good.
     await page.goto(`${space}/trash`);
-    await page.getByTestId('wiki-trash-item').filter({ hasText: copyName }).first().getByRole('link', { name: 'Delete for good' }).click();
+    await page.getByRole('row').filter({ has: page.getByTestId('wiki-trash-item').filter({ hasText: copyName }) }).first().getByTestId('wiki-trash-purge').click();
     await page.getByTestId('wiki-trash-purge-confirm').click();
     await page.locator('dialog[open]').getByRole('button', { name: 'Delete for good' }).click();
     await expect(page).toHaveURL(/\/trash$/);
