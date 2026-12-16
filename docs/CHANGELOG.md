@@ -373,8 +373,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [USAGE](USAGE.md#embeds-213) and [SECURITY](SECURITY.md#embeds-213).
 - **Port `Embed\WikiEmbedProviderRegistryInterface`** (`embedProviders(): array`, Milkdown's provider entries). The
   default reads what the editor reads: Milkdown's `EmbedProviderSourceInterface`, else the `embeds.providers` of
-  Milkdown's default profile. Entries are validated again (invalid ones dropped); templates on the profile's
-  `embeds.own_origins` or on the request's origin are never framed.
+  Milkdown's default profile. Entries are validated again (invalid ones dropped); templates on `embeds.own_origins`
+  (union over every Milkdown profile), on the request's origin or on the request's host over `https` (a
+  TLS-terminating proxy without `trusted_proxies`) are never framed. At most 50 embeds per page become frames; the
+  next ones are link cards.
 - The demo embeds YouTube (youtube-nocookie) with `frame-src` for it only, publishes its Engineering wiki (*Embeds* page, `published_spaces`) and
   checks the frame and the published link in Playwright (`e2e/tests/embeds.spec.ts`).
 

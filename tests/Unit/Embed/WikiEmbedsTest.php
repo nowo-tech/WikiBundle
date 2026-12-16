@@ -32,7 +32,9 @@ use Stringable;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
+use function array_fill;
 use function array_map;
+use function implode;
 use function str_repeat;
 use function str_replace;
 use function substr_count;
@@ -427,5 +429,70 @@ final class WikiEmbedsTest extends TestCase
 
         $this->frames->reset();
         self::assertStringContainsString(self::FRAME, $this->pageView(self::VIDEO));
+    }
+
+    public function testBehindAnHttpProxyTheHttpsHostIsAnOwnOriginToo(): void
+    {
+        // Behind a TLS-terminating proxy without trusted_proxies the request reads as http; the https template is still own.
+        $proxied  = ['name' => 'proxied', 'match' => '^https://wiki\.example\.com/f/([\w-]{1,40})', 'id' => '[\w-]{1,40}', 'template' => 'https://wiki.example.com/f/{id}', 'title' => 'Proxied'];
+        $profiles = self::profiles([self::YOUTUBE, $proxied], []);
+        $renderer = $this->renderer($this->resolver(profiles: $profiles, requestUrl: 'http://wiki.example.com/tools/wiki'));
+
+        $html = $this->pageView('::embed{provider=proxied id=file-1}', $renderer);
+        self::assertStringNotContainsString('<iframe', $html);
+        self::assertStringNotContainsString('nowo-wiki-embed__link', $html);
+        self::assertStringContainsString('embed · provider: proxied', $html);
+
+        $proxiedPort = ['template' => 'https://wiki.example.com:8443/f/{id}'] + $proxied;
+        $port        = $this->renderer($this->resolver(profiles: self::profiles([self::YOUTUBE, $proxiedPort], []), requestUrl: 'http://wiki.example.com:8443/tools/wiki'));
+        self::assertStringNotContainsString('<iframe', $this->pageView('::embed{provider=proxied id=file-1}', $port));
+        // Another host still frames.
+        self::assertStringContainsString(self::FRAME, $this->pageView(self::VIDEO, $renderer));
+    }
+
+    public function testOwnOriginsOfEveryProfileCount(): void
+    {
+        $profile = static fn (array $ownOrigins): array => [
+            'features'        => [],
+            'theme'           => 'auto',
+            'min_height'      => '12rem',
+            'icon_sprite_url' => null,
+            'icons'           => [],
+            'upload_max_size' => 0,
+            'upload_accept'   => [],
+            'embeds'          => ['providers' => [self::YOUTUBE, self::OWN], 'own_origins' => $ownOrigins],
+        ];
+        $profiles = new ProfileRegistry(['wiki' => $profile([]), 'comments' => $profile(['https://wiki.example.com']), 'plain' => ['features' => []]], 'wiki');
+        $renderer = $this->renderer($this->resolver(profiles: $profiles));
+
+        self::assertStringNotContainsString('<iframe', $this->pageView('::embed{provider=own id=report-1}', $renderer));
+        self::assertStringContainsString(self::FRAME, $this->pageView(self::VIDEO, $renderer));
+    }
+
+    public function testOnlyTheFirstFiftyEmbedsOfADocumentFrame(): void
+    {
+        $markdown = implode("\n\n", array_fill(0, WikiEmbedResolver::MAX_FRAMES_PER_DOCUMENT + 2, self::VIDEO));
+        $html     = $this->pageView("::embed{provider=nope id=x}\n\n" . $markdown);
+
+        self::assertSame(WikiEmbedResolver::MAX_FRAMES_PER_DOCUMENT, substr_count($html, '<iframe'));
+        self::assertSame(2, substr_count($html, 'nowo-wiki-embed__link'));
+        self::assertSame(1, substr_count($html, 'nowo-wiki-embed--invalid'));
+    }
+
+    public function testWithEmbedFramesUnwindsWhenTheRenderThrows(): void
+    {
+        $frame = WikiEmbedRenderer::frame($this->resolver()->providers()->resolve('youtube', 'dQw4w9WgXcQ') ?? self::fail('resolved'));
+        try {
+            $this->frames->withEmbedFrames(static function (): never {
+                throw new RuntimeException('render failed');
+            });
+            self::fail('the render exception is rethrown');
+        } catch (RuntimeException $e) {
+            self::assertSame('render failed', $e->getMessage());
+        }
+
+        // The scope is closed again: outside withEmbedFrames() an embed frame gets no placeholder.
+        self::assertNull($this->frames->placeholder($frame));
+        self::assertNotNull($this->frames->withEmbedFrames(fn (): ?string => $this->frames->placeholder($frame)));
     }
 }

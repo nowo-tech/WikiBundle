@@ -277,8 +277,14 @@ nowo_milkdown_editor:
   `EmbedProviderSourceInterface` answers for the default profile, else that profile's `embeds.providers`. Alias the
   port to your own service when the page field uses another profile or your providers live elsewhere; every entry is
   validated again (`EmbedProviders::fromUntrusted()`): invalid ones are dropped.
-- **Own origins.** The profile's `embeds.own_origins` and the origin of the current request are never framed (a
-  template on them is dropped), whatever the registry returns.
+- **Own origins.** `embeds.own_origins` of every Milkdown profile (their union), the origin of the current request
+  and that request's host over `https` are never framed (a template on them is dropped), whatever the registry returns.
+  List every public origin of the application here (other hostnames, ports, a CDN in front of it): the request alone
+  does not know them.
+- **Keep the provider source cheap.** The registry (or Milkdown's `EmbedProviderSourceInterface`) is asked once per
+  rendered document that holds an embed, on every page view: return a static list or a request-free cached lookup,
+  not a query or an HTTP call per render.
+- **At most 50 frames per page**: further accepted embeds of the same page render as link cards.
 - **CSP.** Add each provider's template origin, and only those, to `frame-src` (for example
   `frame-src 'self' https://www.youtube-nocookie.com`). Never `*` or `https:` for embeds.
 - Without providers, or with Milkdown older than 1.20, nothing changes: `::embed` reads as text. See

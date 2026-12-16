@@ -448,9 +448,11 @@ Milkdown's `::embed{provider=<name> id=<id>}` (MilkdownEditorBundle >= 1.20) is 
   unknown provider, an id its pattern refuses, an id of dots or one over 128 bytes refuses the directive, which then
   reads as escaped text — never a frame and never a link. The id is URL-encoded into the template's path or query.
 - **Never an own origin.** With `allow-scripts allow-same-origin` a same-origin frame could remove its own sandbox,
-  so a template on Milkdown's `embeds.own_origins` or on the current request's origin is dropped (the request origin
-  is right only behind a correctly configured `trusted_proxies`; `own_origins` is the real control). Serve embeddable
-  files of your own from a separate, cookie-less origin.
+  so a template on Milkdown's `embeds.own_origins` (of every profile) or on the current request's origin is dropped.
+  The request's host is also dropped over `https`, so a TLS-terminating proxy without `trusted_proxies` (the request
+  reads as `http`) still cannot frame the wiki's own `https` origin; other hostnames or ports in front of the app are
+  not known to the request: `own_origins` is the real control, and `trusted_proxies` should still be set exactly.
+  Serve embeddable files of your own from a separate, cookie-less origin.
 - **Past the sanitizer by token only.** The frame never goes through `WikiHtmlSanitizer` (which keeps no `sandbox`,
   `allow` or `loading` attribute): the render writes a placeholder carrying 128 random bits made during the request,
   and `nowo_wiki_safe_html` puts back only the frames this request registered, once each (`WikiFilePreviewFrames`).
@@ -459,8 +461,11 @@ Milkdown's `::embed{provider=<name> id=<id>}` (MilkdownEditorBundle >= 1.20) is 
 - **Frames are fixed markup**: `sandbox="allow-scripts allow-same-origin allow-presentation"`, `allow="fullscreen"`,
   `referrerpolicy="no-referrer"`, `loading="lazy"`, a `title`, and an aspect-ratio class (no inline style: no CSP
   `style-src` relaxation).
-- **Public pages never frame**: anonymous readers get a link card. Search, excerpts and the AI context index the
-  provider's title only.
+- **Public pages never frame an `::embed`**: anonymous readers get a link card. Search, excerpts and the AI context
+  index the provider's title only. (Legacy HTML revisions on published pages keep the 1.x iframe rule below — iframes
+  on `DEFAULT_EMBED_HOSTS` — as before 2.13.)
+- **At most 50 frames per document** (`WikiEmbedResolver::MAX_FRAMES_PER_DOCUMENT`): further accepted embeds of the
+  same page render as link cards (and the request-wide frame cap of `WikiFilePreviewFrames` still applies).
 - **CSP**: list each provider's template origin in `frame-src`, and nothing broader (not `*`, not `https:`, and not
   `'self'` for embeds).
 - **Stored HTML iframes.** Markdown never yields a raw `<iframe>` (raw HTML is escaped). HTML revisions keep the 1.x

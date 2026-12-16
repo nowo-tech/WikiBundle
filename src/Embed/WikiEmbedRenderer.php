@@ -28,6 +28,8 @@ use function trim;
  * - {@see self::MODE_TEXT} (the neutral render cache: search, excerpts, AI context): an accepted embed is its provider's
  *   title as text — no URL.
  *
+ * An accepted embed past {@see WikiEmbedResolver::MAX_FRAMES_PER_DOCUMENT} of its document is a link card in frame mode.
+ *
  * A refused directive (label, extra attribute, unknown provider, refused id, a template on an own origin) is plain
  * escaped text in every mode: the label, else `embed · provider: <name>`; never a frame and never a link.
  *
@@ -81,7 +83,7 @@ final readonly class WikiEmbedRenderer
         if (!$embed instanceof ResolvedEmbed) {
             return $this->block('invalid', '<span class="nowo-wiki-directive__text">' . DialectRenderer::e(self::refusedText($node)) . '</span>');
         }
-        if ($this->mode === self::MODE_FRAME) {
+        if ($this->mode === self::MODE_FRAME && $node->data->get(WikiEmbedResolver::DATA_LINK, false) !== true) {
             $placeholder = $this->frames?->placeholder(self::frame($embed));
             if ($placeholder !== null) {
                 return $this->block('frame nowo-wiki-embed--' . $embed->provider->aspectClass(), '<div class="nowo-wiki-embed__box">' . $placeholder . '</div>');

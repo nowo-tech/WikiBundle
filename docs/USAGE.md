@@ -2082,7 +2082,7 @@ render; the URL is never read from the stored Markdown.
 
 | Surface | What an accepted embed becomes |
 |---------|-------------------------------|
-| Page view (and an older revision opened from the history) | An `<iframe class="nowo-wiki-embed__frame">` with the rebuilt `src`, `sandbox="allow-scripts allow-same-origin allow-presentation"`, `allow="fullscreen"`, `referrerpolicy="no-referrer"`, `loading="lazy"` and the provider's `title`, in an aspect-ratio box (`nowo-wiki-embed--16-9`, …: classes, no inline style). |
+| Page view | An `<iframe class="nowo-wiki-embed__frame">` with the rebuilt `src`, `sandbox="allow-scripts allow-same-origin allow-presentation"`, `allow="fullscreen"`, `referrerpolicy="no-referrer"`, `loading="lazy"` and the provider's `title`, in an aspect-ratio box (`nowo-wiki-embed--16-9`, …: classes, no inline style). |
 | Published page (`published_spaces`) | A link card (`nowo-wiki-embed--link`) to the same https URL, named by the provider's title: no frame for anonymous readers. |
 | Comments, hover preview, Compare (rendered diff), REST / client API HTML | The link card: only the page view frames embeds. |
 | `content_html` cache: search text and excerpts, AI context | The provider's title as text (`nowo-wiki-embed--text`): no URL or id is indexed. |
@@ -2090,7 +2090,8 @@ render; the URL is never read from the stored Markdown.
 
 A directive the server refuses — a label (`::embed[…]{…}`), any attribute besides `provider` and `id`, an unknown
 provider, an id its pattern refuses (or only dots), a template on one of your own origins — reads as escaped text
-(its label, else `embed · provider: <name>`), never a frame or a link. Raw `<iframe>` in Markdown is escaped.
+(its label, else `embed · provider: <name>`), never a frame or a link. Raw `<iframe>` in Markdown is escaped. Only
+the first 50 accepted embeds of a page become frames; the next ones are link cards.
 
 The wiki renders `::embed` itself: a host `DirectiveRendererInterface` for `embed` is no longer asked (with Milkdown
 >= 1.20). The bundle has no HTML or PDF export of its own; a host that prints a page body for one should use the
