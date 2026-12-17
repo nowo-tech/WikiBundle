@@ -164,6 +164,19 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 - **FR-SECTION-001** (1.40): Stable heading ids in the Milkdown editor, explicit ids (`## Title {#setup}` renders `nowo-h-setup`), "Link to this section" on every heading and section labels (`Title > Section text`).
 - **FR-LINKPICK-001** (1.40, `editor.milkdown.link_picker`, opt-in): the Milkdown link picker: page and section search inside the same tenant only (`WikiLinkPickerController`, `WikiLinkPickerService`, tenant resolver port).
 
+### Releases 2.4 to 2.13
+
+- **FR-TRASH-002** (2.4 to 2.6, `trash.enabled`, [`specs/006-space-trash`](../006-space-trash/spec.md)): space trash with retention per space (`WikiTrashRetentionInterface`, default `WikiConfiguredTrashRetention`), deletions as batches (`WikiTrashBatch`, `WikiTrashKind`, `WikiTrashTakeRule`: the page and its whole sub-tree, each page the actor may see and delete, else `WikiTrashSubTreeRefusedException`), a restore a host listener may refuse (`WikiTrashRestoreCheckEvent`, `WikiTrashRestoreRefusedException`), erasure of the actor (`WikiTrashErasureListener`), the REST API trash entries (`WikiApiTrashEntry`, never who deleted) and the opt-in list filter (`trash.filters`, `WikiTrashFilterType`).
+- **FR-DATE-001** (2.6): `web_ui.date_formatter` serves the printed dates through `Ui\WikiDateFormatterInterface`; `WikiDefaultDateFormatter` keeps the ISO-like format of earlier releases.
+- **FR-CREATOR-001** (2.7, `creator_only.enabled`, [`specs/007-creator-only`](../007-creator-only/spec.md) FR-001..FR-010): a space only its creator can see or use (`WikiCreatorOnlySpaceAccessChecker`, `WikiCreatorOnlySpaceReach`, `WikiCreatorOnlyViewer`, `WikiCreatorOnlyVoter`, host port `WikiSpaceCreatorOnlyPolicyInterface`), turned on / off by the creator under the space lock (`WikiSpaceAccessMode`), recovered only by `wiki:space:recover-owner`, with `nowo_wiki.space.access_changed` for every access-affecting change (`WikiSpaceAccessChange`, `WikiSpaceAccessEvents`, `WikiSpaceAccessChangeSubscriber`).
+- **FR-API-005** (2.8, `api.read_level_comments`): a Read-level API principal may comment; `WikiApiCommentLevelPolicyInterface` (`api.hooks.comment_level`) lets the host decide each level step, `ConfiguredWikiApiCommentLevelPolicy` is the default.
+- **FR-CLIENT-001** (2.10, opt-in `client_api.*`): client API v1 for a first-party desktop app: stateless routes (`WikiClientApiRoutes`, `WikiClientApiController`), authentication through the host's firewall (`WikiClientAuthenticator`, `WikiClientApiListener`), host ports `WikiClientPrincipalResolverInterface` and `WikiClientContextPolicyInterface`, reads and comment writes through the existing wiki API operations with the call's principal (`WikiClientCall`, `WikiClientReader`, `WikiClientCommentLevelPolicy`), one error shape (`WikiClientApiException`, `WikiClientModuleForbiddenException`).
+- **FR-CLIENT-002** (2.10): `web_url` through `WikiClientWebUrlResolverInterface` (validated by `WikiClientWebUrls`), file links of the rendered view through the client API download (`WikiClientFileLinks`, `WikiRenderFileLinks`), `POST logout` revoking only the presented token (`WikiClientTokenRevokerInterface`, `WikiClientLogout`) and the audit events `WikiClientApiDeniedEvent` / `WikiClientLoggedOutEvent` (ids and codes only).
+- **FR-JSONIMPORT-001** (2.11, `WikiInterchangeFormat::OutlineJson`): JSON outline import with attachments (`Interchange\Json\WikiJsonExportReader`, `WikiJsonExportImporter`, `WikiJsonImportAttachments`, `WikiJsonLinkMap`, `WikiProseMirrorMarkdownWriter`, `WikiMarkdownBudget`); the archive and its JSON are untrusted input, a page per transaction, sizes capped (`import_export.max_json_bytes`).
+- **FR-PREVIEW-001 – FR-PREVIEW-007** (2.12, `preview.enabled`, [`specs/008-hover-preview-multiselect`](../008-hover-preview-multiselect/spec.md)): hover preview of linked pages and person cards (`WikiPreviewController`, `WikiPagePreviewService`, `WikiPersonCardProviderInterface`): the reader's own render, same tenant only, `no-store` answers, nothing revealed about pages the reader may not read.
+- **FR-BULK-001 – FR-BULK-007** (2.12, `tree.multi_select`, spec 008): all-or-nothing bulk actions on selected tree pages (`WikiTreeBulkController`, `WikiTreeBulk`, `WikiTreeBulkAction`), one transaction of the wiki's runner, `nowo_wiki.page.bulk_action` event, keyboard and pointer selection (`wiki-tree-select.ts`).
+- **FR-EMBED-001** (2.13, MilkdownEditorBundle >= 1.20): `::embed{provider id}` renders on the page view through the provider entries of `WikiEmbedProviderRegistryInterface` (`WikiMilkdownEmbedProviderRegistry`, `WikiEmbedResolver`, `WikiEmbedRenderer`); unknown providers stay plain text.
+
 ---
 
 ### Releases 1.42 to 1.51
@@ -191,7 +204,7 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 
 ## Success Criteria
 
-- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (506/506 mapped; the co-located Vitest files `*.test.ts` are excluded).
+- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (730/730 mapped, audited 2026-12-17 on 2.13.0; the co-located Vitest files `*.test.ts` are excluded).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.
