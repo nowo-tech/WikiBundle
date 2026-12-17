@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-11-29 (2.3.0: `Published/`, `Markdown/WikiPublicMarkdownRendererInterface.php` and `views/published/` mapped; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 645)
+**Last audited**: 2026-12-17 (2.13.0; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 730)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -896,6 +896,121 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Collaboration/WikiCollabSeedClaimErasureListener.php` | `@internal`: clears the erased person's seed claims on `COMMENT_AUTHOR_ERASED` | FR-PRIV-001 |
 | `Command/WikiCollabSeedClaimsClearCommand.php` | `wiki:collab:seed-claims:clear`: one-shot clean-up of the claims that still hold a raw identifier (`--all`, `--dry-run`, `--batch-size`) | FR-PRIV-001 |
 
+## Space trash, comment levels and date formatter (2.4 to 2.8)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Trash/WikiTrashBatch.php` | One deletion in the trash (framework-free read model the REST API also answers) | FR-TRASH-002 |
+| `Trash/WikiTrashKind.php` | Kind of a trashed entry (page or space) | FR-TRASH-002 |
+| `Trash/WikiTrashTakeRule.php` | What a deletion takes: the page and its whole sub-tree, each page the actor may see and delete | FR-TRASH-002 |
+| `Trash/WikiTrashRetentionInterface.php` | Port: retention per space (project, organisation or plan of the host) | FR-TRASH-002 |
+| `Trash/WikiConfiguredTrashRetention.php` | Default retention: the configured days | FR-TRASH-002 |
+| `Trash/WikiTrashErasureListener.php` | Forgets an erased person as the one who moved pages or spaces to the trash | FR-TRASH-002 |
+| `Trash/WikiPageInTrashException.php` | A page of a deletion is only reachable through the trash's restore | FR-TRASH-002 |
+| `Trash/WikiTrashRestoreRefusedException.php` | Restore refused by a listener (plan limit); nothing written | FR-TRASH-002 |
+| `Trash/WikiTrashSubTreeRefusedException.php` | Delete refused: the sub-tree holds a page the actor may not delete | FR-TRASH-002 |
+| `Event/WikiTrashRestoreCheckEvent.php` | Event a host listener may refuse before a restore (plan limits) | FR-TRASH-002 |
+| `Repository/WikiTrashBatchReaderInterface.php` | Trash store read capability: batches of a space | FR-TRASH-002 |
+| `Api/Value/WikiApiTrashEntry.php` | REST API trash entry (never who deleted it) | FR-TRASH-002 |
+| `Form/WikiTrashFilterType.php` | GET filter of the trash list (`trash.filters`, opt-in) | FR-TRASH-002 |
+| `Ui/WikiDateFormatterInterface.php` | Port: how the pages print a date (`web_ui.date_formatter`, 2.6) | FR-DATE-001 |
+| `Ui/WikiDefaultDateFormatter.php` | Default date formatter (ISO-like, as before 2.6) | FR-DATE-001 |
+| `Api/Hook/WikiApiCommentLevelPolicyInterface.php` | Hook: level step of starting a thread, reply, edit, delete (`api.hooks.comment_level`, 2.8) | FR-API-005 |
+| `Api/Hook/ConfiguredWikiApiCommentLevelPolicy.php` | Default comment-level policy (`api.read_level_comments` flag) | FR-API-005 |
+
+## Creator-only spaces (2.7)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Security/WikiCreatorOnlySpaceAccessChecker.php` | Refuses every action of everyone but the creator before the host's checker ([`specs/007-creator-only`](../007-creator-only/spec.md)) | FR-CREATOR-001 |
+| `Security/WikiCreatorOnlySpaceReach.php` | Hides a creator-only space from lists, counts, search, link picker and quick access | FR-CREATOR-001 |
+| `Security/WikiCreatorOnlyViewer.php` | Who counts as the creator (same user class and id, byte for byte) | FR-CREATOR-001 |
+| `Security/WikiCreatorOnlyVoter.php` | `NOWO_WIKI_SPACE_VISIBLE` voter for host surfaces | FR-CREATOR-001 |
+| `Security/WikiSpaceCreatorOnlyPolicy.php` | Default creator-only policy (stateless) | FR-CREATOR-001 |
+| `Security/WikiSpaceCreatorOnlyPolicyInterface.php` | Port: ask before a host surface names or counts a space | FR-CREATOR-001 |
+| `Command/WikiSpaceRecoverOwnerCommand.php` | `wiki:space:recover-owner`: explicit owner recovery with a reason | FR-CREATOR-001 |
+| `Space/WikiSpaceAccessMode.php` | Turns the creator-only mode on / off under the space lock | FR-CREATOR-001 |
+| `Space/WikiSpaceAccessModeInterface.php` | Port of the mode change (framework-free) | FR-CREATOR-001 |
+| `Space/WikiSpaceAccessEvents.php` | Dispatches `nowo_wiki.space.access_changed` for host-reported grants and recovery | FR-CREATOR-001 |
+| `Space/WikiSpaceAccessEventsInterface.php` | Port: report an access change to the same listeners | FR-CREATOR-001 |
+| `Space/WikiSpaceAccessChangeSubscriber.php` | Turns rename, archive, trash, restore, delete and publication into access-change events | FR-CREATOR-001 |
+| `Event/WikiSpaceAccessChange.php` | Kind of access change (enum) | FR-CREATOR-001 |
+| `Event/WikiSpaceAccessChangedEvent.php` | Event after the change committed | FR-CREATOR-001 |
+
+## Client API v1 (2.10)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ClientApi/Controller/WikiClientApiController.php` | Client API operations and answers | FR-CLIENT-001 |
+| `ClientApi/Security/WikiClientApiListener.php` | Order of failures and the way every answer leaves | FR-CLIENT-001 |
+| `ClientApi/Security/WikiClientAuthenticator.php` | Authenticator the host adds to its firewall | FR-CLIENT-001 |
+| `ClientApi/WikiClientApiException.php` | Error shape of the client API | FR-CLIENT-001 |
+| `ClientApi/WikiClientApiRoutes.php` | Route loader of the client API (opt-in `client_api.*`) | FR-CLIENT-001 |
+| `ClientApi/WikiClientCall.php` | The call's read principal and context | FR-CLIENT-001 |
+| `ClientApi/WikiClientCommentLevelPolicy.php` | Comment levels of the client principal | FR-CLIENT-001 |
+| `ClientApi/WikiClientModuleForbiddenException.php` | `403 module_forbidden` | FR-CLIENT-001 |
+| `ClientApi/WikiClientReader.php` | Reads with the call's principal | FR-CLIENT-001 |
+| `ClientApi/Model/WikiClientContext.php` | Client context | FR-CLIENT-001 |
+| `ClientApi/Model/WikiClientPrincipal.php` | Client principal (person, scopes, token id, label) | FR-CLIENT-001 |
+| `ClientApi/Model/WikiClientRequest.php` | Request facts handed to host ports (never the token) | FR-CLIENT-001 |
+| `ClientApi/Contract/WikiClientContextPolicyInterface.php` | Port: context policy (required) | FR-CLIENT-001 |
+| `ClientApi/Contract/WikiClientPrincipalResolverInterface.php` | Port: principal resolver; the wiki issues no token | FR-CLIENT-001 |
+| `ClientApi/Contract/WikiClientTokenRevokerInterface.php` | Port: revoke the presented token | FR-CLIENT-002 |
+| `ClientApi/Contract/WikiClientWebUrlResolverInterface.php` | Port: `web_url` of wikis, pages, threads, comments | FR-CLIENT-002 |
+| `ClientApi/Model/WikiClientWebUrlTarget.php` | Target of a `web_url` (ids only) | FR-CLIENT-002 |
+| `ClientApi/NullWikiClientWebUrlResolver.php` | Default resolver (no URL) | FR-CLIENT-002 |
+| `ClientApi/WikiClientWebUrls.php` | Validation of the host's URLs (http(s), length, no control characters) | FR-CLIENT-002 |
+| `ClientApi/WikiClientFileLinks.php` | Absolute download links of files in the viewer view | FR-CLIENT-002 |
+| `Markdown/WikiRenderFileLinks.php` | Render-time file links through the client API download | FR-CLIENT-002 |
+| `ClientApi/WikiClientLogout.php` | `POST logout`: revoke only the presented token, always 204 | FR-CLIENT-002 |
+| `Event/WikiClientApiDeniedEvent.php` | Audit event of every client API refusal (ids and codes only) | FR-CLIENT-002 |
+| `Event/WikiClientLoggedOutEvent.php` | Audit event of a logout | FR-CLIENT-002 |
+| `Resources/config/services_client_api.yaml` | Client API service wiring (loaded only when enabled) | FR-CLIENT-001 |
+
+## JSON outline import (2.11)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Interchange/Json/WikiJsonExport.php` | Read export: collections, attachments and unusable entries | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonExportAttachment.php` | Attachment member of an export (under `uploads/`) | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonExportDocument.php` | Document of an export | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonExportReader.php` | Reads `metadata.json` and every root `.json` collection (untrusted input) | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonExportImporter.php` | Imports pages, one transaction each | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonImportAttachments.php` | Stores attachments, capped per import and per page | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiJsonLinkMap.php` | Rewrites internal links and attachment ids | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiImportUrls.php` | `attachment_download` URLs (path only) | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiMarkdownBudget.php` | Memory budget of the Markdown conversion | FR-JSONIMPORT-001 |
+| `Interchange/Json/WikiProseMirrorMarkdownWriter.php` | ProseMirror to Markdown (raw HTML stripped, unsafe links dropped) | FR-JSONIMPORT-001 |
+
+## Hover preview and tree multi-select (2.12)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Controller/WikiPreviewController.php` | Page and person preview JSON routes ([`specs/008-hover-preview-multiselect`](../008-hover-preview-multiselect/spec.md)) | FR-PREVIEW-001 – FR-PREVIEW-005 |
+| `Preview/WikiPagePreview.php` | Excerpt and last edit of a page, built only for a reader | FR-PREVIEW-004 |
+| `Preview/WikiPagePreviewService.php` | Reads the preview with the reader's own render | FR-PREVIEW-002 – FR-PREVIEW-004 |
+| `Preview/WikiPersonCard.php` | Person card value | FR-PREVIEW-006 |
+| `Preview/WikiPersonCards.php` | Cleans the host's card text before it leaves the server | FR-PREVIEW-006 |
+| `Preview/WikiPersonCardProviderInterface.php` | Port: person cards from the host | FR-PREVIEW-006 |
+| `Preview/NullWikiPersonCardProvider.php` | Default provider: nobody | FR-PREVIEW-006 |
+| `Preview/WikiPreviewMarks.php` | Marks only links and mentions the render resolved for the reader | FR-PREVIEW-007 |
+| `Resources/assets/src/wiki-preview.ts` | Hover preview behaviour | FR-PREVIEW-001, FR-PREVIEW-007 |
+| `Controller/WikiTreeBulkController.php` | Bulk action route (`move`, `archive`, `delete`, `export`, `parents`) | FR-BULK-001 – FR-BULK-004 |
+| `Tree/WikiTreeBulk.php` | All-or-nothing bulk operation of one wiki | FR-BULK-002 – FR-BULK-004 |
+| `Tree/WikiTreeBulkAction.php` | Bulk action (enum) | FR-BULK-001 |
+| `Tree/WikiTreeBulkRefusedException.php` | Bulk action refused | FR-BULK-003 |
+| `Event/WikiTreeBulkActionEvent.php` | `nowo_wiki.page.bulk_action` event | FR-BULK-005 |
+| `Resources/assets/src/wiki-tree-select.ts` | Keyboard and pointer selection of the tree | FR-BULK-007 |
+
+## Embeds on the page view (2.13)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Embed/WikiEmbedProviderRegistryInterface.php` | Port: the Milkdown provider entries | FR-EMBED-001 |
+| `Embed/WikiMilkdownEmbedProviderRegistry.php` | Provider entries of the host's Milkdown source or the profile | FR-EMBED-001 |
+| `Embed/WikiEmbedResolver.php` | Resolves `::embed{provider id}` through Milkdown's lenient resolver | FR-EMBED-001 |
+| `Embed/WikiEmbedRenderer.php` | Renders embeds in the wiki's Markdown environment | FR-EMBED-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -936,6 +1051,8 @@ This file proves that **every production source artifact** under `src/` is refer
 | Saving and rendering (1.24 / 1.28) | 17 | 17 |
 | Tree menu and page navigation (1.35 / 1.39) | 14 | 14 |
 | Page layout options (1.29 - 1.38) | 15 | 15 |
+| Request id of API errors (2.2) | 1 | 1 |
+| Published spaces (2.3) | 34 | 34 |
 | Favourites, recents and backlinks (1.45) | 26 | 26 |
 | SearchKit group (1.44 / 1.46 / 1.47) | 14 | 14 |
 | Space lifecycle (1.49 / 1.50) | 15 | 15 |
@@ -947,6 +1064,12 @@ This file proves that **every production source artifact** under `src/` is refer
 | Batch space reads (1.55.2) | 1 | 1 |
 | 2.0 removals (REQ-ARCH-001) | 1 | 1 |
 | Co-editing seed claims (2.0.1) | 4 | 4 |
-| **Total production sources** | **610** | **610** |
+| Space trash, comment levels and date formatter (2.4 to 2.8) | 17 | 17 |
+| Creator-only spaces (2.7) | 14 | 14 |
+| Client API v1 (2.10) | 25 | 25 |
+| JSON outline import (2.11) | 10 | 10 |
+| Hover preview and tree multi-select (2.12) | 15 | 15 |
+| Embeds on the page view (2.13) | 4 | 4 |
+| **Total production sources** | **730** | **730** |
 
-Audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` must print 610. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).
+Audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` must print 730. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).

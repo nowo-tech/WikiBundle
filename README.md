@@ -76,23 +76,23 @@ The screenshots at the top of this README come from this demo; refresh them with
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
-- [High load (transactions, locks, 409 + Retry-After)](docs/HIGH-LOAD.md)
-- [Architecture: standard Symfony and DDD hosts](docs/ARCHITECTURE.md)
-- [Templates (UiKit page contract)](docs/TEMPLATES.md)
-- [REST API](docs/API.md) ([OpenAPI](docs/openapi.yaml))
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)
 - [Upgrading](docs/UPGRADING.md)
 - [Release](docs/RELEASE.md)
 - [Security](docs/SECURITY.md)
-- [Roadmap](docs/ROADMAP.md)
 - [Engram](docs/ENGRAM.md)
 - [Spec-driven development](docs/SPEC-DRIVEN-DEVELOPMENT.md)
 - [GitHub Spec Kit](docs/SPEC-KIT.md)
+- [Roadmap](docs/ROADMAP.md)
 
 ### Additional documentation
 
+- [High load (transactions, locks, 409 + Retry-After)](docs/HIGH-LOAD.md)
+- [Architecture: standard Symfony and DDD hosts](docs/ARCHITECTURE.md)
+- [Templates (UiKit page contract)](docs/TEMPLATES.md)
+- [REST API](docs/API.md) ([OpenAPI](docs/openapi.yaml))
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [GitHub Actions CI requirements](docs/GITHUB_CI.md)
 - [Demo with FrankenPHP](docs/DEMO-FRANKENPHP.md)
@@ -105,7 +105,7 @@ The screenshots at the top of this README come from this demo; refresh them with
 | PHP | **100%** — `make test-coverage` |
 | TypeScript | **100%** — `make test-ts` (wiki assets) |
 
-PHPUnit: **337 tests**. PHP coverage is enforced at 100% via `make test-coverage-100` / `composer test-coverage-100`; TypeScript coverage is enforced by the `vitest.config.ts` thresholds (100%). The few defensive `@codeCoverageIgnore` blocks are listed in [docs/COVERAGE.md](docs/COVERAGE.md).
+PHPUnit: **3440 tests** (CI on `main`). PHP coverage is enforced at 100% via `make test-coverage-100` / `composer test-coverage-100`; TypeScript coverage is enforced by the `vitest.config.ts` thresholds (100%). The few defensive `@codeCoverageIgnore` blocks are listed in [docs/COVERAGE.md](docs/COVERAGE.md).
 
 ## License
 
