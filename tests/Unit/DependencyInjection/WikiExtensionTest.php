@@ -815,6 +815,9 @@ final class WikiExtensionTest extends TestCase
         self::assertSame(['styles' => true, 'scripts' => true], $webUi['assets']);
         self::assertSame(['sidebar' => null, 'space_intro' => null, 'page_header_extra' => null, 'page_header_toolbar' => null], $webUi['slots']);
         self::assertSame('page', $webUi['import_export']);
+        self::assertSame(['actions_order' => 'primary_first', 'register_modal' => true], $webUi['import_export_dialog']);
+        self::assertSame('primary_first', $container->getParameter('nowo_wiki.web_ui.import_export_dialog.actions_order'));
+        self::assertSame('@NowoWikiBundle/manage/_import_export_form.html.twig', ((array) $container->getParameter('nowo_wiki.templates'))['import_export_form']);
         self::assertArrayHasKey('index', (array) $container->getParameter('nowo_wiki.routes'));
         self::assertFalse($container->hasDefinition(WikiSearchScopeListener::class));
         self::assertFalse($container->getDefinition(WikiPageFactory::class)->getArgument('$importExportDialog'));
@@ -823,7 +826,7 @@ final class WikiExtensionTest extends TestCase
         $container->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
         (new WikiExtension())->load([[
             'user_class' => 'App\\Entity\\User',
-            'web_ui'     => ['space_index' => false, 'import_export' => 'dialog', 'assets' => false, 'slots' => ['sidebar' => 'wiki/_sidebar.html.twig', 'space_intro' => 'wiki/_intro.html.twig', 'page_header_toolbar' => 'wiki/_toolbar.html.twig']],
+            'web_ui'     => ['space_index' => false, 'import_export' => 'dialog', 'import_export_dialog' => ['actions_order' => 'cancel_first', 'register_modal' => false], 'templates' => ['import_export_form' => 'host/_import.html.twig'], 'assets' => false, 'slots' => ['sidebar' => 'wiki/_sidebar.html.twig', 'space_intro' => 'wiki/_intro.html.twig', 'page_header_toolbar' => 'wiki/_toolbar.html.twig']],
             'search'     => ['scope' => 'space'],
             'routes'     => ['search' => ['name' => 'app_wiki_search']],
             'editor'     => ['type' => 'milkdown'],
@@ -836,6 +839,9 @@ final class WikiExtensionTest extends TestCase
         self::assertSame(['styles' => false, 'scripts' => false], $webUi['assets']);
         self::assertSame(['sidebar' => 'wiki/_sidebar.html.twig', 'space_intro' => 'wiki/_intro.html.twig', 'page_header_extra' => null, 'page_header_toolbar' => 'wiki/_toolbar.html.twig'], $webUi['slots']);
         self::assertSame('dialog', $webUi['import_export']);
+        self::assertSame(['actions_order' => 'cancel_first', 'register_modal' => false], $webUi['import_export_dialog']);
+        self::assertSame('cancel_first', $container->getParameter('nowo_wiki.web_ui.import_export_dialog.actions_order'));
+        self::assertSame('host/_import.html.twig', ((array) $container->getParameter('nowo_wiki.templates'))['import_export_form']);
         self::assertArrayNotHasKey('index', (array) $container->getParameter('nowo_wiki.routes'));
         self::assertTrue($container->getDefinition(WikiPageFactory::class)->getArgument('$importExportDialog'));
         $listener = $container->getDefinition(WikiSearchScopeListener::class);

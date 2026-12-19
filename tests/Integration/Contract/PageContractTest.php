@@ -900,6 +900,32 @@ final class PageContractTest extends PageContractTestCase
         self::assertStringNotContainsString('id="nowo-wiki-import-export-form"', $html);
     }
 
+    /** 2.14.0 (WK-IMPORT-HOST): the footer order of the dialog content follows actions_order; register_modal false drops the dialog. */
+    public function testTheImportExportFormActionsOrderAndRegisterModal(): void
+    {
+        $order = function (string $actions): array {
+            $html = $this->renderPage(new PageFixture('@NowoWikiBundle/manage/_import_export_form.html.twig', [
+                'import_form'   => PageFixtures::spaceHome(true)['import_form'],
+                'export_links'  => [],
+                'bundle'        => WikiPages::BUNDLE,
+                'dialog'        => true,
+                'actions_order' => $actions,
+            ]))->html;
+            self::assertSame(2, preg_match_all('#data-testid="wiki-import-(submit|cancel)"#', $html, $matches));
+
+            return $matches[1];
+        };
+        self::assertSame(['submit', 'cancel'], $order('primary_first'));
+        self::assertSame(['cancel', 'submit'], $order('cancel_first'));
+
+        $factory                      = new WikiPageFactory(PageFixtures::urlGenerator(), PageFixtures::routes(), new WikiPages(), null, WikiPageFactory::TAB_ICONS, true);
+        $context                      = ['nowo_wiki_web_ui' => ['import_export' => 'dialog']] + PageFixtures::spaceHome(true, $factory);
+        $context['import_export_src'] = '/nowo_wiki_space_import';
+        self::assertStringContainsString('<dialog id="nowo-wiki-import-export-dialog"', $this->renderPage(new PageFixture('@NowoWikiBundle/manage/space.html.twig', $context))->html);
+        $context['nowo_wiki_web_ui']['import_export_dialog'] = ['register_modal' => false];
+        self::assertStringNotContainsString('<dialog id="nowo-wiki-import-export-dialog"', $this->renderPage(new PageFixture('@NowoWikiBundle/manage/space.html.twig', $context))->html);
+    }
+
     /** 1.21 comments.error_notices / comments.moderation_panel: nothing unless on; the labels are attribute-escaped. */
     public function testTheCommentsPanelExtras(): void
     {

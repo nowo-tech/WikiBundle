@@ -40,6 +40,9 @@ use function str_starts_with;
  */
 final class Configuration implements ConfigurationInterface
 {
+    /** 2.14.0 (WK-IMPORT-HOST): the values of `web_ui.import_export_dialog.actions_order`. */
+    public const IMPORT_EXPORT_DIALOG_ACTIONS_ORDERS = ['primary_first', 'cancel_first'];
+
     public const ALIAS = 'nowo_wiki';
 
     /** Composer package (deprecation notices). */
@@ -1142,6 +1145,21 @@ final class Configuration implements ConfigurationInterface
                     ->values(['page', 'dialog'])
                     ->defaultValue('page')
                 ->end()
+                ->arrayNode('import_export_dialog')
+                    ->info('2.14.0 (WK-IMPORT-HOST): the Import & export dialog of the space home (web_ui.import_export: dialog; its content template is web_ui.templates.import_export_form).')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->enumNode('actions_order')
+                            ->values(self::IMPORT_EXPORT_DIALOG_ACTIONS_ORDERS)
+                            ->defaultValue('primary_first')
+                            ->info('2.14.0: order of the buttons of the dialog footer. primary_first (default, the UiKit form actions) = Import, then Cancel. cancel_first = Cancel, then Import last. The DOM order is the visual and the focus order. The template gets it as actions_order.')
+                        ->end()
+                        ->booleanNode('register_modal')
+                            ->info('2.14.0: true (default) = the space page registers _import_export_dialog.html.twig in nowo_ui_modals. false = it does not: the host draws its own dialog (and its "Import & export" action opens the import route as before).')
+                            ->defaultTrue()
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('assets')
                     ->info('1.21: the bundle\'s own wiki.css / wiki.js tags in nowo_ui_styles / nowo_ui_scripts. false (or styles: false / scripts: false) for hosts that bundle the sources themselves (Vite, AssetMapper): the block then prints nothing of the bundle (styles: false also leaves out the UiKit stylesheet the scaffold adds, scripts: false the UiKit / rich-content scripts the page adds).')
                     ->addDefaultsIfNotSet()
@@ -1327,6 +1345,7 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('trash')->defaultNull()->end()
                         ->scalarNode('page_version')->defaultNull()->end()
                         ->scalarNode('trash_purge')->defaultNull()->end()
+                        ->scalarNode('import_export_form')->defaultNull()->info('2.14.0: the content of the Import & export dialog (the GET fragment, the 422 answer and the body of the full page); null = @NowoWikiBundle/manage/_import_export_form.html.twig. Gets import_form, export_links, bundle, dialog (true in the dialog, false on the page), actions_order and, on the page, space_href.')->end()
                     ->end()
                 ->end()
                 ->arrayNode('tab_icons')

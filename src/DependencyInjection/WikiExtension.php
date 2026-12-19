@@ -499,6 +499,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setDefinition(self::WEB_UI_GLOBAL, new Definition(ArrayObject::class, ['%nowo_wiki.web_ui%']));
         $container->setParameter('nowo_wiki.search.scope', $config['search']['scope']);
         $container->setParameter('nowo_wiki.web_ui.enabled', (bool) $config['web_ui']['enabled']);
+        // 2.14.0 (WK-IMPORT-HOST): the button order of the Import & export dialog.
+        $container->setParameter('nowo_wiki.web_ui.import_export_dialog.actions_order', self::ui($config['web_ui'])['import_export_dialog']['actions_order']);
         // 1.29: the page layout options (controllers: tree rail, title dedupe).
         $container->setParameter('nowo_wiki.web_ui.layout', self::layout($config['web_ui']));
         $container->setParameter('nowo_wiki.security.roles', $roles);
@@ -2208,7 +2210,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      * 1.29: `layout` (tree_rail, narrow_tree_position, reading_width, page_header, title, comments_dock), read by the
      * page view, the edit form and the space home. 1.30: tabs, toolbar_position, tree_collapsed_mode, reading_align, title `body`, path, children, breadcrumb_current_label, seamless_swap. 1.31: title `card`, page_meta. 1.33: edit_layout, edit_current_tab, edit_back. 1.35: new_page_dialog.
      *
-     * @return array{assets: array{styles: bool, scripts: bool}, slots: array<string, string|null>, import_export: string, layout: array{tree_rail: bool, narrow_tree_position: string, reading_width: string, page_header: string, title: string, tabs: string, toolbar_position: string, tree_collapsed_mode: string, reading_align: string, path: string, children: string, breadcrumb_current_label: bool, seamless_swap: bool, page_meta: string, edit_layout: string, edit_current_tab: string, edit_back: string, new_page_dialog: bool, page_nav: string}}
+     * @return array{assets: array{styles: bool, scripts: bool}, slots: array<string, string|null>, import_export: string, import_export_dialog: array{actions_order: string, register_modal: bool}, layout: array{tree_rail: bool, narrow_tree_position: string, reading_width: string, page_header: string, title: string, tabs: string, toolbar_position: string, tree_collapsed_mode: string, reading_align: string, path: string, children: string, breadcrumb_current_label: bool, seamless_swap: bool, page_meta: string, edit_layout: string, edit_current_tab: string, edit_back: string, new_page_dialog: bool, page_nav: string}}
      */
     public static function ui(array $webUi): array
     {
@@ -2225,7 +2227,12 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             'assets'        => ['styles' => (bool) ($webUi['assets']['styles'] ?? true), 'scripts' => (bool) ($webUi['assets']['scripts'] ?? true)],
             'slots'         => $slots,
             'import_export' => ($webUi['import_export'] ?? 'page') === 'dialog' ? 'dialog' : 'page',
-            'layout'        => self::layout($webUi),
+            // 2.14.0 (WK-IMPORT-HOST): the Twig global nowo_wiki_web_ui.import_export_dialog.register_modal.
+            'import_export_dialog' => [
+                'actions_order'  => ($webUi['import_export_dialog']['actions_order'] ?? 'primary_first') === 'cancel_first' ? 'cancel_first' : 'primary_first',
+                'register_modal' => (bool) ($webUi['import_export_dialog']['register_modal'] ?? true),
+            ],
+            'layout' => self::layout($webUi),
         ];
     }
 

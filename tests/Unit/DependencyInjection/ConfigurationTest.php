@@ -27,6 +27,21 @@ final class ConfigurationTest extends TestCase
         (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'space_icon' => ['allowed_prefixes' => ['Bad Prefix']]]]);
     }
 
+    /** 2.14.0 (WK-IMPORT-HOST): the Import & export dialog's template and button order default to the 2.13 dialog's, validated. */
+    public function testTheImportExportDialogSettings(): void
+    {
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User']]);
+        self::assertSame(['actions_order' => 'primary_first', 'register_modal' => true], $config['web_ui']['import_export_dialog']);
+        self::assertNull($config['web_ui']['templates']['import_export_form']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'web_ui' => ['import_export_dialog' => ['actions_order' => 'cancel_first', 'register_modal' => false], 'templates' => ['import_export_form' => 'host/_import.html.twig']]]]);
+        self::assertSame(['actions_order' => 'cancel_first', 'register_modal' => false], $config['web_ui']['import_export_dialog']);
+        self::assertSame('host/_import.html.twig', $config['web_ui']['templates']['import_export_form']);
+
+        $this->expectException(InvalidConfigurationException::class);
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User', 'web_ui' => ['import_export_dialog' => ['actions_order' => 'reversed']]]]);
+    }
+
     public function testDefaultConfig(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [[

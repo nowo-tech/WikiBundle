@@ -25,7 +25,7 @@
     {% set _b = page.bundle %}
     <section class="{{ nowo_ui_class('section', _b) }} {{ nowo_ui_class('card', _b) }}" data-testid="wiki-import-export"{{ nowo_ui_attrs('card', _b) }}>
         <div class="{{ nowo_ui_class('card_body', _b) }}">
-            {{ include('@NowoWikiBundle/manage/_import_export_form.html.twig', {import_form: import_form|default(null), export_links: export_links|default([]), bundle: _b, space_href: space_href|default(null)}, false) }}
+            {{ include(form_template|default('@NowoWikiBundle/manage/_import_export_form.html.twig'), {import_form: import_form|default(null), export_links: export_links|default([]), bundle: _b, space_href: space_href|default(null), dialog: false, actions_order: actions_order|default('primary_first')}, false) }}
         </div>
     </section>
 {% endblock %}

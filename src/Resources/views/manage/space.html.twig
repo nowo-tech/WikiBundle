@@ -52,7 +52,7 @@
 
 {% block nowo_ui_modals %}
     {{ parent() }}
-    {% if (nowo_wiki_web_ui.import_export ?? 'page') == 'dialog' and import_export_src|default(null) %}
+    {% if (nowo_wiki_web_ui.import_export ?? 'page') == 'dialog' and (nowo_wiki_web_ui.import_export_dialog.register_modal ?? true) and import_export_src|default(null) %}
         {{ include('@NowoWikiBundle/manage/_import_export_dialog.html.twig', {import_export_src: import_export_src|default(null), bundle: page.bundle, nowo_ui_page_type: nowo_ui_page_type|default(null)}, false) }}
     {% endif %}
     {#- 1.35 (web_ui.new_page_dialog): the new-page dialog and the page tree's menu -#}

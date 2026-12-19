@@ -2,10 +2,13 @@
   1.53 (lazy dialogs): the Import & export dialog's content (_import_export_dialog.html.twig), answered by the GET of the
   space_import route to a dialog request, and the body of its full page (import_export.html.twig): the intro, the
   Outline / Notion export links (users who may export), the import form (users who may import; posted to space_import)
-  and Cancel then Import, which the dialog moves into its footer (Cancel only without the import form; on the full
+  and the Import / Cancel buttons (2.14.0: order by actions_order), which the dialog moves into its footer (Cancel only without the import form; on the full
   page, back to the space).
   Variables: import_form (WikiImportType view or null), export_links (WikiPageFactory::exportLinks()), bundle.
   Optional: space_href (full page: the Cancel link).
+  2.14.0 (web_ui.templates.import_export_form, a host's own content replaces this one): also dialog (true in the dialog,
+  false on the full page) and actions_order (web_ui.import_export_dialog.actions_order): primary_first (default) =
+  Import, then Cancel; cancel_first = Cancel, then Import last (the DOM order is the visual and the focus order).
 #}
 {% trans_default_domain 'NowoWikiBundle' %}
 {% set _form_id = 'nowo-wiki-import-export-form' %}
@@ -28,13 +31,12 @@
     {{ form_end(import_form) }}
     <p class="{{ nowo_ui_class('muted', bundle) }}">{{ 'wiki.import.help'|trans }}</p>
 {% endif %}
+{% set _cancel %}{% if space_href|default(null) %}<a class="{{ nowo_ui_class('btn_secondary', bundle) }}" href="{{ space_href }}" data-testid="wiki-import-cancel">{{ 'wiki.action.cancel'|trans }}</a>{% else %}<button type="button" class="{{ nowo_ui_class('btn_secondary', bundle) }}" data-nowo-ui-dialog-close data-testid="wiki-import-cancel">{{ 'wiki.action.cancel'|trans }}</button>{% endif %}{% endset %}
+{% set _cancel_first = actions_order|default('primary_first') == 'cancel_first' %}
 <div class="{{ nowo_ui_class('form_actions', bundle) }}" data-nowo-ui-dialog-actions>
-    {% if space_href|default(null) %}
-        <a class="{{ nowo_ui_class('btn_secondary', bundle) }}" href="{{ space_href }}">{{ 'wiki.action.cancel'|trans }}</a>
-    {% else %}
-        <button type="button" class="{{ nowo_ui_class('btn_secondary', bundle) }}" data-nowo-ui-dialog-close>{{ 'wiki.action.cancel'|trans }}</button>
-    {% endif %}
+    {% if _cancel_first or not import_form %}{{ _cancel }}{% endif %}
     {% if import_form %}
         <button type="submit" class="{{ nowo_ui_class('btn_primary', bundle) }}" form="{{ _form_id }}" data-testid="wiki-import-submit">{{ 'wiki.import.submit'|trans }}</button>
     {% endif %}
+    {% if import_form and not _cancel_first %}{{ _cancel }}{% endif %}
 </div>
