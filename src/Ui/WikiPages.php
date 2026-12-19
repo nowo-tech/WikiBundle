@@ -46,6 +46,8 @@ final readonly class WikiPages
         'trash_purge'  => '@NowoWikiBundle/manage/trash_purge.html.twig',
         // 1.53 (lazy dialogs): the Import & export dialog's own page (GET of space_import).
         'import_export' => '@NowoWikiBundle/manage/import_export.html.twig',
+        // 2.14.0 (WK-IMPORT-HOST): the content of the Import & export dialog (fragment, 422 and the full page).
+        'import_export_form' => '@NowoWikiBundle/manage/_import_export_form.html.twig',
     ];
 
     /**

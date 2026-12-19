@@ -267,6 +267,8 @@ services:
             $dashboardRoute: '%nowo_wiki.dashboard_route%'
             $editor: '%nowo_wiki.editor%'
             $importExport: '%nowo_wiki.import_export%'
+            # 2.14.0 (WK-IMPORT-HOST): button order of the Import & export dialog (web_ui.import_export_dialog.actions_order)
+            $importExportActionsOrder: '%nowo_wiki.web_ui.import_export_dialog.actions_order%'
             $allowUnauthenticated: '%nowo_wiki.security.allow_unauthenticated%'
             $pagination: '%nowo_wiki.pagination%'
             $attachments: '%nowo_wiki.attachments%'

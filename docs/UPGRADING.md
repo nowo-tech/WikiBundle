@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.14.0](#to-2140)
 - [To 2.13.0](#to-2130)
 - [To 2.12.0](#to-2120)
 - [To 2.11.0](#to-2110)
@@ -168,6 +169,23 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 2.14.0
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive, one visible change.** No schema change. New keys: `web_ui.templates.import_export_form` (null = the bundle
+content), `web_ui.import_export_dialog.actions_order` (`primary_first` | `cancel_first`) and
+`web_ui.import_export_dialog.register_modal` (`true`).
+
+- The default dialog footer now prints **Import, then Cancel** (UiKit form actions). To keep the 2.13 order set
+  `web_ui.import_export_dialog.actions_order: cancel_first`.
+- A host template for `import_export_form` receives `import_form`, `export_links`, `bundle`, `dialog` (bool), `actions_order`
+  and, on the full page, `space_href`. The new `WikiManageController` constructor argument `$importExportActionsOrder` is
+  last and optional; a host that decorates the controller needs no change.
 
 ## To 2.13.0
 

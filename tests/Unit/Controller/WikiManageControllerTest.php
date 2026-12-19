@@ -91,6 +91,7 @@ use Nowo\WikiBundle\Tests\Support\SqliteWikiEntityManager;
 use Nowo\WikiBundle\Tests\Support\WikiControllerContainerBuilder;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
+use Nowo\WikiBundle\Ui\WikiPages;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -108,7 +109,10 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Translation\TranslatableMessage;
@@ -2765,6 +2769,99 @@ MD);
         }
     }
 
+    /**
+     * 2.14.0 (WK-IMPORT-HOST): the GET fragment, the full page and the 422 answer render web_ui.templates.import_export_form
+     * (the default one without it) with the same variables plus dialog and actions_order; the checks in front stay.
+     */
+    public function testTheImportExportDialogContentIsTheHostTemplate(): void
+    {
+        $user  = new TestUser('user-1');
+        $space = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+
+        $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+        $resolver->method('listSpacesForUser')->willReturn([$space]);
+
+        foreach ([['host/_import.html.twig', ['import_export_form' => 'host/_import.html.twig'], 'cancel_first'], ['@NowoWikiBundle/manage/_import_export_form.html.twig', [], 'primary_first']] as [$template, $override, $order]) {
+            $factory    = $this->importDialogFactory($override);
+            $controller = $this->controller(spaceAccessResolver: $resolver, pageFactory: $factory, importExportActionsOrder: $order);
+            $twig       = $this->capturingTwig();
+            $container  = WikiControllerContainerBuilder::bind($controller, $user, ['twig' => $twig]);
+
+            // The GET fragment.
+            $get = Request::create('/import');
+            $get->headers->set('X-Nowo-Dialog', '1');
+            $response = $controller->importSpace($get, 'eng');
+            self::assertSame($template, $response->getContent());
+            self::assertTrue($twig->context['dialog']);
+            self::assertSame($order, $twig->context['actions_order']);
+            self::assertSame(['import_form', 'export_links', 'bundle', 'dialog', 'actions_order'], array_keys($twig->context));
+
+            // The full page: the host's template name reaches the page, dialog false.
+            $response = $controller->importSpace(Request::create('/import'), 'eng');
+            self::assertSame('@NowoWikiBundle/manage/import_export.html.twig', $response->getContent());
+            self::assertFalse($twig->context['dialog']);
+            self::assertSame($order, $twig->context['actions_order']);
+            self::assertSame($template, $twig->context['form_template']);
+
+            // The 422 answer of a refused upload.
+            $post     = Request::create('/import', 'POST', ['_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId())], [], [], ['HTTP_X_NOWO_DIALOG' => '1']);
+            $response = $controller->importSpace($post, 'eng');
+            self::assertSame(422, $response->getStatusCode());
+            self::assertSame($template, $response->getContent());
+            self::assertTrue($twig->context['dialog']);
+            self::assertSame($order, $twig->context['actions_order']);
+        }
+    }
+
+    /**
+     * 2.14.0: a done import from the dialog answers 204 + X-Nowo-Redirect to the space and keeps every report flash;
+     * without the dialog header the 302 stays.
+     */
+    public function testAnImportFromTheDialogAnswers204WithTheReportFlashes(): void
+    {
+        foreach ([true, false] as $dialog) {
+            $user  = new TestUser('user-1');
+            $space = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+
+            $sourceDir = sys_get_temp_dir() . '/wiki-upload-src-' . bin2hex(random_bytes(4));
+            mkdir($sourceDir);
+            file_put_contents($sourceDir . '/intro.md', "---\ntitle: Intro\nwiki_slug: intro\n---\nWelcome.\n");
+            $zipPath = sys_get_temp_dir() . '/wiki-upload-' . bin2hex(random_bytes(4)) . '.zip';
+            $zip     = new ZipArchive();
+            $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+            $zip->addFile($sourceDir . '/intro.md', 'intro.md');
+            $zip->close();
+
+            $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+            $resolver->method('listSpacesForUser')->willReturn([$space]);
+            $pageRepo = $this->createMock(WikiPageRepositoryInterface::class);
+            $pageRepo->method('findActiveBySpace')->willReturn([]);
+            $pageRepo->method('countBySpaceAndSlug')->willReturn(0);
+            $revisionRepo = $this->createMock(WikiPageRevisionRepositoryInterface::class);
+            $revisionRepo->method('getNextRevisionNumber')->willReturn(1);
+
+            $controller = $this->controller(spaceAccessResolver: $resolver, pageRepository: $pageRepo, revisionRepository: $revisionRepo);
+            $container  = WikiControllerContainerBuilder::bind($controller, $user);
+            $request    = Request::create('/import', 'POST', ['_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId())], [], [
+                'archive' => new UploadedFile($zipPath, 'archive.zip', 'application/zip', null, true),
+            ], $dialog ? ['HTTP_X_NOWO_DIALOG' => '1'] : []);
+
+            try {
+                $response = $controller->importSpace($request, 'eng');
+                self::assertSame($dialog ? 204 : 302, $response->getStatusCode());
+                self::assertSame($dialog ? '/generated/nowo_wiki_space' : null, $response->headers->get('X-Nowo-Redirect'));
+                $this->assertTranslatable($this->flashes($container, 'success')[0], 'wiki.import.success');
+                self::assertSame('wiki.import.report', $this->flashes($container, 'info')[0]->getMessage());
+            } finally {
+                unlink($sourceDir . '/intro.md');
+                rmdir($sourceDir);
+                if (is_file($zipPath)) {
+                    unlink($zipPath);
+                }
+            }
+        }
+    }
+
     public function testNewPageRefusedByTheQuotaShowsTheReasonAndWritesNothing(): void
     {
         $user  = new TestUser('user-1');
@@ -3122,6 +3219,9 @@ MD);
         ?WikiBacklinks $backlinks = null,
         ?WikiRenderedRevisionDiff $renderedDiff = null,
         ?WikiReadableSpaces $readableSpaces = null,
+        ?WikiPageFactory $pageFactory = null,
+        ?array $templates = null,
+        string $importExportActionsOrder = 'primary_first',
     ): WikiManageController {
         $accessChecker ??= $this->createConfiguredMock(WikiAccessCheckerInterface::class, [
             'canAccess'      => true,
@@ -3159,13 +3259,14 @@ MD);
             $this->documentExporter($pageRepository),
             new WikiArchiveHelper(),
             $this->routes,
-            $this->templates,
+            $templates ?? $this->templates,
             null,
             $editor,
             ['enabled' => $importExportEnabled, 'max_upload_bytes' => $maxUploadBytes],
             $allowUnauthenticated,
             $tokenGuard,
             $pagination,
+            pageFactory: $pageFactory,
             tenantPaths: $tenantPaths,
             bodyRenderer: $bodyRenderer,
             collab: $collab,
@@ -3178,6 +3279,7 @@ MD);
             backlinks: $backlinks,
             renderedDiff: $renderedDiff,
             readableSpaces: $readableSpaces,
+            importExportActionsOrder: $importExportActionsOrder,
         );
     }
 
@@ -3245,6 +3347,21 @@ MD);
     {
         self::assertInstanceOf(TranslatableMessage::class, $message);
         self::assertSame([$key, $parameters, 'NowoWikiBundle'], [$message->getMessage(), $message->getParameters(), $message->getDomain()]);
+    }
+
+    /**
+     * @param array<string, string|null> $templates web_ui.templates
+     */
+    private function importDialogFactory(array $templates): WikiPageFactory
+    {
+        $urls = new class(new RouteCollection(), new RequestContext()) extends UrlGenerator {
+            public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
+            {
+                return '/generated/' . $name;
+            }
+        };
+
+        return new WikiPageFactory($urls, $this->routes, new WikiPages(null, $templates), null, WikiPageFactory::TAB_ICONS, true);
     }
 
     /**

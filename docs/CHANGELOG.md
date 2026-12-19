@@ -361,6 +361,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Unreleased)
+
+- **Host-overridable Import & export dialog.** `web_ui.templates.import_export_form` replaces the content of the dialog
+  (the GET fragment, the 422 answer of a refused upload and the body of the full page; default
+  `@NowoWikiBundle/manage/_import_export_form.html.twig`). The template gets the variables of 2.13 plus `dialog` (`true` in the
+  dialog, `false` on the full page) and `actions_order`. The checks in front of the form (feature on, access to the space,
+  import / export rights) are unchanged.
+- **`web_ui.import_export_dialog.actions_order`**: `primary_first` (default) or `cancel_first` (checked as an enum). The default
+  template prints Import then Cancel (UiKit form actions) or Cancel then Import last; the DOM order is the visual and focus order.
+- **`web_ui.import_export_dialog.register_modal`** (default `true`): `false` leaves `_import_export_dialog.html.twig` out of
+  `nowo_ui_modals`, for hosts that draw their own dialog.
+- A done import from the dialog answers `204` + `X-Nowo-Redirect` to the space with the report flashes (already so; now covered
+  by a test); without the dialog header the `302` stays.
+
+### Changed (Unreleased)
+
+- The footer of the default Import & export dialog prints Import before Cancel (it was Cancel, then Import). Set
+  `web_ui.import_export_dialog.actions_order: cancel_first` for the previous order.
+
 ## [2.13.0] - 2026-12-17
 
 ### Added (2.13.0, Unreleased)

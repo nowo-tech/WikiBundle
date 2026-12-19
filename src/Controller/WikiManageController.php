@@ -266,6 +266,8 @@ final class WikiManageController extends AbstractController
         private readonly ?WikiSpaceAccessEvents $accessEvents = null,
         private readonly int $treeMaxBatch = WikiTreeBulk::MAX_BATCH,
         private readonly ?WikiPersonCards $personCards = null,
+        // 2.14.0 (WK-IMPORT-HOST): `web_ui.import_export_dialog.actions_order`, primary_first (Import, Cancel) or cancel_first.
+        private readonly string $importExportActionsOrder = 'primary_first',
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -1751,10 +1753,12 @@ final class WikiManageController extends AbstractController
         $user = $this->requireUser();
         $can  = ['create' => false, 'import' => true, 'export' => $this->accessChecker->canExport($user) && $this->spaceGuard->grants($user, $space)['export']];
 
-        return $this->dialogs()->fragment($this->render('@NowoWikiBundle/manage/_import_export_form.html.twig', [
-            'import_form'  => $form->createView(),
-            'export_links' => $this->pages()->exportLinks($space, $can),
-            'bundle'       => WikiPages::BUNDLE,
+        return $this->dialogs()->fragment($this->render($this->pages()->template('import_export_form'), [
+            'import_form'   => $form->createView(),
+            'export_links'  => $this->pages()->exportLinks($space, $can),
+            'bundle'        => WikiPages::BUNDLE,
+            'dialog'        => true,
+            'actions_order' => $this->importExportActionsOrder,
         ], new Response(null, Response::HTTP_UNPROCESSABLE_ENTITY, ['Cache-Control' => 'private, no-store'])));
     }
 
@@ -1791,11 +1795,14 @@ final class WikiManageController extends AbstractController
         ];
         $headers = ['Cache-Control' => 'private, no-store'];
         if ($this->dialogs()->isDialog($request)) {
-            return $this->dialogs()->fragment($this->render('@NowoWikiBundle/manage/_import_export_form.html.twig', $vars, new Response(null, Response::HTTP_OK, $headers)));
+            return $this->dialogs()->fragment($this->render($pages->template('import_export_form'), $vars + ['dialog' => true, 'actions_order' => $this->importExportActionsOrder], new Response(null, Response::HTTP_OK, $headers)));
         }
 
         return $this->dialogs()->fragment($this->renderPage('import_export', $vars + [
             'page'            => $pages->importExport($space),
+            'dialog'          => false,
+            'actions_order'   => $this->importExportActionsOrder,
+            'form_template'   => $pages->template('import_export_form'),
             'space_href'      => $this->generateUrl($this->routes['space']['name'], ['spaceSlug' => $space->getSlug()]),
             'routes'          => $this->routes,
             'dashboard_route' => $this->dashboardRoute,

@@ -83,6 +83,9 @@ nowo_wiki:
     web_ui:
         # 1.21: exports and import in one dialog; a host template after the page header.
         import_export: dialog
+        # 2.14.0: the dialog's footer order (primary_first = Import, Cancel) and, if needed, templates.import_export_form.
+        import_export_dialog:
+            actions_order: primary_first
         # 1.29 (layout): the tree folds to a rail, the tree follows the page on phones, a readable column, the tabs
         # and actions on one header row, no duplicated title.
         tree_rail: true
