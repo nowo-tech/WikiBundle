@@ -12,6 +12,7 @@ use Nowo\WikiBundle\ClientApi\Contract\WikiClientWebUrlResolverInterface;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientContext;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientPrincipal;
 use Nowo\WikiBundle\ClientApi\Model\WikiClientWebUrlTarget;
+use Nowo\WikiBundle\ClientApi\Security\WikiClientApiListener;
 use Nowo\WikiBundle\ClientApi\Security\WikiClientAuthenticator;
 use Nowo\WikiBundle\ClientApi\WikiClientFileLinks;
 use Nowo\WikiBundle\ClientApi\WikiClientLogout;
@@ -107,6 +108,13 @@ final class WikiClientValuesTest extends TestCase
         $authenticator = new WikiClientAuthenticator($this->createStub(WikiClientPrincipalResolverInterface::class), $this->createStub(WikiApiRateLimiterInterface::class), '/api/wiki-client/v1');
 
         self::assertSame(401, $authenticator->start(new Request())->getStatusCode());
+        // 2.14.1: a request is the client API's by its route's scopes, else by the path decoded once.
+        $routed = Request::create('/mounted/elsewhere/me');
+        self::assertFalse($authenticator->supports($routed));
+        $routed->attributes->set(WikiClientApiListener::ROUTE_SCOPE, WikiClientApiListener::NO_SCOPE);
+        self::assertTrue($authenticator->supports($routed));
+        self::assertTrue($authenticator->supports(Request::create('/api/w%69ki-client/v1/me')));
+        self::assertFalse($authenticator->supports(Request::create('/api/w%2569ki-client/v1/me')));
         self::assertNull(WikiClientAuthenticator::network(null));
         self::assertNull(WikiClientAuthenticator::network('not-an-ip'));
         self::assertSame('10.1.2.0/24', WikiClientAuthenticator::network('10.1.2.3'));

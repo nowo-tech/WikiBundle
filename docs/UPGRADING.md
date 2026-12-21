@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [Unreleased](#unreleased)
 - [To 2.14.0](#to-2140)
 - [To 2.13.0](#to-2130)
 - [To 2.12.0](#to-2120)
@@ -169,6 +170,22 @@
   - [Optional features](#optional-features)
   - [Breaking changes](#breaking-changes)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## Unreleased
+
+No configuration or schema change, no BC break. `composer update nowo-tech/wiki-bundle`.
+
+**Check your write provenance provider.** The example for `WikiWriteProvenanceProviderInterface` in
+[USAGE](USAGE.md) compared `Request::getPathInfo()` as it is. That is the path as the client sent it, while the router
+matches it decoded once, so a write through the API or MCP endpoint could be recorded with the channel `web`.
+The author was always right. If your host copied the example, correct your copy:
+
+```php
+$path = rawurldecode($request->getPathInfo());
+```
+
+The same goes for the `path` your ports receive (`WikiClientRequest::$path`): it is the path as sent, so
+decode it once before you compare it.
 
 ## To 2.14.0
 

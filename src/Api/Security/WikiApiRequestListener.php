@@ -39,6 +39,7 @@ use function implode;
 use function in_array;
 use function is_scalar;
 use function method_exists;
+use function rawurldecode;
 use function sprintf;
 use function str_starts_with;
 
@@ -314,8 +315,9 @@ final readonly class WikiApiRequestListener implements EventSubscriberInterface
             return true;
         }
 
-        // No route matched: an unknown path under the prefix answers like the rest of the API.
-        return !$request->attributes->has('_route') && str_starts_with($request->getPathInfo() . '/', $this->prefix . '/');
+        // No route matched: an unknown path under the prefix answers like the rest of the API (decoded once, as the
+        // router reads it).
+        return !$request->attributes->has('_route') && str_starts_with(rawurldecode($request->getPathInfo()) . '/', $this->prefix . '/');
     }
 
     private function refusalFor(Throwable $throwable): WikiApiRefusal

@@ -364,6 +364,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Client API and wiki API: a request path with percent-encoded characters is recognised like the plain one.** The client
+  API's authenticator and the listeners of both APIs compared the path as sent, while Symfony's router and firewall match
+  it decoded once. For such a path the client API answered `500 server_error` (with an error log line) whatever the
+  token, without asking the host's resolver, and an unknown path under either prefix got the host's 404 page instead of
+  the API's JSON. They now go by the matched route and, without one, by the path decoded once.
+- **Documentation:** the write provenance example in [USAGE](USAGE.md) compared the path as sent; it now decodes it
+  first. A host that copied the example should correct its copy, see [UPGRADING](UPGRADING.md#unreleased).
+
 ## [2.14.0] - 2026-12-19
 
 ### Added (Unreleased)
