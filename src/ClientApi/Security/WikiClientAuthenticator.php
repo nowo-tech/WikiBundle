@@ -33,6 +33,7 @@ use function filter_var;
 use function is_int;
 use function max;
 use function preg_match;
+use function rawurldecode;
 use function str_contains;
 use function str_starts_with;
 use function strlen;
@@ -105,7 +106,8 @@ final class WikiClientAuthenticator extends AbstractAuthenticator implements Aut
 
     public function supports(Request $request): bool
     {
-        return str_starts_with($request->getPathInfo(), $this->prefix . '/');
+        // The matched route decides; without one, the path decoded once, as the router and the firewall read it.
+        return $request->attributes->has(WikiClientApiListener::ROUTE_SCOPE) || str_starts_with(rawurldecode($request->getPathInfo()), $this->prefix . '/');
     }
 
     public function authenticate(Request $request): SelfValidatingPassport

@@ -1331,7 +1331,8 @@ final readonly class AppWriteProvenance implements WikiWriteProvenanceProviderIn
         if ($request === null) {
             return null; // console, Messenger: nothing recorded
         }
-        $path    = $request->getPathInfo();
+        // getPathInfo() is the path as sent; the router matches it decoded once, so compare it decoded once too.
+        $path    = rawurldecode($request->getPathInfo());
         $channel = match (true) {
             str_starts_with($path, '/mcp') => WikiWriteProvenance::CHANNEL_MCP,
             str_starts_with($path, '/api/') => WikiWriteProvenance::CHANNEL_API,
