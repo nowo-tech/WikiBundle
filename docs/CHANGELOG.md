@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.14.2] - 2026-12-23](#2142---2026-12-23)
+  - [Security](#security)
 - [[2.14.1] - 2026-12-21](#2141---2026-12-21)
   - [Fixed](#fixed)
 - [[2.14.0] - 2026-12-19](#2140---2026-12-19)
@@ -33,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Fixed (2.7.0)](#fixed-270)
 - [[2.6.0] - 2026-12-13](#260---2026-12-13)
   - [Added](#added)
-  - [Security](#security)
+  - [Security](#security-1)
   - [Changed](#changed)
   - [Fixed](#fixed-1)
 - [[2.5.0] - 2026-12-03](#250---2026-12-03)
@@ -57,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Fixed](#fixed-3)
   - [Deprecated](#deprecated)
   - [Removed](#removed)
-  - [Security](#security-1)
+  - [Security](#security-2)
 - [[1.56.1] - 2026-11-25](#1561---2026-11-25)
   - [Fixed (1.56.1, Unreleased)](#fixed-1561-unreleased)
 - [[1.56.0] - 2026-11-25](#1560---2026-11-25)
@@ -153,7 +155,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Tests](#tests-3)
 - [[1.36.0] - 2026-11-15](#1360---2026-11-15)
   - [Added](#added-20)
-  - [Security](#security-2)
+  - [Security](#security-3)
   - [Deprecated](#deprecated-3)
   - [Changed](#changed-21)
   - [Tests](#tests-4)
@@ -168,7 +170,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.32.0] - 2026-11-13](#1320---2026-11-13)
   - [Added](#added-24)
 - [[1.31.1] - 2026-11-13](#1311---2026-11-13)
-  - [Security](#security-3)
+  - [Security](#security-4)
   - [Tests](#tests-5)
 - [[1.31.0] - 2026-11-12](#1310---2026-11-12)
   - [1.31.0 (unreleased)](#1310-unreleased)
@@ -176,7 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Added](#added-26)
   - [Fixed](#fixed-18)
 - [[1.29.1] - 2026-11-11](#1291---2026-11-11)
-  - [Security](#security-4)
+  - [Security](#security-5)
 - [[1.29.0] - 2026-11-11](#1290---2026-11-11)
   - [Added](#added-27)
   - [Changed](#changed-23)
@@ -195,14 +197,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Added](#added-30)
   - [Changed](#changed-26)
 - [[1.24.1] - 2026-11-08](#1241---2026-11-08)
-  - [Security](#security-5)
+  - [Security](#security-6)
   - [Added](#added-31)
   - [Known limitation](#known-limitation)
   - [Changed](#changed-27)
 - [[1.24.0] - 2026-11-08](#1240---2026-11-08)
   - [Added](#added-32)
   - [Changed](#changed-28)
-  - [Security](#security-6)
+  - [Security](#security-7)
   - [Tests](#tests-6)
 - [[1.23.0] - 2026-11-07](#1230---2026-11-07)
   - [Fixed](#fixed-21)
@@ -212,7 +214,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Fixed](#fixed-22)
   - [Added](#added-34)
 - [[1.21.1] - 2026-11-07](#1211---2026-11-07)
-  - [Security](#security-7)
+  - [Security](#security-8)
   - [Fixed](#fixed-23)
   - [Documentation](#documentation-2)
 - [[1.21.0] - 2026-11-06](#1210---2026-11-06)
@@ -250,7 +252,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Added](#added-42)
   - [Changed](#changed-34)
 - [[1.13.2] - 2026-11-03](#1132---2026-11-03)
-  - [Security](#security-8)
+  - [Security](#security-9)
 - [[1.13.1] - 2026-11-03](#1131---2026-11-03)
   - [Fixed](#fixed-30)
   - [Changed](#changed-35)
@@ -271,7 +273,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.10.0] - 2026-10-30](#1100---2026-10-30)
   - [Added](#added-47)
   - [Changed](#changed-39)
-  - [Security](#security-9)
+  - [Security](#security-10)
   - [Deprecated](#deprecated-4)
   - [Removed](#removed-1)
 - [[1.9.0] - 2026-10-30](#190---2026-10-30)
@@ -287,7 +289,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.7.2] - 2026-10-28](#172---2026-10-28)
   - [Fixed](#fixed-34)
 - [[1.7.1] - 2026-10-28](#171---2026-10-28)
-  - [Security](#security-10)
+  - [Security](#security-11)
 - [[1.7.0] - 2026-10-26](#170---2026-10-26)
   - [Changed](#changed-43)
   - [Added](#added-50)
@@ -305,7 +307,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Deprecated](#deprecated-5)
   - [Changed](#changed-48)
 - [[1.5.0] - 2026-10-13](#150---2026-10-13)
-  - [Security](#security-11)
+  - [Security](#security-12)
   - [Added](#added-51)
 - [[1.4.1] - 2026-10-13](#141---2026-10-13)
   - [Changed](#changed-49)
@@ -362,9 +364,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Changed](#changed-63)
 - [[1.0.0] - 2026-07-13](#100---2026-07-13)
   - [Added](#added-60)
-  - [Security](#security-12)
+  - [Security](#security-13)
 
 ## [Unreleased]
+
+## [2.14.2] - 2026-12-23
 
 ### Security
 
@@ -3611,7 +3615,7 @@ No application or config API changes. See [UPGRADING.md](UPGRADING.md).
 
 - HTML sanitized on every revision save; see [SECURITY.md](SECURITY.md).
 
-[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.14.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.14.2...HEAD
 [1.2.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.0.5...v1.1.0

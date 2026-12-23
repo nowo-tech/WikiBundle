@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.14.2](#to-2142)
 - [To 2.14.1](#to-2141)
 - [To 2.14.0](#to-2140)
 - [To 2.13.0](#to-2130)
@@ -173,6 +174,14 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.14.2
+
+From **2.14.1**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+```
 
 ## To 2.14.1
 
