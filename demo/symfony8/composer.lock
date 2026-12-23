@@ -1576,16 +1576,16 @@
         },
         {
             "name": "league/html-to-markdown",
-            "version": "5.2.5",
+            "version": "5.2.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/html-to-markdown.git",
-                "reference": "28f003794669dd58997a480e569422f499342b0e"
+                "reference": "447070ed7dbd13349f13288a859ac634b4304f4e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/28f003794669dd58997a480e569422f499342b0e",
-                "reference": "28f003794669dd58997a480e569422f499342b0e",
+                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/447070ed7dbd13349f13288a859ac634b4304f4e",
+                "reference": "447070ed7dbd13349f13288a859ac634b4304f4e",
                 "shasum": ""
             },
             "require": {
@@ -1642,7 +1642,7 @@
             ],
             "support": {
                 "issues": "https://github.com/thephpleague/html-to-markdown/issues",
-                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.5"
+                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.7"
             },
             "funding": [
                 {
@@ -1658,8 +1658,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-16T12:23:52+00:00",
-            "published-time": "2026-12-16T12:24:58+00:00"
+            "time": "2026-12-22T02:39:05+00:00",
+            "published-time": "2026-12-22T02:41:03+00:00"
         },
         {
             "name": "league/uri",
@@ -2880,7 +2880,7 @@
             "dist": {
                 "type": "path",
                 "url": "/var/wiki-bundle",
-                "reference": "13dca0350f1f69e7222c7fd63eadffaccb420afb"
+                "reference": "26caa0de548e4a431cbb206e2ab56f8405e2d73d"
             },
             "require": {
                 "doctrine/dbal": "^3.8.2 || ^4.0",
@@ -2889,7 +2889,7 @@
                 "ext-iconv": "*",
                 "ext-zip": "*",
                 "league/commonmark": "^2.10.9",
-                "league/html-to-markdown": "^5.1",
+                "league/html-to-markdown": "^5.2.7",
                 "nowo-tech/correlation-contract": "^0.1",
                 "nowo-tech/form-kit-bundle": "^2.0",
                 "nowo-tech/migrations-kit-contracts": "^1.0",

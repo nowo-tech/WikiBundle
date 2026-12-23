@@ -366,6 +366,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Dependencies:** the minimum version of `league/html-to-markdown` is raised to 5.2.7 for its upstream advisories.
+
 ## [2.14.1] - 2026-12-21
 
 ### Fixed
