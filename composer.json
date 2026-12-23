@@ -39,7 +39,7 @@
         "doctrine/doctrine-bundle": "^2.10 || ^3.0",
         "doctrine/orm": "^3.7",
         "league/commonmark": "^2.10.9",
-        "league/html-to-markdown": "^5.1",
+        "league/html-to-markdown": "^5.2.7",
         "nowo-tech/correlation-contract": "^0.1",
         "nowo-tech/form-kit-bundle": "^2.0",
         "nowo-tech/migrations-kit-contracts": "^1.0",
