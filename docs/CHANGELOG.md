@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.15.0] - 2026-12-27](#2150---2026-12-27)
   - [Added (2.15.0, Unreleased)](#added-2150-unreleased)
   - [Security (2.15.0, Unreleased)](#security-2150-unreleased)
 - [[2.14.2] - 2026-12-23](#2142---2026-12-23)
@@ -370,6 +371,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-27
+
 ### Added (2.15.0, Unreleased)
 
 - **Import port `Import\WikiImportInterface` (Beacon spec 325, ClickUp complete import).** A host job brings the
@@ -383,7 +386,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`Import\WikiImportPolicyInterface`, asked on every call; without one every call is refused). See
   [USAGE › Import port](USAGE.md#import-port-215).
 - Every upsert is idempotent by `(space, source, external id)`: the new `<table_prefix>_import_refs` table (only with
-  `import_api.enabled`, see [UPGRADING](UPGRADING.md#unreleased); once it exists it stays in the schema with the option
+  `import_api.enabled`, see [UPGRADING](UPGRADING.md#to-2150); once it exists it stays in the schema with the option
   off, so a schema diff never drops it). A re-run writes a revision when the source page is newer, or when its time is
   equal (or missing) and the title and body are none of the imports seen since the source time last moved forward (up
   to 8 hashes kept), so a pass that rewrites links or file URLs is stored once, a raw-then-rewrite run repeated on an
@@ -3657,7 +3660,7 @@ No application or config API changes. See [UPGRADING.md](UPGRADING.md).
 
 - HTML sanitized on every revision save; see [SECURITY.md](SECURITY.md).
 
-[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.14.2...HEAD
+[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.15.0...HEAD
 [1.2.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.0.5...v1.1.0

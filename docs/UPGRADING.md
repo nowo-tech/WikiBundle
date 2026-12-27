@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.15.0](#to-2150)
   - [Import port (opt-in)](#import-port-opt-in)
   - [Schema (only with `import_api.enabled`)](#schema-only-with-import_apienabled)
 - [To 2.14.2](#to-2142)
@@ -176,6 +177,14 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.15.0
+
+From **2.14.2**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+```
 
 From **2.14.2**:
 
