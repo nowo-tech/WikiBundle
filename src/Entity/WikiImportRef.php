@@ -17,10 +17,13 @@ use Nowo\WikiBundle\ValueObject\Uuid;
  *
  * A `page` row maps to its page (`page_id`); a `file` row to the page the file is attached to and the attachment
  * (`attachment_id`). `parent_external_id` holds the parent a page asked for while that parent is not imported yet
- * (resolved by `finish()`); `position` is the place among its siblings the source gave. `session_key` and `outcome` are
- * the last session that touched the row and what it did (`created`, `updated`, `unchanged`, `skipped`): the session's
- * report is read from them. `source_updated_at` and `meta` are what the last upsert said about the source page (a
- * re-import that is not newer writes nothing). Deleted with its page or space.
+ * (resolved by `finish()`); `source_parent_external_id` and `position` are the placement the source gave last (the page
+ * moves only when that changes, audit ZQS-L2). `session_key` and `outcome` are the last session that touched the row
+ * and the most it did in that session (`created` > `updated` > `unchanged` > `skipped`, never lowered within one
+ * session, audit ZQS-L1): the session's report is read from them. `source_updated_at`, `import_hash` and `meta` are
+ * what the last upsert said about the source page: an older source time writes nothing, an equal one writes only when
+ * the title or body differ from the last import (`import_hash`, a SHA-256 of what was imported, audit ZQS-M1).
+ * Deleted with its page or space.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'wiki_import_refs')]
@@ -44,8 +47,16 @@ class WikiImportRef
     #[ORM\Column(name: 'parent_external_id', type: 'string', length: 191, nullable: true)]
     private ?string $parentExternalId = null;
 
+    /** The parent the source gave last (null: the top level). */
+    #[ORM\Column(name: 'source_parent_external_id', type: 'string', length: 191, nullable: true)]
+    private ?string $sourceParentExternalId = null;
+
     #[ORM\Column(type: 'integer', options: ['default' => 0])]
     private int $position = 0;
+
+    /** SHA-256 (hex) of the title, format and content the last import of the page wrote or found unchanged. */
+    #[ORM\Column(name: 'import_hash', type: 'string', length: 64, nullable: true)]
+    private ?string $importHash = null;
 
     /** When the source last changed the page, as the last upsert said (null: it said nothing). */
     #[ORM\Column(name: 'source_updated_at', type: 'datetime_immutable', nullable: true)]
@@ -131,6 +142,16 @@ class WikiImportRef
         return $this->parentExternalId;
     }
 
+    public function getSourceParentExternalId(): ?string
+    {
+        return $this->sourceParentExternalId;
+    }
+
+    public function getImportHash(): ?string
+    {
+        return $this->importHash;
+    }
+
     public function getPosition(): int
     {
         return $this->position;
@@ -160,12 +181,14 @@ class WikiImportRef
     }
 
     /**
-     * What the last upsert said about the source page: its change time and its meta map.
+     * What the last upsert said about the source page: its change time, its meta map and the hash of what it imported.
      *
      * @param array<string, scalar|null> $meta
      */
-    public function describe(?DateTimeImmutable $sourceUpdatedAt, array $meta): void
+    public function describe(?DateTimeImmutable $sourceUpdatedAt, array $meta, ?string $importHash = null): void
     {
+        // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
+        $this->importHash = $importHash;
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
         $this->sourceUpdatedAt = $sourceUpdatedAt;
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
@@ -178,13 +201,18 @@ class WikiImportRef
     }
 
     /**
-     * Records what a session did with the mapped object.
+     * Records what a session did with the mapped object. Within one session the outcome is never lowered (audit
+     * ZQS-L1): a page the session created stays `created` when the same session upserts it again (a rewrite pass), so
+     * finish() indexes its backlinks and the report counts it once, as created.
      *
      * @param string $sessionKey the session
      * @param string $outcome `created`, `updated`, `unchanged` or `skipped`
      */
     public function touch(string $sessionKey, string $outcome): void
     {
+        if ($sessionKey === $this->sessionKey && self::rank($outcome) < self::rank($this->outcome)) {
+            $outcome = $this->outcome;
+        }
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
         $this->sessionKey = $sessionKey;
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
@@ -212,13 +240,27 @@ class WikiImportRef
     }
 
     /**
-     * The parent the page asked for while it is not imported yet (null once resolved) and its place among siblings.
+     * The placement the source gave (its parent, null: the top level, and its place among siblings) and the parent the
+     * page still waits for (null: placed).
      */
-    public function placeUnder(?string $parentExternalId, int $position): void
+    public function placeUnder(?string $pendingParentExternalId, ?string $sourceParentExternalId, int $position): void
     {
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
-        $this->parentExternalId = $parentExternalId;
+        $this->parentExternalId = $pendingParentExternalId;
+        // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
+        $this->sourceParentExternalId = $sourceParentExternalId;
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
         $this->position = $position;
+    }
+
+    /** The order of outcomes within one session (higher wins). */
+    private static function rank(string $outcome): int
+    {
+        return match ($outcome) {
+            'created'   => 3,
+            'updated'   => 2,
+            'unchanged' => 1,
+            default     => 0,
+        };
     }
 }

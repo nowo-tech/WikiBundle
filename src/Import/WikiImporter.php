@@ -45,13 +45,20 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
-use Throwable;
 
 use function array_diff;
+use function array_map;
 use function array_values;
 use function count;
+use function hash;
+use function is_file;
+use function max;
 use function mb_check_encoding;
+use function mb_substr;
+use function preg_match;
+use function preg_quote;
 use function rtrim;
+use function str_contains;
 use function strlen;
 use function substr;
 
@@ -95,6 +102,7 @@ final readonly class WikiImporter implements WikiImportInterface
      * @param WikiMarkdownConverter|null $converter Markdown to HTML for the HTML editor (null: Markdown revisions)
      * @param WikiAttachmentService|null $attachments the attachments (null with `attachments.enabled: false`)
      * @param WikiPageReferenceIndex|null $backlinks the backlink index (null with `backlinks.enabled: false`)
+     * @param int $maxDepth `tree.max_depth`: deepest level of an imported page (roots are level 1)
      * @param LoggerInterface|null $logger logs session starts and finishes (ids and counts, never content)
      */
     public function __construct(
@@ -112,6 +120,7 @@ final readonly class WikiImporter implements WikiImportInterface
         private ?WikiMarkdownConverter $converter = null,
         private ?WikiAttachmentService $attachments = null,
         private ?WikiPageReferenceIndex $backlinks = null,
+        private int $maxDepth = 10,
         ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
@@ -148,6 +157,10 @@ final readonly class WikiImporter implements WikiImportInterface
     {
         $this->authorize($session->spaceId, $session->source, $session->actor, true);
         $attachments = $this->attachments ?? throw new WikiImportException(WikiImportException::ATTACHMENTS_DISABLED);
+        // Audit ZQS-n2: a local regular file only (the path is trusted host input, never a stream URL).
+        if (str_contains($file->path, '://') || !is_file($file->path)) {
+            throw new WikiImportException(WikiImportException::INVALID_PATH);
+        }
 
         return $this->retrying(function () use ($session, $file, $attachments): WikiImportFileResult {
             $space   = $this->space($session->spaceId);
@@ -172,30 +185,36 @@ final readonly class WikiImporter implements WikiImportInterface
             }
 
             try {
-                $attachment = $attachments->upload($page, $file->path, $file->fileName, $session->actor instanceof WikiUserRef ? WikiUserRefs::object($session->actor) : null, false);
+                // Audit ZQS-L4: the space and the page are checked again, and the mapping written, inside the unit that
+                // stores the attachment row: a refusal there rolls the row back and deletes the stored file.
+                $attachment = $attachments->upload(
+                    $page,
+                    $file->path,
+                    $file->fileName,
+                    $session->actor instanceof WikiUserRef ? WikiUserRefs::object($session->actor) : null,
+                    false,
+                    // @igor-ignore - WikiAttachmentService::upload() calls the closure once inside its unit and keeps nothing.
+                    function (WikiAttachment $attachment) use ($space, $session, $file, $page, $fileRef): void {
+                        if ($this->runner->lockSpaceArchived($space)) {
+                            throw new WikiImportException(WikiImportException::SPACE_READ_ONLY);
+                        }
+                        if (!$this->runner->lockEntity($page)) {
+                            throw new WikiImportException(WikiImportException::UNKNOWN_PAGE);
+                        }
+                        if ($page->isArchived()) {
+                            throw new WikiImportSkipped();
+                        }
+                        $ref = $fileRef ?? new WikiImportRef($space, $session->source, WikiImportRef::KIND_FILE, $file->externalId, $page, $session->sessionKey, WikiImportPageResult::CREATED);
+                        $ref->repoint($page);
+                        $ref->attach($attachment->getId());
+                        $ref->touch($session->sessionKey, WikiImportPageResult::CREATED);
+                        $this->runner->manager()->persist($ref);
+                    },
+                );
             } catch (WikiAttachmentRejectedException $rejected) {
                 throw new WikiImportException(WikiImportException::FILE_REJECTED, null, $rejected, $rejected->reason);
-            }
-
-            try {
-                // @igor-ignore - WikiTransactionRunner::run() calls the closure once and keeps nothing.
-                $this->runner->run(function () use ($space, $session, $file, $page, $fileRef, $attachment): void {
-                    $ref = $fileRef ?? new WikiImportRef($space, $session->source, WikiImportRef::KIND_FILE, $file->externalId, $page, $session->sessionKey, WikiImportPageResult::CREATED);
-                    $ref->repoint($page);
-                    $ref->attach($attachment->getId());
-                    $ref->touch($session->sessionKey, WikiImportPageResult::CREATED);
-                    $this->runner->manager()->persist($ref);
-                    WikiFlusher::flush($this->runner->manager());
-                });
-                // @codeCoverageIgnoreStart
-            } catch (Throwable $failure) {
-                // The mapping was not written (another call stored the same file meanwhile, a lock was lost, the
-                // database failed): this copy goes, and the retry answers the stored one. Needs the private manager's
-                // recovery after a failed flush (production wiring), which the plain test manager does not have.
-                $attachments->delete($attachment);
-
-                throw $failure;
-                // @codeCoverageIgnoreEnd
+            } catch (WikiImportSkipped) {
+                return new WikiImportFileResult($file->externalId, $page->getId(), null, WikiImportPageResult::SKIPPED);
             }
 
             return new WikiImportFileResult($file->externalId, $page->getId(), $attachment->getId(), WikiImportPageResult::CREATED, $this->urls->attachmentUrl($space, $attachment->getId()));
@@ -235,7 +254,8 @@ final readonly class WikiImporter implements WikiImportInterface
         }
         $space = $this->space($session->spaceId);
         $ref   = $this->findRef($space, $session->source, WikiImportRef::KIND_PAGE, $externalId);
-        $page  = $ref instanceof WikiImportRef ? $this->existingPage($ref) : null;
+        // Audit ZQS-n3: only a live page (an archived or trashed page is not a link target).
+        $page = $ref instanceof WikiImportRef ? $this->livePage($ref) : null;
         if (!$ref instanceof WikiImportRef || !$page instanceof WikiPage) {
             return null;
         }
@@ -252,13 +272,22 @@ final readonly class WikiImporter implements WikiImportInterface
         if ($this->runner->lockSpaceArchived($space)) {
             throw new WikiImportException(WikiImportException::SPACE_READ_ONLY);
         }
-        $ref        = $this->findRef($space, $session->source, WikiImportRef::KIND_PAGE, $page->externalId);
-        $existing   = $ref instanceof WikiImportRef ? $this->existingPage($ref) : null;
-        $parentPage = $this->parentOf($space, $session->source, $page->parentExternalId);
-        $ignored    = array_values(array_diff($page->flags, WikiImportPage::FLAGS));
+        $ref      = $this->findRef($space, $session->source, WikiImportRef::KIND_PAGE, $page->externalId);
+        $existing = $ref instanceof WikiImportRef ? $this->existingPage($ref) : null;
+        // The page row locked and read again: archived (or trashed) meanwhile is seen; gone meanwhile (audit ZQS-n1) is
+        // imported again.
+        if ($existing instanceof WikiPage && !$this->runner->lockEntity($existing)) {
+            // @codeCoverageIgnoreStart
+            // Deleted by another request between the read and the lock (no test can stop between the two statements).
+            $existing = null;
+            // @codeCoverageIgnoreEnd
+        }
+        $hash    = hash('sha256', $page->title . "\0" . $format . "\0" . $content);
+        $ignored = array_values(array_diff($page->flags, WikiImportPage::FLAGS));
 
-        if (!$existing instanceof WikiPage) {
-            $wiki = $this->pages->createImported($space, $this->uniqueSlug($space, $page->title), $page->title, $parentPage, $page->order, $content, $format, $author, $provenance, $page->createdAt, $page->updatedAt ?? $now);
+        if (!$ref instanceof WikiImportRef || !$existing instanceof WikiPage) {
+            $parentPage = $this->placeableParent($space, $session->source, $page->parentExternalId, null);
+            $wiki       = $this->pages->createImported($space, $this->uniqueSlug($space, $page->title), $page->title, $parentPage, $page->order, $content, $format, $author, $provenance, $page->createdAt, $page->updatedAt ?? $now);
             if ($page->has(WikiImportPage::FLAG_ARCHIVED)) {
                 $wiki->archive();
                 $wiki->importTimes(null, $page->updatedAt ?? $now);
@@ -268,49 +297,131 @@ final readonly class WikiImporter implements WikiImportInterface
             $ref->repoint($wiki);
             $pending = !$parentPage instanceof WikiPage && $page->parentExternalId !== null;
 
-            return $this->record($ref, $session, $page, $wiki, WikiImportPageResult::CREATED, $pending, $ignored);
+            return $this->record($ref, $session, $page, $wiki, WikiImportPageResult::CREATED, $pending, $ignored, $hash);
         }
 
-        // The page row locked and read again: archived (or trashed) meanwhile is seen.
-        $this->runner->lockEntity($existing);
         if ($existing->isArchived()) {
-            return $this->record($ref, $session, $page, $existing, WikiImportPageResult::SKIPPED, $ref->getParentExternalId() !== null, $ignored, false);
+            return $this->record($ref, $session, $page, $existing, WikiImportPageResult::SKIPPED, $ref->getParentExternalId() !== null, $ignored, null);
         }
+
+        // Audit ZQS-M1: a newer source time writes; an older one never does; an equal one (or no time on either side)
+        // writes only when the title or body differ from the last IMPORT (not from the current revision), so a rewrite
+        // pass is stored and an edit made in the wiki survives an unchanged source.
+        $known = $ref->getSourceUpdatedAt();
+        $write = match (true) {
+            $known instanceof DateTimeImmutable && $page->updatedAt instanceof DateTimeImmutable && $page->updatedAt < $known => false,
+            $known instanceof DateTimeImmutable && $page->updatedAt instanceof DateTimeImmutable && $page->updatedAt > $known => true,
+            default                                                                                                           => $hash !== $ref->getImportHash(),
+        };
         $outcome = WikiImportPageResult::UNCHANGED;
-        $known   = $ref->getSourceUpdatedAt();
-        if (!$known instanceof DateTimeImmutable || !$page->updatedAt instanceof DateTimeImmutable || $page->updatedAt > $known) {
+        if ($write) {
             $revision = $this->pages->saveImported($existing, $page->title, $content, $format, $author, $provenance, $page->updatedAt);
             $outcome  = $revision instanceof WikiPageRevision ? WikiImportPageResult::UPDATED : WikiImportPageResult::UNCHANGED;
         }
-        $pending = false;
-        if ($page->parentExternalId !== null && (!$parentPage instanceof WikiPage || $this->isWithin($parentPage, $existing))) {
-            $pending = true;
-        } elseif ($existing->getParent()?->getId() !== $parentPage?->getId() || $existing->getPosition() !== $page->order) {
-            $existing->moveTo($parentPage, $page->order);
-            $this->pageRepository->save($existing);
+
+        // Audit ZQS-L2: the page moves only when the SOURCE placement changed (or it still waits for its parent), so a
+        // move made in the wiki survives a re-run of an unchanged source.
+        $pending = $ref->getParentExternalId() !== null;
+        if ($pending || $ref->getSourceParentExternalId() !== $page->parentExternalId || $ref->getPosition() !== $page->order) {
+            $parentPage = $this->placeableParent($space, $session->source, $page->parentExternalId, $existing);
+            $pending    = $page->parentExternalId !== null && !$parentPage instanceof WikiPage;
+            if (!$pending && ($existing->getParent()?->getId() !== $parentPage?->getId() || $existing->getPosition() !== $page->order)) {
+                $existing->moveTo($parentPage, $page->order);
+                $this->pageRepository->save($existing);
+            }
         }
 
-        return $this->record($ref, $session, $page, $existing, $outcome, $pending, $ignored);
+        return $this->record($ref, $session, $page, $existing, $outcome, $pending, $ignored, $write ? $hash : $ref->getImportHash());
     }
 
     /**
      * Writes the mapping of an upsert and builds its result.
      *
      * @param list<string> $ignored
+     * @param string|null $hash the hash of the last import to keep; null: the mapping is only touched (a skipped page)
      */
-    private function record(WikiImportRef $ref, WikiImportSession $session, WikiImportPage $page, WikiPage $wiki, string $outcome, bool $pending, array $ignored, bool $describe = true): WikiImportPageResult
+    private function record(WikiImportRef $ref, WikiImportSession $session, WikiImportPage $page, WikiPage $wiki, string $outcome, bool $pending, array $ignored, ?string $hash): WikiImportPageResult
     {
-        if ($describe) {
-            $ref->placeUnder($pending ? $page->parentExternalId : null, $page->order);
+        if ($hash !== null) {
+            $ref->placeUnder($pending ? $page->parentExternalId : null, $page->parentExternalId, $page->order);
             // The newest source time seen: an older (or no) time of a later upsert never lowers it.
             $known = $ref->getSourceUpdatedAt();
-            $ref->describe($known instanceof DateTimeImmutable && (!$page->updatedAt instanceof DateTimeImmutable || $known > $page->updatedAt) ? $known : $page->updatedAt, $page->meta);
+            $ref->describe($known instanceof DateTimeImmutable && (!$page->updatedAt instanceof DateTimeImmutable || $known > $page->updatedAt) ? $known : $page->updatedAt, $page->meta, $hash);
         }
         $ref->touch($session->sessionKey, $outcome);
         $this->runner->manager()->persist($ref);
         WikiFlusher::flush($this->runner->manager());
 
         return new WikiImportPageResult($page->externalId, $wiki->getId(), $outcome, $pending, $this->urls->pageUrl($wiki->getSpace(), $wiki->getSlug()), $ignored);
+    }
+
+    /**
+     * The live page of a parent's external id when `$page` (null: a new page) may go under it: not itself or one of its
+     * sub-pages, and not deeper than `tree.max_depth` (audit ZQS-L2); null otherwise (the page then waits).
+     */
+    private function placeableParent(WikiSpace $space, string $source, ?string $parentExternalId, ?WikiPage $page): ?WikiPage
+    {
+        $parent = $this->parentOf($space, $source, $parentExternalId);
+        if (!$parent instanceof WikiPage || $this->refusal($parent, $page) !== null) {
+            return null;
+        }
+
+        return $parent;
+    }
+
+    /**
+     * Why `$page` (null: a new page) may not go under `$parent`: `parent_cycle`, `too_deep`, or null when it may.
+     */
+    private function refusal(WikiPage $parent, ?WikiPage $page): ?string
+    {
+        if ($page instanceof WikiPage && $this->isWithin($parent, $page)) {
+            return WikiImportIssue::PARENT_CYCLE;
+        }
+
+        return $this->levelOf($parent) + $this->heightOf($page) > $this->maxDepth ? WikiImportIssue::TOO_DEEP : null;
+    }
+
+    /**
+     * The level of a page (roots are level 1), counted up to one more than the limit.
+     */
+    private function levelOf(WikiPage $page): int
+    {
+        $level = 0;
+        for ($node = $page; $node instanceof WikiPage && $level <= $this->maxDepth; $node = $node->getParent()) {
+            ++$level;
+        }
+
+        return $level;
+    }
+
+    /**
+     * The levels of a page's live sub-tree, the page included (1 for a new page), counted up to one more than the
+     * limit: one query per level.
+     */
+    private function heightOf(?WikiPage $page): int
+    {
+        if (!$page instanceof WikiPage) {
+            return 1;
+        }
+        $height = 1;
+        $ids    = [$page->getId()];
+        while ($height <= $this->maxDepth) {
+            /** @var list<array{id: string}> $rows */
+            $rows = $this->manager()->createQueryBuilder()
+                ->select('p.id AS id')
+                ->from(WikiPage::class, 'p')
+                ->where('IDENTITY(p.parent) IN (:ids) AND p.archivedAt IS NULL')
+                ->setParameter('ids', $ids)
+                ->getQuery()
+                ->getArrayResult();
+            if ($rows === []) {
+                break;
+            }
+            $ids = array_map(static fn (array $row): string => (string) $row['id'], $rows);
+            ++$height;
+        }
+
+        return $height;
     }
 
     /**
@@ -353,15 +464,16 @@ final readonly class WikiImporter implements WikiImportInterface
 
                 continue;
             }
-            if ($this->isWithin($parent, $page)) {
-                $issues[] = new WikiImportIssue($ref->getExternalId(), WikiImportIssue::PARENT_CYCLE);
+            $refusal = $this->refusal($parent, $page);
+            if ($refusal !== null) {
+                $issues[] = new WikiImportIssue($ref->getExternalId(), $refusal);
 
                 continue;
             }
             $this->runner->lockEntity($page);
             $page->moveTo($parent, $ref->getPosition());
             $this->pageRepository->save($page);
-            $ref->placeUnder(null, $ref->getPosition());
+            $ref->placeUnder(null, $ref->getSourceParentExternalId(), $ref->getPosition());
             ++$placed;
         }
         WikiFlusher::flush($this->manager());
@@ -458,7 +570,8 @@ final readonly class WikiImporter implements WikiImportInterface
     }
 
     /**
-     * A free slug of the space from the title: the title's slug (or `page`), with `-2`, `-3`, … when taken.
+     * A free slug of the space from the title: the title's slug (or `page`) when free, else `-<n>` with one more than the
+     * largest suffix taken; one query (audit ZQS-L8), the unique key of the slug catches a race (the upsert is then run again).
      */
     private function uniqueSlug(WikiSpace $space, string $title): string
     {
@@ -468,12 +581,28 @@ final readonly class WikiImporter implements WikiImportInterface
             $base = 'page';
         }
         $base = rtrim(substr($base, 0, self::SLUG_BASE), '-');
-        $slug = $base;
-        for ($i = 2; $this->pageRepository->countBySpaceAndSlug($space, $slug) > 0; ++$i) {
-            $slug = $base . '-' . $i;
+        /** @var list<array{slug: string}> $rows */
+        $rows = $this->manager()->createQueryBuilder()
+            ->select('p.slug AS slug')
+            ->from(WikiPage::class, 'p')
+            ->where('p.space = :space AND (p.slug = :base OR p.slug LIKE :prefix)')
+            ->setParameter('space', $space->getId())
+            ->setParameter('base', $base)
+            ->setParameter('prefix', $base . '-%')
+            ->getQuery()
+            ->getArrayResult();
+        $taken  = false;
+        $suffix = 1;
+        foreach ($rows as $row) {
+            $slug = (string) $row['slug'];
+            if ($slug === $base) {
+                $taken = true;
+            } elseif (preg_match('/^' . preg_quote($base, '/') . '-([1-9]\d{0,8})$/', $slug, $match) === 1) {
+                $suffix = max($suffix, (int) $match[1]);
+            }
         }
 
-        return $slug;
+        return $taken ? $base . '-' . ($suffix + 1) : $base;
     }
 
     /**
@@ -501,7 +630,10 @@ final readonly class WikiImporter implements WikiImportInterface
     {
         $author = $page->author;
         if ($author instanceof WikiImportAuthor && $author->isGuest()) {
-            return [null, new WikiWriteProvenance(WikiWriteProvenance::CHANNEL_CLI, $author->guestDisplayName . ' (' . $session->source . ')')];
+            // Audit ZQS-L5: the name shortened so " (source)" always fits in the 120 characters of the label.
+            $name = rtrim(mb_substr((string) $author->guestDisplayName, 0, WikiWriteProvenance::MAX_LABEL - strlen($session->source) - 3));
+
+            return [null, new WikiWriteProvenance(WikiWriteProvenance::CHANNEL_CLI, $name . ' (' . $session->source . ')')];
         }
         $user = $author->user ?? $session->actor;
 
@@ -600,7 +732,9 @@ final readonly class WikiImporter implements WikiImportInterface
 
     /**
      * Runs a call, once more after a duplicate key or a transient failure (nothing of the failed attempt stays);
-     * `conflict` when the second attempt fails the same way.
+     * `conflict` when the second attempt fails the same way. Audit ZQS-L6: inside a transaction the host holds, the
+     * failure is answered at once (`conflict`, as {@see WikiTransactionRunner::runRetrying()} retries only outermost
+     * units): the host's own transaction may be doomed, and its runner decides.
      *
      * @template T
      *
@@ -611,10 +745,11 @@ final readonly class WikiImporter implements WikiImportInterface
     private function retrying(callable $call): mixed
     {
         for ($attempt = 1;; ++$attempt) {
+            $outermost = !$this->manager()->getConnection()->isTransactionActive();
             try {
                 return $call();
             } catch (UniqueConstraintViolationException|TransientStorageFailure $failure) {
-                if ($attempt >= 2) {
+                if ($attempt >= 2 || !$outermost) {
                     throw new WikiImportException(WikiImportException::CONFLICT, $failure instanceof TransientStorageFailure ? ($failure->retryAfterSeconds() ?? 1) : 1, $failure);
                 }
             }

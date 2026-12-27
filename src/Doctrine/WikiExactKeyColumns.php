@@ -140,6 +140,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
             new ExactKeyColumn($this->importRefsTableName, 'source', self::OWNER, 'source system of an import mapping, part of its unique key', $importWhy, $this->importApi),
             new ExactKeyColumn($this->importRefsTableName, 'external_id', self::OWNER, 'id of the imported object in its source: the idempotency key of the import', $importWhy, $this->importApi),
             new ExactKeyColumn($this->importRefsTableName, 'parent_external_id', self::OWNER, 'source id of the parent an imported page waits for', $importWhy, $this->importApi),
+            new ExactKeyColumn($this->importRefsTableName, 'source_parent_external_id', self::OWNER, 'source id of the parent the source gave an imported page last', $importWhy, $this->importApi),
         ];
     }
 }

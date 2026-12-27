@@ -48,6 +48,7 @@ final class WikiExactKeyColumnsTest extends TestCase
             'wiki_import_refs.source',
             'wiki_import_refs.external_id',
             'wiki_import_refs.parent_external_id',
+            'wiki_import_refs.source_parent_external_id',
         ], array_map(static fn (ExactKeyColumn $column): string => $column->describe(), $columns));
 
         foreach ($columns as $column) {
@@ -166,7 +167,7 @@ final class WikiExactKeyColumnsTest extends TestCase
             self::assertTrue($column->active, $column->describe());
             self::assertNull($column->condition);
         }
-        self::assertCount(3, $import(new WikiExactKeyColumns()));
+        self::assertCount(4, $import(new WikiExactKeyColumns()));
     }
 
     public function testItIsSafeToCallMoreThanOnce(): void

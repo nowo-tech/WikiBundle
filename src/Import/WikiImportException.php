@@ -63,7 +63,10 @@ final class WikiImportException extends RuntimeException
     /** The file was refused by the attachment rules ({@see self::$hostReason}: the attachment refusal, e.g. `too_large`, `scanner`). */
     public const FILE_REJECTED = 'file_rejected';
 
-    /** A lock wait, deadlock or duplicate key that survived the retry. */
+    /** attachFile() with a path that is a stream URL (`://`) or not a regular local file (audit ZQS-n2). */
+    public const INVALID_PATH = 'invalid_path';
+
+    /** A lock wait, deadlock or duplicate key that survived the retry, or met inside a transaction the host holds. */
     public const CONFLICT = 'conflict';
 
     /** The REQ-RUNTIME-003 code of {@see self::CONFLICT}. */

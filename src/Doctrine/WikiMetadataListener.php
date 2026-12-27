@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Doctrine;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Mapping\JoinColumnMapping;
@@ -28,6 +29,7 @@ use Nowo\WikiBundle\Entity\WikiRevisionLabel;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Entity\WikiTrashEntry;
 use Nowo\WikiBundle\ValueObject\WikiStoredUserRef;
+use Throwable;
 
 use function array_replace_recursive;
 use function array_reverse;
@@ -145,8 +147,10 @@ final readonly class WikiMetadataListener
                 $tables[] = $table;
             }
         }
-        // 2.15: the import port's mappings, only with import_api.enabled.
-        if (!$this->importApiEnabled) {
+        // 2.15: the import port's mappings, only with import_api.enabled. Audit ZQS-L3: once the table exists it stays in
+        // the schema with the option off, so a schema diff never drops the mappings (a later import would then create
+        // every page again); drop it by hand once you will never import again (UPGRADING).
+        if (!$this->importApiEnabled && !$this->tableExists($args->getEntityManager(), $this->importRefsTableName)) {
             $tables[] = $this->importRefsTableName;
         }
         if (!$this->commentsEnabled) {
@@ -158,6 +162,19 @@ final readonly class WikiMetadataListener
             if ($schema->hasTable($table)) {
                 $schema->dropTable($table);
             }
+        }
+    }
+
+    /**
+     * Whether the table exists in the database (audit ZQS-L3). When the database cannot be asked, it is taken as
+     * existing: keeping a table in the generated schema loses nothing, dropping one may.
+     */
+    private function tableExists(EntityManagerInterface $manager, string $table): bool
+    {
+        try {
+            return $manager->getConnection()->createSchemaManager()->tablesExist([$table]);
+        } catch (Throwable) {
+            return true;
         }
     }
 

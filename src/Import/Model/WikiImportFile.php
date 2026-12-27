@@ -18,7 +18,8 @@ final readonly class WikiImportFile
     /**
      * @param string $externalId The file's id in the source (idempotency key, per space and source)
      * @param string $pageExternalId The source id of the page it belongs to (imported before)
-     * @param string $path A local, readable path of the bytes (the host removes it afterwards)
+     * @param string $path A local regular file with the bytes: trusted host input (your job downloaded it; never a path
+     *                     or URL taken from the source), no stream URL (`://`); the host removes it afterwards
      * @param string $fileName The file name shown (sanitised as an upload's)
      *
      * @throws WikiImportException `invalid_external_id`

@@ -61,7 +61,7 @@ final readonly class WikiSpaceCollationListener
     public const REFERENCE_FIELDS = ['targetPageId'];
 
     /** 2.15: the source and external ids of an import mapping (the ClickUp page `aB1` is not the page `ab1`). */
-    public const IMPORT_FIELDS = ['source', 'externalId', 'parentExternalId'];
+    public const IMPORT_FIELDS = ['source', 'externalId', 'parentExternalId', 'sourceParentExternalId'];
 
     /**
      * @param EntityManagerInterface|WikiEntityManagerProvider|null $entityManager unused since 1.49.1 (the platform comes

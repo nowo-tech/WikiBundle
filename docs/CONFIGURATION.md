@@ -658,9 +658,11 @@ nowo_wiki:
         policy: null     # service id of a WikiImportPolicyInterface; null = DenyingWikiImportPolicy (every call refused)
 ```
 
-Off (default): no table, no service, no alias. On: run the schema change of [UPGRADING › Unreleased](UPGRADING.md#unreleased),
-then name a policy. The policy is asked on every call. Bodies are held to `import_export.max_document_bytes`. Files go
-through `attachments` (off: `attachFile()` refuses with `attachments_disabled`). See
+Off (default): no table (unless it exists already), no service, no alias. On: run the schema change of [UPGRADING › Unreleased](UPGRADING.md#unreleased),
+then name a policy. The policy is asked on every call. Bodies are held to `import_export.max_document_bytes`, placements
+to `tree.max_depth` (whether `tree.enabled` is on or not). Files go through `attachments` (off: `attachFile()` refuses
+with `attachments_disabled`). Turning the option off again keeps an existing table in the schema (no `DROP TABLE` in a
+schema diff). See
 [USAGE › Import port](USAGE.md#import-port-215) and [SECURITY › Import port](SECURITY.md#import-port-215).
 
 ## Comments (1.16)

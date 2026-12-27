@@ -49,6 +49,7 @@ use Nowo\WikiBundle\Repository\DoctrineOrmWikiSpaceRepository;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Security\WikiCreatorOnlyViewer;
 use Nowo\WikiBundle\Security\WikiSpaceCreatorOnlyPolicy;
+use Nowo\WikiBundle\Service\WikiPageService;
 use Nowo\WikiBundle\Space\WikiSpacePurger;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use Nowo\WikiBundle\Tests\Support\LoadReadinessFactory;
@@ -64,6 +65,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 
 use function array_map;
+use function count;
 use function file_put_contents;
 use function glob;
 use function is_dir;
@@ -237,10 +239,13 @@ final class WikiImportPortTest extends TestCase
         self::assertSame([WikiEvents::PAGE_WRITTEN], $this->events, 'No page.saved / page.created: nothing announces an import.');
         self::assertSame(['url' => 'https://app.clickup.com/d/abc', 'v' => 3], $importer->resolve($session, 'doc-1')?->meta);
 
-        // The same source time: nothing written, whatever the body says.
-        $again = $importer->upsertPage($session, new WikiImportPage('doc-1', 'Roadmap', 'Edited elsewhere', null, 0, $created, $updated));
+        // The same source time and the same import: nothing written.
+        $again = $importer->upsertPage($session, $page);
         self::assertSame(WikiImportPageResult::UNCHANGED, $again->outcome);
         self::assertSame($first->pageId, $again->pageId);
+        self::assertSame(1, $this->countRows(WikiPageRevision::class));
+        // An older source time writes nothing, whatever the body says.
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($session, new WikiImportPage('doc-1', 'Roadmap', 'Older', null, 0, $created, $created))->outcome);
         self::assertSame(1, $this->countRows(WikiPageRevision::class));
 
         // A newer source page: a revision by the mapped user.
@@ -258,8 +263,8 @@ final class WikiImportPortTest extends TestCase
         self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($session, new WikiImportPage('doc-1', 'Roadmap 2025', 'New body', null, 0, null, $updated->modify('+2 days')))->outcome);
 
         $report = $importer->finish($session);
-        self::assertSame(0, $report->count(WikiImportPageResult::CREATED), 'The last outcome of the mapping counts.');
-        self::assertSame(1, $report->count(WikiImportPageResult::UNCHANGED));
+        self::assertSame(1, $report->count(WikiImportPageResult::CREATED), 'Audit ZQS-L1: within one session the outcome is never lowered.');
+        self::assertSame(0, $report->count(WikiImportPageResult::UNCHANGED));
         self::assertSame(0, $report->count('parents_resolved'));
         self::assertSame([], $report->issues);
         self::assertCount(1, $this->finished);
@@ -287,9 +292,17 @@ final class WikiImportPortTest extends TestCase
         self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($session, new WikiImportPage('doc-1', 'Notes', "Body\n\n"))->outcome, 'Normalised as every save.');
         self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($session, new WikiImportPage('doc-1', 'Notes', 'Other'))->outcome);
 
-        // A resumed session (same key, another process) reports what the key did.
+        // A resumed session (same key, another process) reports what the key did: the page it created.
         $resumed = $this->importer()->begin(new WikiImportStart($this->space->getId(), 'clickup', null, 'run-1'));
-        self::assertSame(1, $this->importer()->finish($resumed)->count(WikiImportPageResult::UPDATED));
+        self::assertSame(1, $this->importer()->finish($resumed)->count(WikiImportPageResult::CREATED));
+
+        // Another session: an edit made in the wiki survives the same import; a changed import replaces it.
+        $later = $this->importer()->begin(new WikiImportStart($this->space->getId(), 'clickup', null, 'run-2'));
+        $this->pages()->saveRevision($this->page($first->pageId), 'Notes', 'Edited in the wiki', $this->ana, WikiPageRevision::FORMAT_MARKDOWN);
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($later, new WikiImportPage('doc-1', 'Notes', 'Other'))->outcome);
+        self::assertStringContainsString('Edited in the wiki', (string) $this->page($first->pageId)->getCurrentRevision()?->getContentText());
+        self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($later, new WikiImportPage('doc-1', 'Notes', 'Third'))->outcome);
+        self::assertSame(1, $importer->finish($later)->count(WikiImportPageResult::UPDATED));
     }
 
     public function testChildrenBeforeParentsArePlacedByFinish(): void
@@ -370,10 +383,12 @@ final class WikiImportPortTest extends TestCase
         self::assertTrue($this->page($archived->pageId)->isArchived());
         self::assertSame('2023-01-01', $this->page($archived->pageId)->getUpdatedAt()->format('Y-m-d'));
 
+        $session = $importer->begin($this->start());
         $skipped = $importer->upsertPage($session, new WikiImportPage('old', 'Old', 'changed', null, 0, null, new DateTimeImmutable('2024-01-01')));
         self::assertSame(WikiImportPageResult::SKIPPED, $skipped->outcome);
         self::assertSame(1, $this->countRows(WikiPageRevision::class));
         self::assertSame(1, $importer->finish($session)->count(WikiImportPageResult::SKIPPED));
+        self::assertNull($importer->resolve($session, 'old'), 'Audit ZQS-n3: an archived page is not a link target.');
     }
 
     public function testAPageDeletedForGoodIsImportedAgainAndSlugsStayUnique(): void
@@ -476,9 +491,150 @@ final class WikiImportPortTest extends TestCase
         self::assertNull($skipped->attachmentId);
 
         $report = $importer->finish($session);
-        self::assertSame(1, $report->count('files_created'));
+        self::assertSame(1, $report->count('files_created'), 'Audit ZQS-L1: created in this session, then unchanged, counts as created.');
+        self::assertSame(0, $report->count('files_unchanged'));
+
+        // Audit ZQS-n2: a local regular file only.
+        $this->assertRefused(WikiImportException::INVALID_PATH, static fn (): WikiImportFileResult => $importer->attachFile($session, new WikiImportFile('file-5', 'doc-1', 'php://memory', 'notes.txt')));
+        $this->assertRefused(WikiImportException::INVALID_PATH, fn (): WikiImportFileResult => $importer->attachFile($session, new WikiImportFile('file-5', 'doc-1', $this->dir . '/missing.txt', 'notes.txt')));
+        $this->assertRefused(WikiImportException::INVALID_PATH, fn (): WikiImportFileResult => $importer->attachFile($session, new WikiImportFile('file-5', 'doc-1', $this->dir, 'notes.txt')));
 
         $this->assertRefused(WikiImportException::ATTACHMENTS_DISABLED, fn (): WikiImportFileResult => $this->importer()->attachFile($session, new WikiImportFile('file-1', 'doc-1', $path, 'notes.txt')));
+    }
+
+    public function testARewritePassWithTheSameSourceTimeIsStoredAndWikiEditsSurviveAnUnchangedSource(): void
+    {
+        // Audit ZQS-M1: the documented "rewrite links / file URLs and upsert again" with the same updatedAt.
+        $importer = $this->importer();
+        $session  = $importer->begin($this->start());
+        $at       = new DateTimeImmutable('2024-05-01 09:00:00');
+        $target   = $importer->upsertPage($session, new WikiImportPage('target', 'Target', 'x', null, 0, $at, $at));
+        $source   = $importer->upsertPage($session, new WikiImportPage('source', 'Source', 'See [Target](https://app.clickup.com/d/target)', null, 0, $at, $at));
+
+        $link    = '[[wiki:' . $importer->resolve($session, 'target')?->pageId . ']]';
+        $rewrite = $importer->upsertPage($session, new WikiImportPage('source', 'Source', 'See ' . $link, null, 0, $at, $at));
+        self::assertSame(WikiImportPageResult::UPDATED, $rewrite->outcome, 'What this call did.');
+        self::assertSame(2, $this->page($source->pageId)->getCurrentRevision()?->getRevisionNumber(), 'The rewrite pass is stored.');
+        self::assertStringContainsString($target->pageId, (string) $this->page($source->pageId)->getCurrentRevision()?->getContentMarkdown());
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($session, new WikiImportPage('source', 'Source', 'See ' . $link, null, 0, $at, $at))->outcome);
+        self::assertSame(2, $importer->finish($session)->count(WikiImportPageResult::CREATED), 'Both still count as created by the session (ZQS-L1).');
+
+        // A later run of the unchanged source keeps an edit made in the wiki.
+        $next = $importer->begin($this->start());
+        $this->pages()->saveRevision($this->page($source->pageId), 'Source', 'Edited in the wiki', $this->ana, WikiPageRevision::FORMAT_MARKDOWN);
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($next, new WikiImportPage('source', 'Source', 'See ' . $link, null, 0, $at, $at))->outcome);
+        self::assertStringContainsString('Edited in the wiki', (string) $this->page($source->pageId)->getCurrentRevision()?->getContentMarkdown());
+        $report = $importer->finish($next);
+        self::assertSame(1, $report->count(WikiImportPageResult::UNCHANGED));
+        self::assertSame(0, $report->count(WikiImportPageResult::CREATED));
+    }
+
+    public function testAPageMovesOnlyWhenTheSourcePlacementChangesAndWithinTheDepthLimit(): void
+    {
+        // Audit ZQS-L2.
+        $importer = $this->importer(maxDepth: 2);
+        $session  = $importer->begin($this->start());
+        $p1       = $importer->upsertPage($session, new WikiImportPage('p1', 'P1', 'x'));
+        $page     = $importer->upsertPage($session, new WikiImportPage('page', 'Page', 'x', 'p1', 2));
+        self::assertSame($p1->pageId, $this->page($page->pageId)->getParent()?->getId());
+
+        // Moved in the wiki: an unchanged source leaves it there.
+        $wiki = $this->page($page->pageId);
+        $wiki->moveTo(null, 7);
+        $this->em->flush();
+        $importer->upsertPage($session, new WikiImportPage('page', 'Page', 'x', 'p1', 2));
+        self::assertNull($this->page($page->pageId)->getParent());
+        self::assertSame(7, $this->page($page->pageId)->getPosition());
+        // The source placement changed: moved.
+        $importer->upsertPage($session, new WikiImportPage('page', 'Page', 'x', 'p1', 5));
+        self::assertSame($p1->pageId, $this->page($page->pageId)->getParent()?->getId());
+        self::assertSame(5, $this->page($page->pageId)->getPosition());
+
+        // Level 3 is too deep: the page waits at the top level and finish() reports it.
+        $deep = $importer->upsertPage($session, new WikiImportPage('deep', 'Deep', 'x', 'page'));
+        self::assertTrue($deep->parentPending);
+        self::assertNull($this->page($deep->pageId)->getParent());
+        // A page with a sub-page may not go under a page of level 2 either.
+        $tree  = $importer->upsertPage($session, new WikiImportPage('tree', 'Tree', 'x'));
+        $leaf  = $importer->upsertPage($session, new WikiImportPage('leaf', 'Leaf', 'x', 'tree'));
+        $moved = $importer->upsertPage($session, new WikiImportPage('tree', 'Tree', 'x', 'p1'));
+        self::assertTrue($moved->parentPending);
+        self::assertNull($this->page($tree->pageId)->getParent());
+        self::assertSame($tree->pageId, $this->page($leaf->pageId)->getParent()?->getId());
+
+        $issues = array_map(static fn (WikiImportIssue $issue): string => $issue->externalId . ':' . $issue->reason, $importer->finish($session)->issues);
+        sort($issues);
+        self::assertSame(['deep:too_deep', 'tree:too_deep'], $issues);
+    }
+
+    public function testAFileIsCheckedAgainstTheSpaceAndPageInsideTheUnitThatStoresIt(): void
+    {
+        // Audit ZQS-L4: the scanner runs before the unit; what it changes is seen under the locks.
+        $scanner = new class implements WikiAttachmentScannerInterface {
+            public ?Closure $during = null;
+
+            public function scan(string $path, string $mimeType, string $originalName): ?string
+            {
+                if ($this->during instanceof Closure) {
+                    ($this->during)();
+                }
+
+                return null;
+            }
+        };
+        $importer = $this->importer(attachments: $this->attachments($scanner));
+        $session  = $importer->begin($this->start());
+        $page     = $importer->upsertPage($session, new WikiImportPage('doc-1', 'Notes', 'x'));
+        $path     = $this->dir . '/notes.txt';
+        file_put_contents($path, 'plain text');
+        $files = fn (): int => count(glob($this->dir . '/store/*/*') ?: []);
+
+        $scanner->during = fn (): int|string => $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = ? WHERE id = ?', ['2024-01-01 00:00:00', $page->pageId]);
+        $skipped         = $importer->attachFile($session, new WikiImportFile('file-1', 'doc-1', $path, 'notes.txt'));
+        self::assertSame(WikiImportPageResult::SKIPPED, $skipped->outcome);
+        self::assertSame(0, $this->countRows(WikiAttachment::class));
+        self::assertSame(1, $this->countRows(WikiImportRef::class), 'No file mapping.');
+        self::assertSame(0, $files(), 'The stored bytes are deleted.');
+
+        $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = NULL WHERE id = ?', [$page->pageId]);
+        $this->em->refresh($this->page($page->pageId));
+        $scanner->during = fn (): int|string => $this->em->getConnection()->executeStatement('UPDATE wiki_spaces SET archived_at = ? WHERE id = ?', ['2024-01-01 00:00:00', $this->space->getId()]);
+        $this->assertRefused(WikiImportException::SPACE_READ_ONLY, static fn (): WikiImportFileResult => $importer->attachFile($session, new WikiImportFile('file-1', 'doc-1', $path, 'notes.txt')));
+        self::assertSame(0, $this->countRows(WikiAttachment::class));
+        self::assertSame(0, $files());
+
+        // The page deleted for good meanwhile.
+        $this->em->getConnection()->executeStatement('UPDATE wiki_spaces SET archived_at = NULL WHERE id = ?', [$this->space->getId()]);
+        $scanner->during = function () use ($page): void {
+            $connection = $this->em->getConnection();
+            $connection->executeStatement('UPDATE wiki_pages SET current_revision_id = NULL WHERE id = ?', [$page->pageId]);
+            $connection->executeStatement('DELETE FROM wiki_import_refs WHERE page_id = ?', [$page->pageId]);
+            $connection->executeStatement('DELETE FROM wiki_page_revisions WHERE page_id = ?', [$page->pageId]);
+            $connection->executeStatement('DELETE FROM wiki_pages WHERE id = ?', [$page->pageId]);
+        };
+        $this->assertRefused(WikiImportException::UNKNOWN_PAGE, static fn (): WikiImportFileResult => $importer->attachFile($session, new WikiImportFile('file-1', 'doc-1', $path, 'notes.txt')));
+        self::assertSame(0, $this->countRows(WikiAttachment::class));
+        self::assertSame(0, $files());
+    }
+
+    public function testGuestLabelsAlwaysKeepTheirSourceAndSlugsTakeTheNextSuffix(): void
+    {
+        $importer = $this->importer();
+        $session  = $importer->begin($this->start());
+
+        // Audit ZQS-L5: a long guest name is shortened, " (clickup)" stays.
+        $guest = $importer->upsertPage($session, new WikiImportPage('doc-1', 'Notes', 'x', author: WikiImportAuthor::guest('u-1', str_repeat('Ñ', 119))));
+        $label = (string) $this->page($guest->pageId)->getCurrentRevision()?->getActorLabel();
+        self::assertSame(120, mb_strlen($label));
+        self::assertStringEndsWith(' (clickup)', $label);
+
+        // Audit ZQS-L8: one more than the largest suffix taken; look-alike slugs do not count.
+        foreach (['roadmap', 'roadmap-9', 'roadmap-x', 'roadmap-2025-plan'] as $slug) {
+            $this->em->persist(new WikiPage($this->space, $slug, 'Taken'));
+        }
+        $this->em->flush();
+        self::assertSame('roadmap-10', $this->page($importer->upsertPage($session, new WikiImportPage('doc-2', 'Roadmap', 'x'))->pageId)->getSlug());
+        self::assertSame('plan', $this->page($importer->upsertPage($session, new WikiImportPage('doc-3', 'Plan', 'x'))->pageId)->getSlug());
     }
 
     public function testConflictsAreRetriedOnceThenAnsweredWithCONFLICT001(): void
@@ -493,14 +649,14 @@ final class WikiImportPortTest extends TestCase
             new TransientStorageFailure(7),
         ];
         foreach ($failures as $failure) {
-            $calls = 0;
-            $pages = $this->createStub(WikiPageRepositoryInterface::class);
-            $pages->method('countBySpaceAndSlug')->willReturnCallback(static function () use ($failure, &$calls): int {
+            $calls  = 0;
+            $events = new EventDispatcher();
+            $events->addListener(WikiEvents::PAGE_WRITTEN, static function () use ($failure, &$calls): never {
                 ++$calls;
 
                 throw $failure;
             });
-            $importer = $this->importer(pageRepository: $pages);
+            $importer = $this->importer(pageEvents: $events);
             $session  = $importer->begin($this->start());
             try {
                 $importer->upsertPage($session, new WikiImportPage('doc-1', 'Roadmap', 'x'));
@@ -513,6 +669,28 @@ final class WikiImportPortTest extends TestCase
             }
         }
         self::assertSame(0, $this->countRows(WikiPage::class));
+
+        // Audit ZQS-L6: inside a transaction the host holds, answered at once (its own runner decides).
+        $calls  = 0;
+        $events = new EventDispatcher();
+        $events->addListener(WikiEvents::PAGE_WRITTEN, static function () use (&$calls): never {
+            ++$calls;
+
+            throw new TransientStorageFailure(3);
+        });
+        $importer = $this->importer(pageEvents: $events);
+        $session  = $importer->begin($this->start());
+        $this->em->getConnection()->beginTransaction();
+        try {
+            $importer->upsertPage($session, new WikiImportPage('doc-1', 'Roadmap', 'x'));
+            self::fail('Expected a conflict.');
+        } catch (WikiImportException $conflict) {
+            self::assertSame(WikiImportException::CONFLICT, $conflict->reason);
+            self::assertSame(3, $conflict->retryAfterSeconds);
+            self::assertSame(1, $calls, 'Not replayed inside the host transaction.');
+        } finally {
+            $this->em->getConnection()->rollBack();
+        }
     }
 
     public function testFinishIndexesTheBacklinksOfTheSessionsPages(): void
@@ -577,12 +755,14 @@ final class WikiImportPortTest extends TestCase
         ?WikiPageRepositoryInterface $pageRepository = null,
         int $maxBytes = 8388608,
         ?WikiImportUrls $urls = null,
+        ?EventDispatcher $pageEvents = null,
+        int $maxDepth = 10,
     ): WikiImporter {
         return new WikiImporter(
             $enabled,
             $policy ?? $this->policy(static fn (): bool => true),
             $this->runner,
-            LoadReadinessFactory::pages($this->em, $this->dispatcher),
+            LoadReadinessFactory::pages($this->em, $pageEvents ?? $this->dispatcher),
             $pageRepository ?? new DoctrineOrmWikiPageRepository($this->em),
             new WikiSlugger(),
             new WikiSpaceCreatorOnlyPolicy(new DoctrineOrmWikiSpaceRepository($this->em), new WikiCreatorOnlyViewer(new WikiUserClassPolicy(TestUserEntity::class))),
@@ -593,7 +773,13 @@ final class WikiImportPortTest extends TestCase
             new WikiMarkdownConverter(),
             $attachments,
             $backlinks,
+            $maxDepth,
         );
+    }
+
+    private function pages(): WikiPageService
+    {
+        return LoadReadinessFactory::pages($this->em, $this->dispatcher);
     }
 
     private function policy(Closure $decide): WikiImportPolicyInterface

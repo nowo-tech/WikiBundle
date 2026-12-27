@@ -77,12 +77,17 @@ final readonly class WikiAttachmentService
      * @param object|null $actor user who uploads it
      * @param bool $announce 2.15: false for the import port (no {@see WikiEvents::ATTACHMENT_UPLOADED}, so no host
      *                       listener announces an imported file)
+     * @param (callable(WikiAttachment): void)|null $inUnit 2.15 (audit ZQS-L4), for the import port: called inside the
+     *                                                      unit that stores the row, after the space lock and the quota
+     *                                                      check and before the row is written (re-checks the space and
+     *                                                      the page, persists its mapping, flushed with the row); what it
+     *                                                      throws rolls the unit back and deletes the stored file
      *
      * @throws WikiAttachmentRejectedException when a limit, the allowlist or the scanner refuses the file
      *
      * @return WikiAttachment the stored attachment
      */
-    public function upload(WikiPage $page, string $path, string $originalName, ?object $actor = null, bool $announce = true): WikiAttachment
+    public function upload(WikiPage $page, string $path, string $originalName, ?object $actor = null, bool $announce = true, ?callable $inUnit = null): WikiAttachment
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
         $page   = $this->runner?->attach($page) ?? $page;
@@ -141,16 +146,26 @@ final readonly class WikiAttachmentService
                 // that was left for one.
                 $runner = $this->runner;
                 // @igor-ignore - The closure runs at once inside the unit of work and is not kept: the runner holds no state.
-                $runner->run(function () use ($space, $size, $limits, $attachment): void {
+                $runner->run(function () use ($space, $size, $limits, $attachment, $inUnit): void {
                     $this->runner?->lockSpace($space);
                     // Audit QN-L3: a locking read on MySQL, so a caller's older snapshot cannot hide an upload.
                     $used = $this->attachmentRepository instanceof DoctrineOrmWikiAttachmentRepository ? $this->attachmentRepository->sumSizeBySpaceForUpdate($space) : $this->attachmentRepository->sumSizeBySpace($space);
                     if ($used + $size > $limits->maxSpaceBytes) {
                         throw new WikiAttachmentRejectedException(WikiAttachmentRejectedException::QUOTA_EXCEEDED);
                     }
+                    // 2.15: the import port's checks under the locks, before the row is written (a page deleted meanwhile is
+                    // refused by the callback, not by the foreign key).
+                    if ($inUnit !== null) {
+                        $inUnit($attachment);
+                    }
                     $this->attachmentRepository->save($attachment);
                 });
             } else {
+                // Without the runner there is no unit to roll back: the callback runs first here too, so a refusal stores
+                // nothing.
+                if ($inUnit !== null) {
+                    $inUnit($attachment);
+                }
                 $this->attachmentRepository->save($attachment);
             }
         } catch (Throwable $exception) {

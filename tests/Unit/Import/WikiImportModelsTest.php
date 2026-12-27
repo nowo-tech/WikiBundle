@@ -12,6 +12,7 @@ use Nowo\WikiBundle\Import\Model\WikiImportAuthor;
 use Nowo\WikiBundle\Import\Model\WikiImportFile;
 use Nowo\WikiBundle\Import\Model\WikiImportPage;
 use Nowo\WikiBundle\Import\Model\WikiImportReport;
+use Nowo\WikiBundle\Import\Model\WikiImportSession;
 use Nowo\WikiBundle\Import\Model\WikiImportStart;
 use Nowo\WikiBundle\Import\WikiImportException;
 use Nowo\WikiBundle\Import\WikiImportRules;
@@ -40,6 +41,18 @@ final class WikiImportModelsTest extends TestCase
         $this->assertRefused(WikiImportException::INVALID_SOURCE, static fn (): WikiImportStart => new WikiImportStart('space', str_repeat('a', 33)));
         $this->assertRefused(WikiImportException::INVALID_SESSION, static fn (): WikiImportStart => new WikiImportStart('space', 'clickup', null, '-run'));
         $this->assertRefused(WikiImportException::INVALID_SESSION, static fn (): WikiImportStart => new WikiImportStart('space', 'clickup', null, str_repeat('a', 65)));
+    }
+
+    public function testSessionRules(): void
+    {
+        // Audit ZQS-L7: a session a host builds or changes itself is held to the rules of WikiImportStart.
+        $session = new WikiImportSession('run-1', 'space', 'clickup', null, 'ClickUp import');
+        self::assertSame('ClickUp import', $session->label);
+        $this->assertRefused(WikiImportException::INVALID_SOURCE, static fn (): WikiImportSession => new WikiImportSession('run-1', 'space', 'Click Up'));
+        $this->assertRefused(WikiImportException::INVALID_SESSION, static fn (): WikiImportSession => new WikiImportSession('', 'space', 'clickup'));
+        $this->assertRefused(WikiImportException::INVALID_SESSION, static fn (): WikiImportSession => new WikiImportSession(str_repeat('a', 65), 'space', 'clickup'));
+        $this->assertRefused(WikiImportException::INVALID_NAME, static fn (): WikiImportSession => new WikiImportSession('run-1', 'space', 'clickup', null, "Two\nlines"));
+        $this->assertRefused(WikiImportException::INVALID_NAME, static fn (): WikiImportSession => new WikiImportSession('run-1', 'space', 'clickup', null, str_repeat('a', 121)));
     }
 
     public function testAuthorRules(): void

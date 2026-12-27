@@ -50,6 +50,7 @@ final class WikiExtensionImportApiTest extends TestCase
         $importer = $container->getDefinition(WikiImporter::class);
         self::assertTrue($importer->getArgument('$enabled'));
         self::assertSame(4096, $importer->getArgument('$maxDocumentBytes'));
+        self::assertSame(10, $importer->getArgument('$maxDepth'));
         self::assertSame('tiptap', $importer->getArgument('$editorType'));
         self::assertNull($importer->getArgument('$attachments'));
         self::assertNull($importer->getArgument('$backlinks'));

@@ -201,7 +201,8 @@ nowo_wiki:
   every call. Creator-only spaces (2.7) accept imports only from their creator.
 - `nowo_wiki.import.finished` (`WikiImportFinishedEvent`) is dispatched once per `finish()`. Imports dispatch no
   `nowo_wiki.page.saved`, `page.created` or `attachment.uploaded` event.
-- Signature changes: `WikiAttachmentService::upload()` has a new optional last parameter `bool $announce = true`.
+- Signature changes: `WikiAttachmentService::upload()` has two new optional last parameters, `bool $announce = true`
+  and `?callable $inUnit = null` (the import port's check and mapping inside the unit that stores the row).
   `WikiPageService::createImported()` / `saveImported()` are new and `@internal`. Hosts that decorate or extend these
   services keep working: the new parameters are optional and at the end.
 
@@ -214,7 +215,7 @@ take the binary NO PAD collation `WikiSpaceCollationListener` declares (REQ-SEC-
 MySQL 8.0+:
 
 ```sql
-CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, position INT DEFAULT 0 NOT NULL, source_updated_at DATETIME DEFAULT NULL, meta JSON DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, INDEX wiki_import_ref_session (space_id, source, session_key), UNIQUE INDEX wiki_import_ref_unique (space_id, source, kind, external_id), INDEX IDX_2C6AFEB123575340 (space_id), INDEX IDX_2C6AFEB1C4663E4 (page_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, source_parent_external_id VARCHAR(191) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, position INT DEFAULT 0 NOT NULL, import_hash VARCHAR(64) DEFAULT NULL, source_updated_at DATETIME DEFAULT NULL, meta JSON DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, INDEX wiki_import_ref_session (space_id, source, session_key), UNIQUE INDEX wiki_import_ref_unique (space_id, source, kind, external_id), INDEX IDX_2C6AFEB123575340 (space_id), INDEX IDX_2C6AFEB1C4663E4 (page_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
 ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE;
 ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE;
 ```
@@ -224,7 +225,7 @@ MariaDB: the same statements with `utf8mb4_nopad_bin` instead of `utf8mb4_0900_b
 PostgreSQL:
 
 ```sql
-CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, position INT DEFAULT 0 NOT NULL, source_updated_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, meta JSON DEFAULT NULL, updated_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, source_parent_external_id VARCHAR(191) DEFAULT NULL, position INT DEFAULT 0 NOT NULL, import_hash VARCHAR(64) DEFAULT NULL, source_updated_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, meta JSON DEFAULT NULL, updated_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
 CREATE INDEX wiki_import_ref_session ON wiki_import_refs (space_id, source, session_key);
 CREATE UNIQUE INDEX wiki_import_ref_unique ON wiki_import_refs (space_id, source, kind, external_id);
 CREATE INDEX IDX_2C6AFEB123575340 ON wiki_import_refs (space_id);
@@ -236,15 +237,17 @@ ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page
 SQLite:
 
 ```sql
-CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, position INTEGER DEFAULT 0 NOT NULL, source_updated_at DATETIME DEFAULT NULL, meta CLOB DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, source_parent_external_id VARCHAR(191) DEFAULT NULL, position INTEGER DEFAULT 0 NOT NULL, import_hash VARCHAR(64) DEFAULT NULL, source_updated_at DATETIME DEFAULT NULL, meta CLOB DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
 CREATE INDEX wiki_import_ref_session ON wiki_import_refs (space_id, source, session_key);
 CREATE UNIQUE INDEX wiki_import_ref_unique ON wiki_import_refs (space_id, source, kind, external_id);
 CREATE INDEX IDX_2C6AFEB123575340 ON wiki_import_refs (space_id);
 CREATE INDEX IDX_2C6AFEB1C4663E4 ON wiki_import_refs (page_id);
 ```
 
-Turning the option off again leaves the table in place, unused. Drop it only if you will not import again: without it,
-a later import creates every page a second time.
+**Turning the option off keeps the table.** Once `<prefix>_import_refs` exists, the generated schema keeps it with
+`import_api.enabled: false`, so `doctrine:schema:update` and `doctrine:migrations:diff` never emit a `DROP TABLE` for
+it (they still leave it out while it does not exist). Drop it by hand only if you will never import again: without the
+mappings, a later import creates every page a second time.
 
 ## To 2.14.2
 

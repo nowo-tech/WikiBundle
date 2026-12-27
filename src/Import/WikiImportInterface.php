@@ -43,9 +43,11 @@ interface WikiImportInterface
 
     /**
      * Creates the page of an external id, or appends a revision to the page it was imported as when the source page is
-     * newer (or, without `updatedAt`, when title or body changed). Places it under its parent when that parent is
-     * imported already; otherwise at the top level until finish(). A mapped page archived or trashed in the wiki is
-     * left as it is (`skipped`).
+     * newer, or when its `updatedAt` is equal (or missing) and the title or body differ from the last import (a pass
+     * that rewrites links or file URLs is stored; an edit made in the wiki survives an unchanged source). An older
+     * `updatedAt` writes nothing. Places it under its parent when that parent is imported already and the place is
+     * allowed (no cycle, within `tree.max_depth`); otherwise at the top level until finish(). Moves a page only when the
+     * source's placement changed. A mapped page archived or trashed in the wiki is left as it is (`skipped`).
      *
      * @param WikiImportSession $session The session begin() answered
      * @param WikiImportPage $page The source page
@@ -63,7 +65,7 @@ interface WikiImportInterface
      * @param WikiImportFile $file The file
      *
      * @throws WikiImportException `import_disabled`, `import_forbidden`, `space_not_found`, `space_read_only`,
-     *                             `attachments_disabled`, `unknown_page`, `file_rejected`, `conflict`
+     *                             `attachments_disabled`, `invalid_path`, `unknown_page`, `file_rejected`, `conflict`
      */
     public function attachFile(WikiImportSession $session, WikiImportFile $file): WikiImportFileResult;
 
@@ -80,8 +82,8 @@ interface WikiImportInterface
     public function finish(WikiImportSession $session): WikiImportReport;
 
     /**
-     * The wiki page an external id of the session's source was imported as in the session's space; null when none
-     * (or it was deleted for good).
+     * The wiki page an external id of the session's source was imported as in the session's space; null when none, when
+     * it was deleted for good, or when it is archived or in the trash (not a link target).
      *
      * @param WikiImportSession $session The session begin() answered
      * @param string $externalId The page's id in the source

@@ -34,6 +34,9 @@ final readonly class WikiImportPage
     /** Bytes of the meta map at most, as JSON. */
     public const MAX_META_BYTES = 4096;
 
+    /** The largest `order` (the position column is a 32-bit integer). */
+    public const MAX_ORDER = 2147483647;
+
     /** The cleaned title (plain text, at most 255 characters). */
     public string $title;
 
@@ -46,7 +49,7 @@ final readonly class WikiImportPage
      * @param string $markdown The body, Markdown (size: `import_export.max_document_bytes`)
      * @param string|null $parentExternalId The parent page's id in the source; null for a top-level page. A parent that
      *                                      is not imported yet is resolved by finish() (the page waits at the top level)
-     * @param int $order The place among its siblings (0 or more; the source's order index)
+     * @param int $order The place among its siblings (0 to 2147483647; the source's order index, stored as the page's sort position)
      * @param DateTimeImmutable|null $createdAt When the source created it (kept as the page's creation time); null: now
      * @param DateTimeImmutable|null $updatedAt When the source last changed it (the page's and the revision's time; a
      *                                          re-import with the same or an older time changes nothing); null: now,
@@ -74,7 +77,7 @@ final readonly class WikiImportPage
         if (!WikiImportRules::isExternalId($externalId) || ($parentExternalId !== null && !WikiImportRules::isExternalId($parentExternalId))) {
             throw new WikiImportException(WikiImportException::INVALID_EXTERNAL_ID);
         }
-        if ($order < 0 || $parentExternalId === $externalId) {
+        if ($order < 0 || $order > self::MAX_ORDER || $parentExternalId === $externalId) {
             throw new WikiImportException(WikiImportException::INVALID_PLACEMENT);
         }
         if ($createdAt instanceof DateTimeImmutable && $updatedAt instanceof DateTimeImmutable && $createdAt > $updatedAt) {

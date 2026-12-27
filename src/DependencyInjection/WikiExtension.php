@@ -1614,7 +1614,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
     /**
      * 2.15 (`import_api`, Beacon spec 325): the import port (public alias of {@see WikiImportInterface}) and the host's
      * policy (`import_api.policy`, else {@see DenyingWikiImportPolicy}). Off: nothing is registered (and the mapping
-     * table is left out of the schema by the metadata listener).
+     * table is left out of the schema by the metadata listener while it does not exist yet). The page tree's depth
+     * limit (`tree.max_depth`) applies to imported placements, the tree switch or not.
      *
      * @param array<string, mixed> $config processed configuration
      */
@@ -1633,6 +1634,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $importExport = $config['import_export'];
         /** @var array{type: string} $editor */
         $editor = $config['editor'];
+        /** @var array{max_depth: int} $tree */
+        $tree = $config['tree'];
         $container->setDefinition(DenyingWikiImportPolicy::class, new Definition(DenyingWikiImportPolicy::class));
         $container->setAlias(WikiImportPolicyInterface::class, is_string($import['policy']) && $import['policy'] !== '' ? $import['policy'] : DenyingWikiImportPolicy::class);
         $container->setDefinition(WikiImporter::class, (new Definition(WikiImporter::class))
@@ -1651,6 +1654,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 '$converter'        => new Reference(WikiMarkdownConverter::class),
                 '$attachments'      => $attachments['enabled'] ? new Reference(WikiAttachmentService::class) : null,
                 '$backlinks'        => $backlinks['enabled'] ? new Reference(WikiPageReferenceIndex::class) : null,
+                '$maxDepth'         => $tree['max_depth'],
                 '$logger'           => new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             ])
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));

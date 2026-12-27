@@ -553,20 +553,23 @@ ClickUp document can be written by anyone in that workspace, including guests.
 | Spoofed or look-alike external ids (another case, trailing space, invisible characters) | external ids are 1 to 191 bytes of valid UTF-8 without control, format or separator characters and without edge whitespace; the key columns have a binary NO PAD collation on MySQL / MariaDB (REQ-SEC-006) and are re-compared byte for byte |
 | Import into another tenant's space | the session is bound to one space id; every mapping row carries that space, so the same external id in another space is a different page. The host's policy decides who may import into which space, and it is asked on every call |
 | Import without permission | `import_api.policy` (`WikiImportPolicyInterface`) is required; without one, `DenyingWikiImportPolicy` refuses everyone. The 2.7 creator-only rule is checked first: only the creator may import into a creator-only space, and a console job (`actor: null`) may not |
-| Writing into an archived, trashed or purging space | refused (`space_read_only`), re-checked under the space lock inside each write |
-| Overwriting decisions made in the wiki | a page archived or trashed in the wiki is skipped, never restored. An older or equal source time writes nothing; a newer one appends a revision and the history keeps the wiki's edits |
+| Writing into an archived, trashed or purging space | refused (`space_read_only`), re-checked under the space lock inside each write, a file's included (inside the unit that stores the attachment row) |
+| Overwriting decisions made in the wiki | a page archived or trashed in the wiki is skipped, never restored. An older source time writes nothing; an equal one writes only when the import itself changed (hash of the last import), so a wiki edit survives an unchanged source; a newer one appends a revision and the history keeps the wiki's edits. A page moves only when the source's placement changed, and never deeper than `tree.max_depth` |
 | Oversized input | body ≤ `import_export.max_document_bytes`, title ≤ 255, names ≤ 120, metadata ≤ 4 KiB of flat scalars; files go through every attachment rule (size, space quota, type sniffing, scanner) |
 | Forged times | `createdAt` / `updatedAt` must be between 1970 and five minutes from now, with `createdAt` ≤ `updatedAt`. Imported times are what the source says: a host that cares about audit trails should treat a revision's time as the source's claim. The real write time of every import is in the `nowo_wiki.import.finished` log and event |
-| Impersonation through the author | a guest author gets no account and no author link, only an actor label "name (source)"; a user author is a host user reference the job chose |
+| Impersonation through the author | a guest author gets no account and no author link, only an actor label "name (source)" that the wiki never shows (a revision without an author shows no label); a user author is a host user reference the job chose |
+| Reading host files through `attachFile()` | the path is trusted host input (the file your job downloaded); a stream URL (`://`) or anything but a regular file is refused (`invalid_path`). Never pass a path taken from the source |
 | Notification storms | no page, creation or upload event is dispatched; one `nowo_wiki.import.finished` per `finish()` |
 
 **Residuals.**
 
 - The port does not check that a `WikiImportAuthor::user()` reference wrote the source page; mapping source users to
   host users is the host's job.
-- `attachFile()` is not atomic with its mapping row. When two runs race on the same file, the losing copy is deleted
-  right away. If the process dies between the upload and the mapping, an unreferenced attachment remains, and a
-  re-run stores the file again.
+- A guest's name stays in the actor labels of the revisions it wrote; the erasure by user id does not reach it (clear
+  the labels by value, see [USAGE › Import port](USAGE.md#import-port-215)).
+- The stored bytes of a file are written before the unit that stores its row and mapping; a refusal in that unit
+  deletes them, but a process killed in between leaves an unreferenced file in the storage (removed by the
+  attachments' stray-file purge, `WikiAttachmentService::purgeStrayFiles()`).
 - A wiki edit made after the last import is replaced by the next newer source version (as a new revision, never lost).
 
 ## Client API (2.10.0)

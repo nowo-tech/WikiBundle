@@ -176,7 +176,7 @@ final class WikiSpaceCollationListenerTest extends TestCase
         self::assertSame(['userId'], WikiSpaceCollationListener::fieldsOf($em->getClassMetadata(WikiPageVisit::class)));
         self::assertSame(['targetPageId'], WikiSpaceCollationListener::fieldsOf($em->getClassMetadata(WikiPageReference::class)));
         // 2.15: the source and external ids of an import mapping.
-        self::assertSame(['source', 'externalId', 'parentExternalId'], WikiSpaceCollationListener::fieldsOf($em->getClassMetadata(WikiImportRef::class)));
+        self::assertSame(['source', 'externalId', 'parentExternalId', 'sourceParentExternalId'], WikiSpaceCollationListener::fieldsOf($em->getClassMetadata(WikiImportRef::class)));
         $em->getConnection()->close();
     }
 
