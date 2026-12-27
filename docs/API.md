@@ -405,7 +405,8 @@ header you send is not echoed.
 
 ## Known limits
 
-- Inline comment anchors, reactions, import, export, AI, deleting pages or wikis, and access settings are not available
+- Inline comment anchors, reactions, import (a host job uses the in-process import port instead, see
+  [USAGE › Import port](USAGE.md#import-port-215)), export, AI, deleting pages or wikis, and access settings are not available
   through the API.
 - The SECURITY section [REST API](SECURITY.md#rest-api-124-spec-218) covers how long idempotent answers are kept, what
   replays check, and what `truncated` reveals in search.

@@ -3,6 +3,8 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Import port (opt-in)](#import-port-opt-in)
+  - [Schema (only with `import_api.enabled`)](#schema-only-with-import_apienabled)
 - [To 2.14.2](#to-2142)
 - [To 2.14.1](#to-2141)
 - [To 2.14.0](#to-2140)
@@ -174,6 +176,75 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+From **2.14.2**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+**Additive.** Nothing changes until you turn `import_api.enabled` on.
+
+### Import port (opt-in)
+
+```yaml
+nowo_wiki:
+    import_api:
+        enabled: true                      # literal boolean; off (default) = no table, no service
+        policy: App\Wiki\WikiImportPolicy  # WikiImportPolicyInterface; without it every import call is refused
+```
+
+- Inject `Nowo\WikiBundle\Import\WikiImportInterface` in your import job; see
+  [USAGE › Import port](USAGE.md#import-port-215).
+- **Action item: name a policy.** The default `DenyingWikiImportPolicy` refuses every call. Your policy is asked on
+  every call. Creator-only spaces (2.7) accept imports only from their creator.
+- `nowo_wiki.import.finished` (`WikiImportFinishedEvent`) is dispatched once per `finish()`. Imports dispatch no
+  `nowo_wiki.page.saved`, `page.created` or `attachment.uploaded` event.
+- Signature changes: `WikiAttachmentService::upload()` has a new optional last parameter `bool $announce = true`.
+  `WikiPageService::createImported()` / `saveImported()` are new and `@internal`. Hosts that decorate or extend these
+  services keep working: the new parameters are optional and at the end.
+
+### Schema (only with `import_api.enabled`)
+
+One new table. With the default `table_prefix` (`wiki`); replace the prefix with yours. Generate a migration with
+`doctrine:migrations:diff`, or run the statements of your platform. `source`, `external_id` and `parent_external_id`
+take the binary NO PAD collation `WikiSpaceCollationListener` declares (REQ-SEC-006; on MySQL 5.7 use `utf8mb4_bin`).
+
+MySQL 8.0+:
+
+```sql
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE `utf8mb4_0900_bin`, position INT DEFAULT 0 NOT NULL, source_updated_at DATETIME DEFAULT NULL, meta JSON DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) CHARACTER SET utf8mb4 NOT NULL COLLATE `utf8mb4_0900_bin`, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, INDEX wiki_import_ref_session (space_id, source, session_key), UNIQUE INDEX wiki_import_ref_unique (space_id, source, kind, external_id), INDEX IDX_2C6AFEB123575340 (space_id), INDEX IDX_2C6AFEB1C4663E4 (page_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE;
+ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE;
+```
+
+MariaDB: the same statements with `utf8mb4_nopad_bin` instead of `utf8mb4_0900_bin`.
+
+PostgreSQL:
+
+```sql
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, position INT DEFAULT 0 NOT NULL, source_updated_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, meta JSON DEFAULT NULL, updated_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE INDEX wiki_import_ref_session ON wiki_import_refs (space_id, source, session_key);
+CREATE UNIQUE INDEX wiki_import_ref_unique ON wiki_import_refs (space_id, source, kind, external_id);
+CREATE INDEX IDX_2C6AFEB123575340 ON wiki_import_refs (space_id);
+CREATE INDEX IDX_2C6AFEB1C4663E4 ON wiki_import_refs (page_id);
+ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE;
+ALTER TABLE wiki_import_refs ADD CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE NOT DEFERRABLE;
+```
+
+SQLite:
+
+```sql
+CREATE TABLE wiki_import_refs (id VARCHAR(36) NOT NULL, attachment_id VARCHAR(36) DEFAULT NULL, parent_external_id VARCHAR(191) DEFAULT NULL, position INTEGER DEFAULT 0 NOT NULL, source_updated_at DATETIME DEFAULT NULL, meta CLOB DEFAULT NULL, updated_at DATETIME NOT NULL, source VARCHAR(32) NOT NULL, kind VARCHAR(8) NOT NULL, external_id VARCHAR(191) NOT NULL, session_key VARCHAR(64) NOT NULL, outcome VARCHAR(16) NOT NULL, space_id VARCHAR(36) NOT NULL, page_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_2C6AFEB123575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_2C6AFEB1C4663E4 FOREIGN KEY (page_id) REFERENCES wiki_pages (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE INDEX wiki_import_ref_session ON wiki_import_refs (space_id, source, session_key);
+CREATE UNIQUE INDEX wiki_import_ref_unique ON wiki_import_refs (space_id, source, kind, external_id);
+CREATE INDEX IDX_2C6AFEB123575340 ON wiki_import_refs (space_id);
+CREATE INDEX IDX_2C6AFEB1C4663E4 ON wiki_import_refs (page_id);
+```
+
+Turning the option off again leaves the table in place, unused. Drop it only if you will not import again: without it,
+a later import creates every page a second time.
 
 ## To 2.14.2
 

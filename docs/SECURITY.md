@@ -14,6 +14,7 @@
 - [SearchKit provider (1.44)](#searchkit-provider-144)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Import port (2.15)](#import-port-215)
 - [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
 - [Embeds (2.13)](#embeds-213)
 - [Client API (2.10.0)](#client-api-2100)
@@ -536,6 +537,37 @@ Protect database credentials and backups accordingly; the bundle does not encryp
 notifications, mentions, templates, feeds, global search and APIs, and passes the viewer to the host-trusted reads
 (`WikiSpaceCriteria::$visibleTo`, `WikiTrashService::entriesOf(viewer:)`). `WikiSpaceQuery::usage()` (quotas) still
 counts creator-only spaces.
+
+## Import port (2.15)
+
+Off by default (`import_api.enabled`). The port is called in process by a host job (a ClickUp import, for example).
+There is no route. Contract: [USAGE › Import port](USAGE.md#import-port-215).
+
+**Trust model.** The host job is trusted to name the space, the actor and the source. **Everything it carries from the
+source system is untrusted**: titles, Markdown, external ids, author names, metadata, file names and file bytes. A
+ClickUp document can be written by anyone in that workspace, including guests.
+
+| Threat | Answer |
+| ------ | ------ |
+| Script or HTML in an imported page | the Markdown goes through the same normalisation, renderer and sanitiser as a page saved in the editor (raw HTML escaped, unsafe links dropped, attachment URLs of another space removed); HTML-editor wikis store the sanitised conversion; there is no raw-HTML path |
+| Spoofed or look-alike external ids (another case, trailing space, invisible characters) | external ids are 1 to 191 bytes of valid UTF-8 without control, format or separator characters and without edge whitespace; the key columns have a binary NO PAD collation on MySQL / MariaDB (REQ-SEC-006) and are re-compared byte for byte |
+| Import into another tenant's space | the session is bound to one space id; every mapping row carries that space, so the same external id in another space is a different page. The host's policy decides who may import into which space, and it is asked on every call |
+| Import without permission | `import_api.policy` (`WikiImportPolicyInterface`) is required; without one, `DenyingWikiImportPolicy` refuses everyone. The 2.7 creator-only rule is checked first: only the creator may import into a creator-only space, and a console job (`actor: null`) may not |
+| Writing into an archived, trashed or purging space | refused (`space_read_only`), re-checked under the space lock inside each write |
+| Overwriting decisions made in the wiki | a page archived or trashed in the wiki is skipped, never restored. An older or equal source time writes nothing; a newer one appends a revision and the history keeps the wiki's edits |
+| Oversized input | body ≤ `import_export.max_document_bytes`, title ≤ 255, names ≤ 120, metadata ≤ 4 KiB of flat scalars; files go through every attachment rule (size, space quota, type sniffing, scanner) |
+| Forged times | `createdAt` / `updatedAt` must be between 1970 and five minutes from now, with `createdAt` ≤ `updatedAt`. Imported times are what the source says: a host that cares about audit trails should treat a revision's time as the source's claim. The real write time of every import is in the `nowo_wiki.import.finished` log and event |
+| Impersonation through the author | a guest author gets no account and no author link, only an actor label "name (source)"; a user author is a host user reference the job chose |
+| Notification storms | no page, creation or upload event is dispatched; one `nowo_wiki.import.finished` per `finish()` |
+
+**Residuals.**
+
+- The port does not check that a `WikiImportAuthor::user()` reference wrote the source page; mapping source users to
+  host users is the host's job.
+- `attachFile()` is not atomic with its mapping row. When two runs race on the same file, the losing copy is deleted
+  right away. If the process dies between the upload and the mapping, an unreferenced attachment remains, and a
+  re-run stores the file again.
+- A wiki edit made after the last import is replaced by the next newer source version (as a new revision, never lost).
 
 ## Client API (2.10.0)
 
