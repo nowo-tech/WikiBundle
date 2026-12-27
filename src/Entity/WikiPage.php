@@ -260,6 +260,22 @@ class WikiPage
     }
 
     /**
+     * 2.15 (import port): the source's creation and change times of an imported page, kept instead of the import's.
+     *
+     * @param DateTimeImmutable|null $createdAt when the source created it (null: unchanged)
+     * @param DateTimeImmutable $updatedAt when the source last changed it
+     */
+    public function importTimes(?DateTimeImmutable $createdAt, DateTimeImmutable $updatedAt): void
+    {
+        if ($createdAt instanceof DateTimeImmutable) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->createdAt = $createdAt;
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = $updatedAt;
+    }
+
+    /**
      * Returns when the page was last modified.
      *
      * @return DateTimeImmutable last modification date

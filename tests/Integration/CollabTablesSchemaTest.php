@@ -26,6 +26,7 @@ use Nowo\WikiBundle\Entity\WikiPageVisit;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 use function array_map;
 use function dirname;
@@ -144,6 +145,47 @@ final class CollabTablesSchemaTest extends TestCase
         self::assertSame('w_page_favourites', $em->getClassMetadata(WikiPageFavourite::class)->getTableName());
         self::assertSame('w_page_visits', $em->getClassMetadata(WikiPageVisit::class)->getTableName());
         self::assertSame('w_page_references', $em->getClassMetadata(WikiPageReference::class)->getTableName());
+    }
+
+    /**
+     * 2.15: `<prefix>_import_refs` only with import_api.enabled; audit ZQS-L3: with the option off, a table that already
+     * exists stays in the generated schema (a schema diff never drops the mappings), and so does it when the database
+     * cannot be asked.
+     */
+    public function testTheImportTableFollowsItsSwitchButIsNeverDroppedOnceItExists(): void
+    {
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2) . '/src/Entity', __DIR__ . '/../Stub'], true, sys_get_temp_dir() . '/wiki_sqlite_proxies');
+        if (PHP_VERSION_ID >= 80400 && method_exists($config, 'enableNativeLazyObjects')) {
+            $config->enableNativeLazyObjects(true);
+        }
+        $schemaOf = static function (bool $enabled, ?callable $prepare = null) use ($config): Schema {
+            $listener = new WikiMetadataListener('w_spaces', 'w_pages', 'w_page_revisions', TestUserEntity::class, importRefsTableName: 'w_import_refs', importApiEnabled: $enabled);
+            $events   = new EventManager();
+            $events->addEventListener([Events::loadClassMetadata, ToolEvents::postGenerateSchema], $listener);
+            $em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config), $config, $events);
+            if ($prepare !== null) {
+                $prepare($em);
+            }
+
+            return (new SchemaTool($em))->getSchemaFromMetadata($em->getMetadataFactory()->getAllMetadata());
+        };
+
+        self::assertFalse($schemaOf(false)->hasTable('w_import_refs'));
+        self::assertTrue($schemaOf(true)->hasTable('w_import_refs'));
+        self::assertTrue($schemaOf(false, static function (EntityManager $em): void {
+            $em->getConnection()->executeStatement('CREATE TABLE w_import_refs (id VARCHAR(36) NOT NULL PRIMARY KEY)');
+        })->hasTable('w_import_refs'), 'An existing table is kept with the option off.');
+
+        // The database cannot be asked: the table is kept (keeping loses nothing, dropping may).
+        $factory = $this->createStub(ClassMetadataFactory::class);
+        $factory->method('isTransient')->willReturn(false);
+        $em = $this->createStub(EntityManagerInterface::class);
+        $em->method('getMetadataFactory')->willReturn($factory);
+        $em->method('getConnection')->willThrowException(new RuntimeException('no database'));
+        $schema = new Schema();
+        $schema->createTable('wiki_import_refs');
+        (new WikiMetadataListener('s', 'p', 'r', TestUserEntity::class, collaborationEnabled: true, trashEnabled: true, historyTimeline: true))->postGenerateSchema(new GenerateSchemaEventArgs($em, $schema));
+        self::assertTrue($schema->hasTable('wiki_import_refs'));
     }
 
     public function testOtherEntityManagersAreLeftAlone(): void

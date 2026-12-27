@@ -221,6 +221,16 @@ class WikiPageRevision
     }
 
     /**
+     * 2.15 (import port): an imported revision carries the source's change time instead of the import's (set before it
+     * is first saved; revisions are immutable afterwards).
+     */
+    public function importedAt(DateTimeImmutable $at): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->createdAt = $at;
+    }
+
+    /**
      * Records where the write came from (spec 234). The label is normalised and cut to 120 characters again here, so a
      * value object built around the checks cannot store more.
      */

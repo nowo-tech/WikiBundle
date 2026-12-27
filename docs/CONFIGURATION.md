@@ -70,6 +70,7 @@ Root key: `nowo_wiki`.
 - [Comments (1.16)](#comments-116)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
+- [Import port (2.15)](#import-port-215)
 - [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
 - [Avatars (1.16)](#avatars-116)
 - [Search text (1.16)](#search-text-116)
@@ -647,6 +648,22 @@ cookie short-lived (`cookie_lifetime`): a subscription issued before the mode wa
 (audit ZJO-6). On: run the
 schema change of [UPGRADING › To 2.7.0](UPGRADING.md#to-270). See [USAGE](USAGE.md#creator-only-spaces-27),
 [SECURITY](SECURITY.md#creator-only-spaces-27) and [SPACE-ACCESS-CONTRACT](SPACE-ACCESS-CONTRACT.md).
+
+## Import port (2.15)
+
+```yaml
+nowo_wiki:
+    import_api:
+        enabled: false   # literal boolean; true maps <table_prefix>_import_refs and registers WikiImportInterface
+        policy: null     # service id of a WikiImportPolicyInterface; null = DenyingWikiImportPolicy (every call refused)
+```
+
+Off (default): no table (unless it exists already), no service, no alias. On: run the schema change of [UPGRADING › Unreleased](UPGRADING.md#unreleased),
+then name a policy. The policy is asked on every call. Bodies are held to `import_export.max_document_bytes`, placements
+to `tree.max_depth` (whether `tree.enabled` is on or not). Files go through `attachments` (off: `attachFile()` refuses
+with `attachments_disabled`). Turning the option off again keeps an existing table in the schema (no `DROP TABLE` in a
+schema diff). See
+[USAGE › Import port](USAGE.md#import-port-215) and [SECURITY › Import port](SECURITY.md#import-port-215).
 
 ## Comments (1.16)
 

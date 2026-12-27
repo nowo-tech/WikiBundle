@@ -11,6 +11,7 @@ use Nowo\WikiBundle\Attachment\NullWikiAttachmentScanner;
 use Nowo\WikiBundle\Attachment\WikiAttachmentRejectedException;
 use Nowo\WikiBundle\Attachment\WikiAttachmentScannerInterface;
 use Nowo\WikiBundle\Attachment\WikiAttachmentService;
+use Nowo\WikiBundle\Entity\WikiAttachment;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
@@ -130,6 +131,28 @@ final class WikiAttachmentServiceTest extends TestCase
         }
 
         self::assertSame([], glob($this->dir . '/*/*') ?: []);
+    }
+
+    public function testWithoutTheRunnerTheUnitCallbackRunsFirstAndARefusalStoresNothing(): void
+    {
+        // 2.15 (audit ZQS-L4): the import port's callback; announce false sends no event.
+        $seen = [];
+        $this->service()->upload($this->page, $this->file('hello'), 'a.txt', null, false, static function (WikiAttachment $attachment) use (&$seen): void {
+            $seen[] = $attachment->getOriginalName();
+        });
+        self::assertSame(['a.txt'], $seen);
+        self::assertCount(1, $this->repo->rows);
+        self::assertSame([], $this->events);
+
+        try {
+            $this->service()->upload($this->page, $this->file('hello'), 'b.txt', null, false, static function (): never {
+                throw new RuntimeException('refused');
+            });
+            self::fail('The callback must refuse.');
+        } catch (RuntimeException) {
+        }
+        self::assertCount(1, $this->repo->rows, 'Nothing more stored.');
+        self::assertCount(1, glob($this->dir . '/*/*') ?: [], 'The refused bytes are deleted.');
     }
 
     public function testOrphansAndStrayFilesArePurged(): void

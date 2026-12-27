@@ -187,4 +187,12 @@ final class WikiEvents
      * for the host's audit. Ids, the title and the action only, never the body. {@see WikiTreeBulkActionEvent}.
      */
     public const PAGE_BULK_ACTION = 'nowo_wiki.page.bulk_action';
+
+    /**
+     * 2.15 (`import_api`, Beacon spec 325): an import session's finish() ran (after its commit), once per call: the
+     * session key, space, source, actor id and the report's counts. The pages of an import dispatch no
+     * {@see self::PAGE_SAVED} or {@see self::PAGE_CREATED}: a host that announces imports listens here, once.
+     * {@see WikiImportFinishedEvent}.
+     */
+    public const IMPORT_FINISHED = 'nowo_wiki.import.finished';
 }

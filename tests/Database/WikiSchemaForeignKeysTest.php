@@ -36,6 +36,9 @@ final class WikiSchemaForeignKeysTest extends TestCase
         ['wiki_page_favourites', 'page_id', 'wiki_pages', 'CASCADE'],
         ['wiki_page_visits', 'page_id', 'wiki_pages', 'CASCADE'],
         ['wiki_page_references', 'source_page_id', 'wiki_pages', 'CASCADE'],
+        // 2.15: the import port's mappings go with their page and their space.
+        ['wiki_import_refs', 'page_id', 'wiki_pages', 'CASCADE'],
+        ['wiki_import_refs', 'space_id', 'wiki_spaces', 'CASCADE'],
     ];
 
     public function testTheCreatedSchemaHasTheForeignKeys(): void

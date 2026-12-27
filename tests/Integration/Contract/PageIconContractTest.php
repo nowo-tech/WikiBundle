@@ -75,7 +75,9 @@ final class PageIconContractTest extends PageContractTestCase
         $context['tree_ui'] = ['nodes' => $factory->uiTree($context['tree'], []), 'attr' => ['id' => 'nowo-wiki-tree'], 'movable' => false];
         $html               = $this->renderTabler($context);
 
-        self::assertSame(1, preg_match('#role="treeitem"[^>]*>\s*<span class="nowo-wiki-page-icon" aria-hidden="true"><i class="ti ti-rocket" aria-hidden="true"></i></span>\s*<span class="nowo-ui-tree__label">Welcome</span>#s', $html));
+        // The UiKit tree's label span carries more attributes in later UiKit versions (2.91: `data-nowo-ui-tree-label`):
+        // the class and the order (icon, then label) are the contract, not the attribute list.
+        self::assertSame(1, preg_match('#role="treeitem"[^>]*>\s*<span class="nowo-wiki-page-icon" aria-hidden="true"><i class="ti ti-rocket" aria-hidden="true"></i></span>\s*<span\b[^>]*\bclass="nowo-ui-tree__label"[^>]*>Welcome</span>#s', $html));
         // The icon name is never printed as the UiKit tree's plain-text icon.
         self::assertStringNotContainsString('nowo-ui-tree__icon', $html);
     }

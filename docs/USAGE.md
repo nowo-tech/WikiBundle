@@ -5,6 +5,7 @@
 - [Manage UI routes (defaults)](#manage-ui-routes-defaults)
 - [Import / export](#import--export)
   - [JSON outline export (2.11.0)](#json-outline-export-2110)
+- [Import port (2.15)](#import-port-215)
 - [Symfony AI](#symfony-ai)
 - [Search](#search)
 - [SearchKit provider (1.44)](#searchkit-provider-144)
@@ -108,6 +109,165 @@ depth 64, no traversal), one JSON file at most `import_export.max_json_bytes` (d
 file, and never clears an entity manager. A lock conflict ends it with the wiki's usual `409`: `CONFLICT_001` with
 `Retry-After` when nothing was written yet, `CONFLICT_002` without it once pages were; running the same import again
 resumes where it stopped (the pages already imported are skipped).
+
+## Import port (2.15)
+
+A programmatic import for a host job that brings pages of another system (ClickUp Docs, Notion, another wiki) into
+one space: `Nowo\WikiBundle\Import\WikiImportInterface` (Beacon spec 325). It is modelled on ChatKit's
+`ChatImportInterface` (spec 011). There is no HTTP route and no MCP tool: your job calls the port in process, page by
+page. Unlike the file import ([Import / export](#import--export)), each page carries the id it has in the source, so a
+re-run updates instead of duplicating.
+
+```yaml
+nowo_wiki:
+    import_api:
+        enabled: true                      # literal boolean; adds the <table_prefix>_import_refs table
+        policy: App\Wiki\WikiImportPolicy  # WikiImportPolicyInterface; null = nobody may import (deny by default)
+```
+
+```php
+use Nowo\WikiBundle\Import\Model\WikiImportAuthor;
+use Nowo\WikiBundle\Import\Model\WikiImportFile;
+use Nowo\WikiBundle\Import\Model\WikiImportPage;
+use Nowo\WikiBundle\Import\Model\WikiImportStart;
+use Nowo\WikiBundle\Import\WikiImportException;
+use Nowo\WikiBundle\Import\WikiImportInterface;
+
+$session = $import->begin(new WikiImportStart($spaceId, 'clickup', $actorRef, sessionKey: 'clickup-'.$runId, label: 'ClickUp import'));
+
+foreach ($clickUpPages as $doc) {
+    $page = fn (string $markdown): WikiImportPage => new WikiImportPage(
+        externalId: $doc['id'],
+        title: $doc['name'],
+        markdown: $markdown,
+        parentExternalId: $doc['parent_page_id'],   // null for a top-level page; may arrive after the child
+        order: $doc['orderindex'],
+        createdAt: new DateTimeImmutable('@'.intdiv((int) $doc['date_created'], 1000)),   // ClickUp: milliseconds
+        updatedAt: new DateTimeImmutable('@'.intdiv((int) $doc['date_updated'], 1000)),
+        author: $userRef !== null ? WikiImportAuthor::user($userRef) : WikiImportAuthor::guest($doc['creator_id'], $doc['creator_name']),
+        flags: $doc['archived'] ? [WikiImportPage::FLAG_ARCHIVED] : [],
+        meta: ['url' => $doc['url']],
+    );
+    // Re-run: the page exists, so its files answer `unchanged` with their URL and resolve() finds the pages it links
+    // to. Build the final body first and send it in ONE upsert (see Updates).
+    $known = $import->resolve($session, $doc['id']) !== null;
+    if (!$known) {
+        $import->upsertPage($session, $page($doc['content']));   // first run: the page must exist before its files
+    }
+    $urls = [];
+    foreach ($doc['attachments'] as $file) {
+        // $localPath: a file your job downloaded (trusted input; never a path or URL taken from the source)
+        $urls[$file['url']] = $import->attachFile($session, new WikiImportFile($file['id'], $doc['id'], $localPath, $file['name']))->url;
+    }
+    $final = rewrite($doc['content'], $urls, $import, $session);   // your code: file URLs, and links via resolve()
+    if ($known || $final !== $doc['content']) {
+        $import->upsertPage($session, $page($final));   // same updatedAt: stored once, unchanged on later runs
+    }
+}
+
+$report = $import->finish($session);   // places late children, indexes backlinks, nowo_wiki.import.finished
+```
+
+### What each call does
+
+| Call | Does |
+|------|------|
+| `begin(WikiImportStart)` | Checks the switch, the space (exact id; not archived, in the trash or being purged), the creator-only rule and your policy, and answers a `WikiImportSession`. The same `sessionKey` resumes a session (its report covers every process that used the key); without one a random key is used. |
+| `upsertPage(session, WikiImportPage)` | Creates the page of the external id, or appends a revision to the page it became. Answers a `WikiImportPageResult` (`created`, `updated`, `unchanged` or `skipped`, the page id, its URL, `parentPending`, the flags the port ignored). |
+| `attachFile(session, WikiImportFile)` | Stores a local regular file as an attachment of an imported page (same size, space quota, type and scanner rules as an upload) and answers its id and download URL. The attachment row and its mapping are written in one unit, after the space and the page are checked again under their locks. The same file id is stored once (`unchanged`); a file of a page archived in the wiki is `skipped`. |
+| `finish(session)` | Places every page of the space and source whose parent arrived after it, indexes the backlinks of the pages the session wrote, dispatches `nowo_wiki.import.finished` once and answers the `WikiImportReport`. You may call it again. |
+| `resolve(session, externalId)` | The page an external id became (`pageId`, `slug`, `url`, the last `meta`), or null (never imported, deleted for good, archived or in the trash: not a link target). Use it to rewrite links between source pages into wiki links. |
+
+### Rules
+
+- **Idempotent.** The key is `(space, source, external id)` in `<table_prefix>_import_refs`. The space carries the
+  tenant (its owner scope), so the same ClickUp id in two tenants' spaces gives two pages. External ids are compared
+  byte for byte (1 to 191 bytes of UTF-8, no control characters, no whitespace at the edges).
+- **Updates.** A newer `updatedAt` than the newest one imported writes the page again. An older one writes nothing.
+  An equal one (or no `updatedAt` on either side) writes only when the title and body are **none of the imports seen
+  since the source time last moved forward** (up to 8 hashes kept with the mapping; the oldest is dropped first), not
+  when they differ from the current revision. So a second pass that rewrites links or file URLs with the same
+  `updatedAt` is stored once, a raw-then-rewrite run repeated on an unchanged source writes nothing, and an edit made
+  in the wiki survives it. Still, send the final body in the first upsert on re-runs (the example above): it is one
+  call instead of two. Without `updatedAt`, the list is never reset: a source page that goes back to a body imported
+  before (among the last 8) is not written again; send `updatedAt` when the source has it. A newer
+  or rewritten source page replaces the wiki's edits with a new revision; the history keeps both. Content equal to
+  the current revision (after the usual normalisation) writes no revision. The slug of an existing page never changes.
+- **Times.** An imported page keeps the source's `createdAt` and `updatedAt` (`created_at` / `updated_at` of the page;
+  the revision is dated `updatedAt`). A later revision is dated `updatedAt` only when that is later than the current
+  revision, else now, so the history stays in order. Times before 1970 or more than five minutes in the future are
+  refused (`invalid_timestamp`).
+- **Authors.** `WikiImportAuthor::user()` makes the host user the revision's author. `WikiImportAuthor::guest()`
+  records no author and keeps the person's name and the source as the revision's actor label ("Ana Pérez (clickup)";
+  the name is shortened so the source always fits in the 120 characters). The history shows such a revision as having
+  no author: the wiki never shows the actor label of a revision without an author (a deleted author's revisions look
+  the same, and their labels must stay hidden). The label is there for your own reports and audits (the revision's
+  provenance). Without an author, the session's actor is the author. Imported revisions carry the write channel `cli`
+  and, for users, the session label as actor label.
+- **Erasing a guest.** A guest has no account, so the bundle's erasure by user id does not find their name. To erase a
+  source guest, clear the labels yourself, for example
+  `UPDATE wiki_page_revisions SET actor_label = NULL WHERE actor_label = 'Ana Pérez (clickup)'` (with your table
+  prefix). The page text may still name them.
+- **Parents.** A page whose parent is not imported yet waits at the top level (`parentPending: true`); `finish()`
+  places it. A parent that never arrives, a parent that would make a cycle (the page itself or one of its sub-pages),
+  or a place deeper than `tree.max_depth` (the page's live sub-pages counted, as for a move in the tree: archived or
+  trashed sub-pages are not, so restoring them later may go deeper) is listed in the
+  report (`parent_missing`, `parent_cycle`, `too_deep`) and the page stays where it is. A later session may still
+  bring the parent. An archived or trashed parent counts as missing.
+- **Placement.** `order` (0 to 2147483647) is the page's sort position among its siblings, as the source gives it
+  (ClickUp's `orderindex`); pages placed in the wiki sort among them by their own positions, and equal positions sort
+  by title, then id (the source's order is not renumbered). A page moves only when the
+  source's placement (parent or order) changed since the last import, so a move made in the wiki survives a re-run of
+  an unchanged source. Moves of an import dispatch no `nowo_wiki.page.moved`.
+- **The wiki's own decisions win.** A page archived or in the trash in the wiki is `skipped`, never brought back. A
+  page deleted for good is imported again as a new page. The flag `archived` archives a page when the import creates
+  it; any other flag is ignored and listed in the result.
+- **No noise.** No `nowo_wiki.page.saved`, `page.created` or `attachment.uploaded` event is dispatched, so nothing
+  that listens to them (notifications, activity feeds, mails) sees an import. The search text of every revision is
+  written as for any save; the backlink index (`backlinks.enabled`) is updated by `finish()`. Listen to
+  `nowo_wiki.import.finished` (`WikiImportFinishedEvent`: report and actor) to announce an import once.
+- **Content.** The Markdown is stored exactly as a page saved in the wiki: Markdown editors store it as Markdown (then
+  rendered and sanitised), the HTML editor stores its conversion (raw HTML stripped, sanitised). There is no way to
+  store HTML as it is. A body is at most `import_export.max_document_bytes`.
+- **Reports.** A session's report counts each page and file once, by the most its session did with it (`created` >
+  `updated` > `unchanged` > `skipped`): a page created and then rewritten by the same session counts as created.
+- **Comments.** The port imports no comments. ClickUp does not serve Doc page comments through its API.
+
+### Errors
+
+Every refusal is a `WikiImportException` with a stable `$reason`, and `details()` gives a JSON-ready array. Nothing of a
+refused call is written. The reasons are:
+
+- `import_disabled`, `import_forbidden` (the policy, or the creator-only rule);
+- `space_not_found`, `space_read_only`;
+- `invalid_source`, `invalid_session`, `invalid_external_id`, `invalid_title`, `invalid_name`, `invalid_body`,
+  `invalid_timestamp`, `invalid_placement`, `invalid_meta`;
+- `unknown_page`, `attachments_disabled`, `invalid_path` (a stream URL with `://`, or not a regular local file);
+- `file_rejected`, with `$hostReason` set to the attachment refusal: `too_large`, `quota_exceeded`,
+  `type_not_allowed`, `type_mismatch`, `scanner_rejected`, `empty`;
+- `conflict`. This is the REQ-RUNTIME-003 `CONFLICT_001` case: a duplicate key or a lock that survived one retry.
+  Call again after `$retryAfterSeconds`. Every call is idempotent. Inside a transaction you hold, there is no retry:
+  the first failure answers `conflict`, and your transaction may be doomed (roll it back and run again).
+
+### The policy
+
+```php
+use Nowo\WikiBundle\Import\WikiImportPolicyInterface;
+use Nowo\WikiBundle\ValueObject\WikiSpaceSnapshot;
+use Nowo\WikiBundle\ValueObject\WikiUserRef;
+
+final readonly class WikiImportPolicy implements WikiImportPolicyInterface
+{
+    public function mayImport(?WikiUserRef $actor, WikiSpaceSnapshot $space, string $source): bool
+    {
+        // e.g. only organisation admins of the space's tenant, only from ClickUp; null actor = your console job
+        return $source === 'clickup' && $actor !== null && $this->admins->isAdminOf($actor->id, $space->ownerScopeId);
+    }
+}
+```
+
+It is asked on every call of a session, never remembered. Keep it stateless: the bundle runs in FrankenPHP worker mode
+without a kernel reset.
 
 ## Symfony AI
 

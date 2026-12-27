@@ -70,6 +70,9 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
     /** 2.7: condition reported for the creator of a space when creator-only spaces are off. */
     public const CREATOR_ONLY_CONDITION = 'nowo_wiki.creator_only.enabled: true';
 
+    /** 2.15: condition reported for the import mappings when the import port is off. */
+    public const IMPORT_API_CONDITION = 'nowo_wiki.import_api.enabled: true';
+
     /**
      * @param string $spacesTableName the configured spaces table
      * @param string $revisionsTableName the configured revisions table
@@ -83,6 +86,8 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
      * @param bool $recents nowo_wiki.recents.enabled
      * @param bool $backlinks nowo_wiki.backlinks.enabled
      * @param bool $creatorOnly 2.7: nowo_wiki.creator_only.enabled
+     * @param string $importRefsTableName 2.15: the configured import mapping table
+     * @param bool $importApi 2.15: nowo_wiki.import_api.enabled
      */
     public function __construct(
         private string $spacesTableName = 'wiki_spaces',
@@ -97,6 +102,8 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         private bool $recents = false,
         private bool $backlinks = false,
         private bool $creatorOnly = false,
+        private string $importRefsTableName = 'wiki_import_refs',
+        private bool $importApi = false,
     ) {
     }
 
@@ -113,6 +120,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         // Two settings gate a comment table's user id column: report the one that is actually off.
         $commentUsers    = $this->comments && $this->userIds;
         $commentUsersWhy = $commentUsers ? null : ($this->comments ? self::USER_ID_CONDITION : self::COMMENTS_CONDITION);
+        $importWhy       = $this->importApi ? null : self::IMPORT_API_CONDITION;
 
         return [
             new ExactKeyColumn($this->spacesTableName, 'owner_scope_id', self::OWNER, 'owner of the space: the key its access is decided by, and part of its unique key', null, true),
@@ -129,6 +137,10 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
             new ExactKeyColumn($threads, 'resolved_by_id', self::OWNER, 'person who resolved the comment thread (host user id)', $commentUsersWhy, $commentUsers),
             new ExactKeyColumn($comments, 'author_id', self::OWNER, 'author of the comment (host user id)', $commentUsersWhy, $commentUsers),
             new ExactKeyColumn($reactions, 'user_id', self::OWNER, 'person who reacted: one reaction per person and emoji', $commentUsersWhy, $commentUsers),
+            new ExactKeyColumn($this->importRefsTableName, 'source', self::OWNER, 'source system of an import mapping, part of its unique key', $importWhy, $this->importApi),
+            new ExactKeyColumn($this->importRefsTableName, 'external_id', self::OWNER, 'id of the imported object in its source: the idempotency key of the import', $importWhy, $this->importApi),
+            new ExactKeyColumn($this->importRefsTableName, 'parent_external_id', self::OWNER, 'source id of the parent an imported page waits for', $importWhy, $this->importApi),
+            new ExactKeyColumn($this->importRefsTableName, 'source_parent_external_id', self::OWNER, 'source id of the parent the source gave an imported page last', $importWhy, $this->importApi),
         ];
     }
 }

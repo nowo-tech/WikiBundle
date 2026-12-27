@@ -58,6 +58,7 @@ final class WikiSchemaForeignKeysTest extends TestCase
         self::assertContains('page_id -> wiki_pages(id) ON DELETE CASCADE', $tables['wiki_page_favourites']['foreign keys']);
         self::assertContains('page_id -> wiki_pages(id) ON DELETE CASCADE', $tables['wiki_page_visits']['foreign keys']);
         self::assertContains('source_page_id -> wiki_pages(id) ON DELETE CASCADE', $tables['wiki_page_references']['foreign keys']);
+        self::assertContains('page_id -> wiki_pages(id) ON DELETE CASCADE', $tables['wiki_import_refs']['foreign keys']);
         if ($userReference === WikiMetadataListener::USER_REFERENCE_ENTITY) {
             self::assertContains('created_by_id -> test_users(id) ON DELETE SET NULL', $tables['wiki_page_links']['foreign keys']);
         }
@@ -66,6 +67,7 @@ final class WikiSchemaForeignKeysTest extends TestCase
         self::assertNotNull($schema->getTable('wiki_page_links')->getColumn('object_id')->getPlatformOptions()['collation'] ?? null);
         self::assertNotNull($schema->getTable('wiki_page_favourites')->getColumn('user_id')->getPlatformOptions()['collation'] ?? null);
         self::assertNotNull($schema->getTable('wiki_page_references')->getColumn('target_page_id')->getPlatformOptions()['collation'] ?? null);
+        self::assertNotNull($schema->getTable('wiki_import_refs')->getColumn('external_id')->getPlatformOptions()['collation'] ?? null);
     }
 
     private function schema(string $url, string $userReference, bool $listener): Schema

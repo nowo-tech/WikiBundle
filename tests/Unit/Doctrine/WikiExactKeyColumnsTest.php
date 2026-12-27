@@ -23,7 +23,7 @@ final class WikiExactKeyColumnsTest extends TestCase
     /** Everything on, with the default table names. */
     private function all(): WikiExactKeyColumns
     {
-        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true, creatorOnly: true);
+        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true, creatorOnly: true, importApi: true);
     }
 
     public function testItDeclaresEveryKeyColumnOfTheWikiTables(): void
@@ -45,6 +45,10 @@ final class WikiExactKeyColumnsTest extends TestCase
             'wiki_comment_threads.resolved_by_id',
             'wiki_comments.author_id',
             'wiki_comment_reactions.user_id',
+            'wiki_import_refs.source',
+            'wiki_import_refs.external_id',
+            'wiki_import_refs.parent_external_id',
+            'wiki_import_refs.source_parent_external_id',
         ], array_map(static fn (ExactKeyColumn $column): string => $column->describe(), $columns));
 
         foreach ($columns as $column) {
@@ -70,6 +74,8 @@ final class WikiExactKeyColumnsTest extends TestCase
             recents: true,
             backlinks: true,
             creatorOnly: true,
+            importRefsTableName: 'app_import_refs',
+            importApi: true,
         ))->exactKeyColumns();
 
         foreach ($columns as $column) {
@@ -146,6 +152,22 @@ final class WikiExactKeyColumnsTest extends TestCase
         self::assertTrue($on->active);
         self::assertNull($on->condition);
         self::assertSame('wiki_spaces', $on->table);
+    }
+
+    public function testTheImportColumnsAreGatedOnTheImportPort(): void
+    {
+        // 2.15: the import mappings exist only with import_api.enabled.
+        $import = static fn (WikiExactKeyColumns $declaration): array => array_values(array_filter($declaration->exactKeyColumns(), static fn (ExactKeyColumn $column): bool => $column->table === 'wiki_import_refs'));
+
+        foreach ($import(new WikiExactKeyColumns()) as $column) {
+            self::assertFalse($column->active, $column->describe());
+            self::assertSame(WikiExactKeyColumns::IMPORT_API_CONDITION, $column->condition);
+        }
+        foreach ($import(new WikiExactKeyColumns(importApi: true)) as $column) {
+            self::assertTrue($column->active, $column->describe());
+            self::assertNull($column->condition);
+        }
+        self::assertCount(4, $import(new WikiExactKeyColumns()));
     }
 
     public function testItIsSafeToCallMoreThanOnce(): void

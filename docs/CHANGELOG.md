@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.15.0, Unreleased)](#added-2150-unreleased)
+  - [Security (2.15.0, Unreleased)](#security-2150-unreleased)
 - [[2.14.2] - 2026-12-23](#2142---2026-12-23)
   - [Security](#security)
 - [[2.14.1] - 2026-12-21](#2141---2026-12-21)
@@ -367,6 +369,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+### Added (2.15.0, Unreleased)
+
+- **Import port `Import\WikiImportInterface` (Beacon spec 325, ClickUp complete import).** A host job brings the
+  pages of another system (ClickUp Docs, ...) into one space, page by page, modelled on ChatKit's `ChatImportInterface`
+  (spec 011): `begin(WikiImportStart)` opens (or, with the same session key, resumes) a session in a space,
+  `upsertPage(session, WikiImportPage)` creates or updates the page of an external id, `attachFile(session,
+  WikiImportFile)` stores a file of an imported page, `finish(session)` places pages whose parent arrived after them and
+  answers a `WikiImportReport` (created / updated / unchanged / skipped, files, parents resolved, issues), and
+  `resolve(session, externalId)` answers the page an external id became (to rewrite links between source pages).
+  Off by default: `import_api.enabled: true` (literal) and a host `import_api.policy`
+  (`Import\WikiImportPolicyInterface`, asked on every call; without one every call is refused). See
+  [USAGE › Import port](USAGE.md#import-port-215).
+- Every upsert is idempotent by `(space, source, external id)`: the new `<table_prefix>_import_refs` table (only with
+  `import_api.enabled`, see [UPGRADING](UPGRADING.md#unreleased); once it exists it stays in the schema with the option
+  off, so a schema diff never drops it). A re-run writes a revision when the source page is newer, or when its time is
+  equal (or missing) and the title and body are none of the imports seen since the source time last moved forward (up
+  to 8 hashes kept), so a pass that rewrites links or file URLs is stored once, a raw-then-rewrite run repeated on an
+  unchanged source writes nothing and a wiki edit survives it; an older source time writes nothing. A page moves only when the
+  source's placement changed, within `tree.max_depth` (else `too_deep` in the report). A page archived or trashed in
+  the wiki is left alone; a page deleted for good is imported again. Reports count each page or file once, by the most
+  its session did.
+- Imported pages keep the source's creation and change times (page `created_at` / `updated_at`, revision time); a guest
+  author of the source (no account here) is recorded as the revision's actor label ("Ana Pérez (clickup)", channel
+  `cli`, no author), a mapped user as the author.
+- New event `nowo_wiki.import.finished` (`WikiImportFinishedEvent`): once per `finish()`, with the report and the actor.
+- `WikiAttachmentService::upload()` gains two optional last parameters, `bool $announce = true` (false: no
+  `nowo_wiki.attachment.uploaded`) and `?callable $inUnit = null` (run inside the unit that stores the row);
+  `WikiPageService` gains the internal `createImported()` / `saveImported()`.
+
+### Security (2.15.0, Unreleased)
+
+- The import port treats everything the host passes as untrusted input: the Markdown goes through the normalisation,
+  renderer and sanitiser of every save (no raw HTML, no unsafe links, attachment URLs of other spaces dropped), titles
+  and names are plain text, external ids are exact (binary collation on MySQL / MariaDB, compared byte for byte),
+  bodies are held to `import_export.max_document_bytes`, files to every attachment rule (size, quota, type sniffing,
+  scanner); a file path must be a local regular file (no stream URL). The policy port decides per call (deny by
+  default), the creator-only rule (2.7) applies (only a creator-only space's creator may import into it), and archived,
+  trashed or purging spaces are read-only, re-checked under the space lock in every write unit, a file's included.
+  Guest names are kept as actor labels that the wiki does not show; their erasure is documented.
 
 ## [2.14.2] - 2026-12-23
 

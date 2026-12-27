@@ -13,6 +13,7 @@ use Nowo\WikiBundle\Entity\WikiCollabUpdate;
 use Nowo\WikiBundle\Entity\WikiComment;
 use Nowo\WikiBundle\Entity\WikiCommentReaction;
 use Nowo\WikiBundle\Entity\WikiCommentThread;
+use Nowo\WikiBundle\Entity\WikiImportRef;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageLink;
@@ -42,6 +43,7 @@ use function spl_object_id;
  * Every table is cleared explicitly (no reliance on foreign-key cascades, which SQLite does not enforce): comment
  * reactions, comments and threads, named versions, revisions, host-object links, references from and to the pages,
  * favourites, visits, trash entries, co-editing documents and log, the REST API's idempotency records of the pages,
+ * (2.15) the import port's mappings,
  * attachment rows. Tables of features that are off do not exist and are skipped. The attachment files and the files the
  * revisions referred to are returned so the caller removes or reports them after the commit.
  *
@@ -58,8 +60,8 @@ final readonly class WikiSpacePurger
 
     /**
      * @param WikiTransactionRunner $runner the wiki's runner (one transaction per batch)
-     * @param array{comments: bool, trash: bool, history_timeline: bool, collaboration: bool, favourites: bool, recents: bool, backlinks: bool, api_idempotency: bool} $tables
-     *                                                                                                                                                                         which optional tables exist
+     * @param array{comments: bool, trash: bool, history_timeline: bool, collaboration: bool, favourites: bool, recents: bool, backlinks: bool, api_idempotency: bool, import_refs?: bool} $tables
+     *                                                                                                                                                                                             which optional tables exist
      * @param WikiPageFileExtractor|null $pageFiles the files of a revision (`page_files.purge_event`; null: not listed)
      * @param WikiPageRevisionRepositoryInterface|null $revisions reads the revisions whose files are listed
      * @param int $maxFiles files listed at most per batch (`page_files.max_purge_files`)
@@ -189,6 +191,10 @@ final readonly class WikiSpacePurger
         if ($this->tables['api_idempotency']) {
             $this->delete($manager, WikiApiIdempotencyRecord::class, 'x.pageId IN (:ids)', $ids);
         }
+        if ($this->tables['import_refs'] ?? false) {
+            // 2.15: the import port's mappings of these pages (and of their files).
+            $this->delete($manager, WikiImportRef::class, 'x.page IN (:ids)', $ids);
+        }
         $this->delete($manager, WikiAttachment::class, 'x.page IN (:ids)', $ids);
         $this->delete($manager, WikiPageLink::class, 'x.page IN (:ids)', $ids);
         // The pointers first: a revision or a parent inside the batch would block the deletes on strict platforms.
@@ -206,6 +212,9 @@ final readonly class WikiSpacePurger
      */
     private function deleteSpace(EntityManagerInterface $manager, string $spaceId): void
     {
+        if ($this->tables['import_refs'] ?? false) {
+            $manager->createQueryBuilder()->delete(WikiImportRef::class, 'x')->where('IDENTITY(x.space) = :space')->setParameter('space', $spaceId)->getQuery()->execute();
+        }
         $manager->createQueryBuilder()->delete(WikiAttachment::class, 'x')->where('IDENTITY(x.space) = :space')->setParameter('space', $spaceId)->getQuery()->execute();
         $manager->createQueryBuilder()->delete(WikiSpace::class, 'x')->where('x.id = :space')->setParameter('space', $spaceId)->getQuery()->execute();
         $this->forget($manager, [], $spaceId);
