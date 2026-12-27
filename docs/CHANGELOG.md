@@ -385,8 +385,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every upsert is idempotent by `(space, source, external id)`: the new `<table_prefix>_import_refs` table (only with
   `import_api.enabled`, see [UPGRADING](UPGRADING.md#unreleased); once it exists it stays in the schema with the option
   off, so a schema diff never drops it). A re-run writes a revision when the source page is newer, or when its time is
-  equal (or missing) and the title or body differ from the last import, so a pass that rewrites links or file URLs is
-  stored and a wiki edit survives an unchanged source; an older source time writes nothing. A page moves only when the
+  equal (or missing) and the title and body are none of the imports seen since the source time last moved forward (up
+  to 8 hashes kept), so a pass that rewrites links or file URLs is stored once, a raw-then-rewrite run repeated on an
+  unchanged source writes nothing and a wiki edit survives it; an older source time writes nothing. A page moves only when the
   source's placement changed, within `tree.max_depth` (else `too_deep` in the report). A page archived or trashed in
   the wiki is left alone; a page deleted for good is imported again. Reports count each page or file once, by the most
   its session did.

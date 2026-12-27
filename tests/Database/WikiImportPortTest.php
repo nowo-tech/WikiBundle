@@ -68,6 +68,7 @@ use function array_map;
 use function count;
 use function file_put_contents;
 use function glob;
+use function hash;
 use function is_dir;
 use function mkdir;
 use function rmdir;
@@ -302,6 +303,9 @@ final class WikiImportPortTest extends TestCase
         self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($later, new WikiImportPage('doc-1', 'Notes', 'Other'))->outcome);
         self::assertStringContainsString('Edited in the wiki', (string) $this->page($first->pageId)->getCurrentRevision()?->getContentText());
         self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($later, new WikiImportPage('doc-1', 'Notes', 'Third'))->outcome);
+        // Audit ZQS-v-M1: without a source time, a body among the imports already seen is not written again (a source
+        // that goes back to an earlier body needs updatedAt to be re-applied).
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($later, new WikiImportPage('doc-1', 'Notes', 'Other'))->outcome);
         self::assertSame(1, $importer->finish($later)->count(WikiImportPageResult::UPDATED));
     }
 
@@ -527,6 +531,53 @@ final class WikiImportPortTest extends TestCase
         $report = $importer->finish($next);
         self::assertSame(1, $report->count(WikiImportPageResult::UNCHANGED));
         self::assertSame(0, $report->count(WikiImportPageResult::CREATED));
+    }
+
+    public function testARawThenRewriteRunRepeatedOnAnUnchangedSourceWritesNothing(): void
+    {
+        // Audit ZQS-v-M1: every run sends the raw body first and the rewritten body second, with the same updatedAt.
+        $importer = $this->importer();
+        $at       = new DateTimeImmutable('2024-05-01 09:00:00');
+        $raw      = new WikiImportPage('doc-1', 'Notes', 'See https://app.clickup.com/d/other', null, 0, $at, $at);
+        $final    = new WikiImportPage('doc-1', 'Notes', 'See [[wiki:other]]', null, 0, $at, $at);
+
+        $first = $importer->begin($this->start());
+        $id    = $importer->upsertPage($first, $raw)->pageId;
+        self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($first, $final)->outcome);
+        $importer->finish($first);
+        self::assertSame(2, $this->page($id)->getCurrentRevision()?->getRevisionNumber());
+
+        // The next runs: no new revision, and an edit made in the wiki survives both passes.
+        $this->pages()->saveRevision($this->page($id), 'Notes', 'Edited in the wiki', $this->ana, WikiPageRevision::FORMAT_MARKDOWN);
+        foreach (['run-2', 'run-3'] as $key) {
+            $run = $importer->begin(new WikiImportStart($this->space->getId(), 'clickup', null, $key));
+            self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($run, $raw)->outcome, $key . ' raw pass');
+            self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($run, $final)->outcome, $key . ' rewrite pass');
+            $report = $importer->finish($run);
+            self::assertSame(1, $report->count(WikiImportPageResult::UNCHANGED), $key);
+            self::assertSame(0, $report->count(WikiImportPageResult::UPDATED), $key);
+        }
+        self::assertSame(3, $this->page($id)->getCurrentRevision()?->getRevisionNumber(), 'Only the wiki edit was added.');
+        self::assertSame('Edited in the wiki', $this->page($id)->getCurrentRevision()?->getContentMarkdown());
+        self::assertCount(2, $this->ref('doc-1')->getImportHashes());
+
+        // A newer source time writes and starts a new list; the passes of the old time are forgotten.
+        $later = $at->modify('+1 hour');
+        $run   = $importer->begin(new WikiImportStart($this->space->getId(), 'clickup', null, 'run-4'));
+        self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($run, new WikiImportPage('doc-1', 'Notes', 'See [[wiki:other]]', null, 0, $at, $later))->outcome);
+        self::assertCount(1, $this->ref('doc-1')->getImportHashes());
+        self::assertSame('See [[wiki:other]]', $this->page($id)->getCurrentRevision()?->getContentMarkdown());
+
+        // At most MAX_IMPORT_HASHES are kept for one time: the oldest is dropped first.
+        for ($i = 0; $i < WikiImportRef::MAX_IMPORT_HASHES + 2; ++$i) {
+            $importer->upsertPage($run, new WikiImportPage('doc-1', 'Notes', 'Pass ' . $i, null, 0, $at, $later));
+        }
+        $hashes = $this->ref('doc-1')->getImportHashes();
+        self::assertCount(WikiImportRef::MAX_IMPORT_HASHES, $hashes);
+        self::assertSame(hash('sha256', 'Notes' . "\0" . WikiPageRevision::FORMAT_MARKDOWN . "\0" . 'Pass ' . (WikiImportRef::MAX_IMPORT_HASHES + 1)), $hashes[WikiImportRef::MAX_IMPORT_HASHES - 1]);
+        self::assertSame(WikiImportPageResult::UNCHANGED, $importer->upsertPage($run, new WikiImportPage('doc-1', 'Notes', 'Pass 2', null, 0, $at, $later))->outcome);
+        self::assertSame(WikiImportPageResult::UPDATED, $importer->upsertPage($run, new WikiImportPage('doc-1', 'Notes', 'Pass 0', null, 0, $at, $later))->outcome, 'Dropped from the list.');
+        $importer->finish($run);
     }
 
     public function testAPageMovesOnlyWhenTheSourcePlacementChangesAndWithinTheDepthLimit(): void
@@ -847,6 +898,14 @@ final class WikiImportPortTest extends TestCase
         };
 
         return new WikiImportUrls($generator, ['page_view' => ['path' => '/', 'name' => 'view'], 'attachment_download' => ['path' => '/', 'name' => 'file']]);
+    }
+
+    private function ref(string $externalId): WikiImportRef
+    {
+        $ref = $this->em->getRepository(WikiImportRef::class)->findOneBy(['space' => $this->space, 'source' => 'clickup', 'kind' => WikiImportRef::KIND_PAGE, 'externalId' => $externalId]) ?? throw new Exception('No mapping ' . $externalId);
+        $this->em->refresh($ref);
+
+        return $ref;
     }
 
     private function page(string $id): WikiPage

@@ -9,6 +9,13 @@ use Doctrine\ORM\Mapping as ORM;
 use Nowo\WikiBundle\Import\WikiImportInterface;
 use Nowo\WikiBundle\ValueObject\Uuid;
 
+use function array_filter;
+use function array_slice;
+use function array_unique;
+use function array_values;
+use function explode;
+use function implode;
+
 /**
  * 2.15 (`import_api.enabled`, Beacon spec 325): the mapping of one object a host imported through
  * {@see WikiImportInterface} to its wiki row. `(space_id, source, kind, external_id)` is
@@ -20,9 +27,11 @@ use Nowo\WikiBundle\ValueObject\Uuid;
  * (resolved by `finish()`); `source_parent_external_id` and `position` are the placement the source gave last (the page
  * moves only when that changes, audit ZQS-L2). `session_key` and `outcome` are the last session that touched the row
  * and the most it did in that session (`created` > `updated` > `unchanged` > `skipped`, never lowered within one
- * session, audit ZQS-L1): the session's report is read from them. `source_updated_at`, `import_hash` and `meta` are
- * what the last upsert said about the source page: an older source time writes nothing, an equal one writes only when
- * the title or body differ from the last import (`import_hash`, a SHA-256 of what was imported, audit ZQS-M1).
+ * session, audit ZQS-L1): the session's report is read from them. `source_updated_at`, `import_hashes` and `meta` are
+ * what the upserts said about the source page: an older source time writes nothing, a newer one writes, an equal one
+ * (or none) writes only when the title or body are none of the imports seen since the source time last moved forward
+ * (`import_hashes`: up to {@see self::MAX_IMPORT_HASHES} SHA-256 hashes, space-separated, oldest first; audits ZQS-M1
+ * and ZQS-v-M1), so a raw-then-rewrite pass run again on an unchanged source writes nothing.
  * Deleted with its page or space.
  */
 #[ORM\Entity]
@@ -36,6 +45,9 @@ class WikiImportRef
 
     /** A file (attachment) mapping. */
     public const KIND_FILE = 'file';
+
+    /** How many import hashes are kept for one source time (the oldest is dropped first). */
+    public const MAX_IMPORT_HASHES = 8;
 
     #[ORM\Id]
     #[ORM\Column(type: 'string', length: 36)]
@@ -54,9 +66,12 @@ class WikiImportRef
     #[ORM\Column(type: 'integer', options: ['default' => 0])]
     private int $position = 0;
 
-    /** SHA-256 (hex) of the title, format and content the last import of the page wrote or found unchanged. */
-    #[ORM\Column(name: 'import_hash', type: 'string', length: 64, nullable: true)]
-    private ?string $importHash = null;
+    /**
+     * SHA-256 (hex) hashes of the title, format and content of the imports seen since the source time last moved
+     * forward, space-separated, oldest first, at most {@see self::MAX_IMPORT_HASHES} (8 × 64 + 7 = 519 characters).
+     */
+    #[ORM\Column(name: 'import_hashes', type: 'string', length: 519, nullable: true)]
+    private ?string $importHashes = null;
 
     /** When the source last changed the page, as the last upsert said (null: it said nothing). */
     #[ORM\Column(name: 'source_updated_at', type: 'datetime_immutable', nullable: true)]
@@ -147,9 +162,14 @@ class WikiImportRef
         return $this->sourceParentExternalId;
     }
 
-    public function getImportHash(): ?string
+    /**
+     * The import hashes seen since the source time last moved forward, oldest first.
+     *
+     * @return list<string>
+     */
+    public function getImportHashes(): array
     {
-        return $this->importHash;
+        return $this->importHashes === null ? [] : array_values(array_filter(explode(' ', $this->importHashes), static fn (string $hash): bool => $hash !== ''));
     }
 
     public function getPosition(): int
@@ -181,14 +201,17 @@ class WikiImportRef
     }
 
     /**
-     * What the last upsert said about the source page: its change time, its meta map and the hash of what it imported.
+     * What the upserts said about the source page: its change time, its meta map and the hashes of what was imported
+     * since that time (only the newest {@see self::MAX_IMPORT_HASHES} are kept).
      *
      * @param array<string, scalar|null> $meta
+     * @param list<string> $importHashes oldest first
      */
-    public function describe(?DateTimeImmutable $sourceUpdatedAt, array $meta, ?string $importHash = null): void
+    public function describe(?DateTimeImmutable $sourceUpdatedAt, array $meta, array $importHashes = []): void
     {
+        $importHashes = array_slice(array_values(array_unique($importHashes)), -self::MAX_IMPORT_HASHES);
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
-        $this->importHash = $importHash;
+        $this->importHashes = $importHashes === [] ? null : implode(' ', $importHashes);
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
         $this->sourceUpdatedAt = $sourceUpdatedAt;
         // @igor-ignore - Doctrine entity state (one row), not a shared worker service.

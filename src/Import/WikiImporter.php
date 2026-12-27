@@ -51,6 +51,7 @@ use function array_map;
 use function array_values;
 use function count;
 use function hash;
+use function in_array;
 use function is_file;
 use function max;
 use function mb_check_encoding;
@@ -297,22 +298,32 @@ final readonly class WikiImporter implements WikiImportInterface
             $ref->repoint($wiki);
             $pending = !$parentPage instanceof WikiPage && $page->parentExternalId !== null;
 
-            return $this->record($ref, $session, $page, $wiki, WikiImportPageResult::CREATED, $pending, $ignored, $hash);
+            return $this->record($ref, $session, $page, $wiki, WikiImportPageResult::CREATED, $pending, $ignored, [$hash]);
         }
 
         if ($existing->isArchived()) {
             return $this->record($ref, $session, $page, $existing, WikiImportPageResult::SKIPPED, $ref->getParentExternalId() !== null, $ignored, null);
         }
 
-        // Audit ZQS-M1: a newer source time writes; an older one never does; an equal one (or no time on either side)
-        // writes only when the title or body differ from the last IMPORT (not from the current revision), so a rewrite
-        // pass is stored and an edit made in the wiki survives an unchanged source.
-        $known = $ref->getSourceUpdatedAt();
-        $write = match (true) {
-            $known instanceof DateTimeImmutable && $page->updatedAt instanceof DateTimeImmutable && $page->updatedAt < $known => false,
-            $known instanceof DateTimeImmutable && $page->updatedAt instanceof DateTimeImmutable && $page->updatedAt > $known => true,
-            default                                                                                                           => $hash !== $ref->getImportHash(),
-        };
+        // Audits ZQS-M1 and ZQS-v-M1: a newer source time writes (and starts a new list of seen imports); an older one
+        // never writes; an equal one (or no time on either side) writes only when the title or body are none of the
+        // imports seen since the source time last moved forward, so a rewrite pass is stored, a raw-then-rewrite run
+        // repeated on an unchanged source writes nothing and an edit made in the wiki survives it.
+        $known  = $ref->getSourceUpdatedAt();
+        $timed  = $known instanceof DateTimeImmutable && $page->updatedAt instanceof DateTimeImmutable;
+        $seen   = $ref->getImportHashes();
+        $hashes = $seen;
+        if ($timed && $page->updatedAt > $known) {
+            $write  = true;
+            $hashes = [$hash];
+        } elseif ($timed && $page->updatedAt < $known) {
+            $write = false;
+        } else {
+            $write = !in_array($hash, $seen, true);
+            if ($write) {
+                $hashes[] = $hash;
+            }
+        }
         $outcome = WikiImportPageResult::UNCHANGED;
         if ($write) {
             $revision = $this->pages->saveImported($existing, $page->title, $content, $format, $author, $provenance, $page->updatedAt);
@@ -331,22 +342,22 @@ final readonly class WikiImporter implements WikiImportInterface
             }
         }
 
-        return $this->record($ref, $session, $page, $existing, $outcome, $pending, $ignored, $write ? $hash : $ref->getImportHash());
+        return $this->record($ref, $session, $page, $existing, $outcome, $pending, $ignored, $hashes);
     }
 
     /**
      * Writes the mapping of an upsert and builds its result.
      *
      * @param list<string> $ignored
-     * @param string|null $hash the hash of the last import to keep; null: the mapping is only touched (a skipped page)
+     * @param list<string>|null $hashes the import hashes to keep (oldest first); null: the mapping is only touched (a skipped page)
      */
-    private function record(WikiImportRef $ref, WikiImportSession $session, WikiImportPage $page, WikiPage $wiki, string $outcome, bool $pending, array $ignored, ?string $hash): WikiImportPageResult
+    private function record(WikiImportRef $ref, WikiImportSession $session, WikiImportPage $page, WikiPage $wiki, string $outcome, bool $pending, array $ignored, ?array $hashes): WikiImportPageResult
     {
-        if ($hash !== null) {
+        if ($hashes !== null) {
             $ref->placeUnder($pending ? $page->parentExternalId : null, $page->parentExternalId, $page->order);
             // The newest source time seen: an older (or no) time of a later upsert never lowers it.
             $known = $ref->getSourceUpdatedAt();
-            $ref->describe($known instanceof DateTimeImmutable && (!$page->updatedAt instanceof DateTimeImmutable || $known > $page->updatedAt) ? $known : $page->updatedAt, $page->meta, $hash);
+            $ref->describe($known instanceof DateTimeImmutable && (!$page->updatedAt instanceof DateTimeImmutable || $known > $page->updatedAt) ? $known : $page->updatedAt, $page->meta, $hashes);
         }
         $ref->touch($session->sessionKey, $outcome);
         $this->runner->manager()->persist($ref);

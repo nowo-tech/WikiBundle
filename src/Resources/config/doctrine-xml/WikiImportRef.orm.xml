@@ -19,7 +19,7 @@
                 <option name="default">0</option>
             </options>
         </field>
-        <field name="importHash" type="string" column="import_hash" length="64" nullable="true"/>
+        <field name="importHashes" type="string" column="import_hashes" length="519" nullable="true"/>
         <field name="sourceUpdatedAt" type="datetime_immutable" column="source_updated_at" nullable="true"/>
         <field name="meta" type="json" nullable="true"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>

@@ -43,8 +43,9 @@ interface WikiImportInterface
 
     /**
      * Creates the page of an external id, or appends a revision to the page it was imported as when the source page is
-     * newer, or when its `updatedAt` is equal (or missing) and the title or body differ from the last import (a pass
-     * that rewrites links or file URLs is stored; an edit made in the wiki survives an unchanged source). An older
+     * newer, or when its `updatedAt` is equal (or missing) and the title and body are none of the imports seen since the
+     * source time last moved forward (a pass that rewrites links or file URLs is stored once; a raw-then-rewrite run
+     * repeated on an unchanged source writes nothing, so an edit made in the wiki survives it). An older
      * `updatedAt` writes nothing. Places it under its parent when that parent is imported already and the place is
      * allowed (no cycle, within `tree.max_depth`); otherwise at the top level until finish(). Moves a page only when the
      * source's placement changed. A mapped page archived or trashed in the wiki is left as it is (`skipped`).

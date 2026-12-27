@@ -136,10 +136,10 @@ use Nowo\WikiBundle\Import\WikiImportInterface;
 $session = $import->begin(new WikiImportStart($spaceId, 'clickup', $actorRef, sessionKey: 'clickup-'.$runId, label: 'ClickUp import'));
 
 foreach ($clickUpPages as $doc) {
-    $result = $import->upsertPage($session, new WikiImportPage(
+    $page = fn (string $markdown): WikiImportPage => new WikiImportPage(
         externalId: $doc['id'],
         title: $doc['name'],
-        markdown: $doc['content'],
+        markdown: $markdown,
         parentExternalId: $doc['parent_page_id'],   // null for a top-level page; may arrive after the child
         order: $doc['orderindex'],
         createdAt: new DateTimeImmutable('@'.intdiv((int) $doc['date_created'], 1000)),   // ClickUp: milliseconds
@@ -147,11 +147,21 @@ foreach ($clickUpPages as $doc) {
         author: $userRef !== null ? WikiImportAuthor::user($userRef) : WikiImportAuthor::guest($doc['creator_id'], $doc['creator_name']),
         flags: $doc['archived'] ? [WikiImportPage::FLAG_ARCHIVED] : [],
         meta: ['url' => $doc['url']],
-    ));
+    );
+    // Re-run: the page exists, so its files answer `unchanged` with their URL and resolve() finds the pages it links
+    // to. Build the final body first and send it in ONE upsert (see Updates).
+    $known = $import->resolve($session, $doc['id']) !== null;
+    if (!$known) {
+        $import->upsertPage($session, $page($doc['content']));   // first run: the page must exist before its files
+    }
+    $urls = [];
     foreach ($doc['attachments'] as $file) {
         // $localPath: a file your job downloaded (trusted input; never a path or URL taken from the source)
-        $stored = $import->attachFile($session, new WikiImportFile($file['id'], $doc['id'], $localPath, $file['name']));
-        // $stored->url: write it into the page's Markdown and upsert the page again (same updatedAt: stored, see Updates).
+        $urls[$file['url']] = $import->attachFile($session, new WikiImportFile($file['id'], $doc['id'], $localPath, $file['name']))->url;
+    }
+    $final = rewrite($doc['content'], $urls, $import, $session);   // your code: file URLs, and links via resolve()
+    if ($known || $final !== $doc['content']) {
+        $import->upsertPage($session, $page($final));   // same updatedAt: stored once, unchanged on later runs
     }
 }
 
@@ -174,9 +184,13 @@ $report = $import->finish($session);   // places late children, indexes backlink
   tenant (its owner scope), so the same ClickUp id in two tenants' spaces gives two pages. External ids are compared
   byte for byte (1 to 191 bytes of UTF-8, no control characters, no whitespace at the edges).
 - **Updates.** A newer `updatedAt` than the newest one imported writes the page again. An older one writes nothing.
-  An equal one (or no `updatedAt` on either side) writes only when the title or body differ from **the last import**
-  (a hash kept with the mapping), not from the current revision. So a second pass that rewrites links or file URLs
-  with the same `updatedAt` is stored, and an edit made in the wiki survives a re-run of an unchanged source. A newer
+  An equal one (or no `updatedAt` on either side) writes only when the title and body are **none of the imports seen
+  since the source time last moved forward** (up to 8 hashes kept with the mapping; the oldest is dropped first), not
+  when they differ from the current revision. So a second pass that rewrites links or file URLs with the same
+  `updatedAt` is stored once, a raw-then-rewrite run repeated on an unchanged source writes nothing, and an edit made
+  in the wiki survives it. Still, send the final body in the first upsert on re-runs (the example above): it is one
+  call instead of two. Without `updatedAt`, the list is never reset: a source page that goes back to a body imported
+  before (among the last 8) is not written again; send `updatedAt` when the source has it. A newer
   or rewritten source page replaces the wiki's edits with a new revision; the history keeps both. Content equal to
   the current revision (after the usual normalisation) writes no revision. The slug of an existing page never changes.
 - **Times.** An imported page keeps the source's `createdAt` and `updatedAt` (`created_at` / `updated_at` of the page;
@@ -196,11 +210,13 @@ $report = $import->finish($session);   // places late children, indexes backlink
   prefix). The page text may still name them.
 - **Parents.** A page whose parent is not imported yet waits at the top level (`parentPending: true`); `finish()`
   places it. A parent that never arrives, a parent that would make a cycle (the page itself or one of its sub-pages),
-  or a place deeper than `tree.max_depth` (the page's sub-pages counted, as for a move in the tree) is listed in the
+  or a place deeper than `tree.max_depth` (the page's live sub-pages counted, as for a move in the tree: archived or
+  trashed sub-pages are not, so restoring them later may go deeper) is listed in the
   report (`parent_missing`, `parent_cycle`, `too_deep`) and the page stays where it is. A later session may still
   bring the parent. An archived or trashed parent counts as missing.
 - **Placement.** `order` (0 to 2147483647) is the page's sort position among its siblings, as the source gives it
-  (ClickUp's `orderindex`); pages placed in the wiki sort among them by their own positions. A page moves only when the
+  (ClickUp's `orderindex`); pages placed in the wiki sort among them by their own positions, and equal positions sort
+  by title, then id (the source's order is not renumbered). A page moves only when the
   source's placement (parent or order) changed since the last import, so a move made in the wiki survives a re-run of
   an unchanged source. Moves of an import dispatch no `nowo_wiki.page.moved`.
 - **The wiki's own decisions win.** A page archived or in the trash in the wiki is `skipped`, never brought back. A
