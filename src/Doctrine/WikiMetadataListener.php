@@ -17,6 +17,7 @@ use Nowo\WikiBundle\Entity\WikiCollabUpdate;
 use Nowo\WikiBundle\Entity\WikiComment;
 use Nowo\WikiBundle\Entity\WikiCommentReaction;
 use Nowo\WikiBundle\Entity\WikiCommentThread;
+use Nowo\WikiBundle\Entity\WikiImportRef;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageLink;
@@ -78,6 +79,8 @@ final readonly class WikiMetadataListener
      *                                     `publish_version` of pages) unmapped, so they are not part of the schema
      * @param bool $creatorOnlyEnabled 2.7: false leaves the creator-only columns (`creator_id`, `creator_only` of spaces)
      *                                 unmapped, so they are not part of the schema
+     * @param string $importRefsTableName 2.15: table name for the import port's mappings
+     * @param bool $importApiEnabled 2.15: false leaves the import mapping table out of the generated schema
      */
     public function __construct(
         private string $spacesTableName,
@@ -104,6 +107,8 @@ final readonly class WikiMetadataListener
         private bool $backlinksEnabled = false,
         private bool $publishedSpacesEnabled = false,
         private bool $creatorOnlyEnabled = false,
+        private string $importRefsTableName = 'wiki_import_refs',
+        private bool $importApiEnabled = false,
     ) {
     }
 
@@ -139,6 +144,10 @@ final readonly class WikiMetadataListener
             }) {
                 $tables[] = $table;
             }
+        }
+        // 2.15: the import port's mappings, only with import_api.enabled.
+        if (!$this->importApiEnabled) {
+            $tables[] = $this->importRefsTableName;
         }
         if (!$this->commentsEnabled) {
             // Children first: a platform that drops foreign keys with the table never sees a dangling one.
@@ -227,6 +236,12 @@ final readonly class WikiMetadataListener
 
         if (isset($this->quickAccessTables()[$class])) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->quickAccessTables()[$class]]));
+
+            return;
+        }
+
+        if ($class === WikiImportRef::class) {
+            $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->importRefsTableName]));
 
             return;
         }

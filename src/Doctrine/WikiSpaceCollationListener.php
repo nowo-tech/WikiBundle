@@ -15,6 +15,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Tools\Event\GenerateSchemaEventArgs;
 use Nowo\WikiBundle\Doctrine\Type\WikiUserRefType;
+use Nowo\WikiBundle\Entity\WikiImportRef;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageLink;
 use Nowo\WikiBundle\Entity\WikiPageReference;
@@ -58,6 +59,9 @@ final readonly class WikiSpaceCollationListener
 
     /** 1.45: the linked page of a backlink index row. */
     public const REFERENCE_FIELDS = ['targetPageId'];
+
+    /** 2.15: the source and external ids of an import mapping (the ClickUp page `aB1` is not the page `ab1`). */
+    public const IMPORT_FIELDS = ['source', 'externalId', 'parentExternalId'];
 
     /**
      * @param EntityManagerInterface|WikiEntityManagerProvider|null $entityManager unused since 1.49.1 (the platform comes
@@ -164,6 +168,7 @@ final readonly class WikiSpaceCollationListener
             // 1.45: favourites and visits of one person; the index row's target page.
             WikiPageFavourite::class, WikiPageVisit::class => self::QUICK_ACCESS_FIELDS,
             WikiPageReference::class                       => self::REFERENCE_FIELDS,
+            WikiImportRef::class                           => self::IMPORT_FIELDS,
             default                                        => [],
         };
         foreach ($metadata->fieldMappings as $field => $mapping) {
