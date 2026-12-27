@@ -75,12 +75,14 @@ final readonly class WikiAttachmentService
      * @param string $path local path of the uploaded file
      * @param string $originalName client file name (sanitized here)
      * @param object|null $actor user who uploads it
+     * @param bool $announce 2.15: false for the import port (no {@see WikiEvents::ATTACHMENT_UPLOADED}, so no host
+     *                       listener announces an imported file)
      *
      * @throws WikiAttachmentRejectedException when a limit, the allowlist or the scanner refuses the file
      *
      * @return WikiAttachment the stored attachment
      */
-    public function upload(WikiPage $page, string $path, string $originalName, ?object $actor = null): WikiAttachment
+    public function upload(WikiPage $page, string $path, string $originalName, ?object $actor = null, bool $announce = true): WikiAttachment
     {
         // 2.0 (W1-2): a wiki row your manager loaded is loaded again by id in the wiki's private manager.
         $page   = $this->runner?->attach($page) ?? $page;
@@ -165,7 +167,9 @@ final readonly class WikiAttachmentService
             'size'   => $size,
             'mime'   => $mime,
         ]);
-        $this->eventDispatcher->dispatch(new WikiAttachmentEvent($attachment, $actor), WikiEvents::ATTACHMENT_UPLOADED);
+        if ($announce) {
+            $this->eventDispatcher->dispatch(new WikiAttachmentEvent($attachment, $actor), WikiEvents::ATTACHMENT_UPLOADED);
+        }
 
         return $attachment;
     }

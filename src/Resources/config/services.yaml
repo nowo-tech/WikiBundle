@@ -58,6 +58,8 @@ services:
             - '../../Markdown/WikiRenderReachIntersection.php'
             - '../../Markdown/Milkdown/'
             - '../../Collaboration/'
+            # 2.15: the import port, registered by WikiExtension with import_api.enabled only.
+            - '../../Import/'
             # 1.50: the space lifecycle, registered by WikiExtension (the purge knows which tables exist).
             - '../../Space/'
             - '../../Security/WikiArchivedSpaceAccessChecker.php'

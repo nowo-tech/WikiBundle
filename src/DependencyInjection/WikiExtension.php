@@ -42,6 +42,7 @@ use Nowo\WikiBundle\Attachment\LocalWikiAttachmentStorage;
 use Nowo\WikiBundle\Attachment\NullWikiAttachmentScanner;
 use Nowo\WikiBundle\Attachment\WikiAttachmentReferenceFilter;
 use Nowo\WikiBundle\Attachment\WikiAttachmentScannerInterface;
+use Nowo\WikiBundle\Attachment\WikiAttachmentService;
 use Nowo\WikiBundle\Attachment\WikiAttachmentStorageInterface;
 use Nowo\WikiBundle\Avatar\NullWikiUserAvatarResolver;
 use Nowo\WikiBundle\Avatar\WikiAvatars;
@@ -96,6 +97,11 @@ use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryThinner;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
+use Nowo\WikiBundle\Import\DenyingWikiImportPolicy;
+use Nowo\WikiBundle\Import\WikiImporter;
+use Nowo\WikiBundle\Import\WikiImportInterface;
+use Nowo\WikiBundle\Import\WikiImportPolicyInterface;
+use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
 use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
@@ -363,6 +369,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $config['published_spaces']['enabled'] = $this->literalBool($config['published_spaces']['enabled'], 'published_spaces.enabled');
         // 2.7: the creator-only columns and the mode exist only with creator_only on (decided at compile time).
         $config['creator_only']['enabled'] = $this->literalBool($config['creator_only']['enabled'], 'creator_only.enabled');
+        // 2.15: the import port's table and service exist only with import_api on (decided at compile time).
+        $config['import_api']['enabled'] = $this->literalBool($config['import_api']['enabled'], 'import_api.enabled');
         if (!$config['favourites']['enabled']) {
             unset($config['routes']['page_favourite'], $config['routes']['favourite_remove']);
         }
@@ -629,6 +637,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$backlinksEnabled', $config['backlinks']['enabled'])
             ->setArgument('$publishedSpacesEnabled', $config['published_spaces']['enabled'])
             ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled'])
+            ->setArgument('$importRefsTableName', $prefix . '_import_refs')
+            ->setArgument('$importApiEnabled', $config['import_api']['enabled'])
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata'])
             ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']));
 
@@ -650,6 +660,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$recents', $config['recents']['enabled'])
             ->setArgument('$backlinks', $config['backlinks']['enabled'])
             ->setArgument('$creatorOnly', $config['creator_only']['enabled'])
+            ->setArgument('$importRefsTableName', $prefix . '_import_refs')
+            ->setArgument('$importApi', $config['import_api']['enabled'])
             ->setAutoconfigured(true));
 
         // 1.31.1 (house rule LQ): binary NO PAD collation on wiki_spaces.owner_scope_id on MySQL / MariaDB; 1.49.1 (audit XI-2)
@@ -1561,6 +1573,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 'recents'          => $recents['enabled'],
                 'backlinks'        => $backlinks['enabled'],
                 'api_idempotency'  => ($metadata['$apiIdempotencyEnabled'] ?? false) === true,
+                'import_refs'      => ($metadata['$importApiEnabled'] ?? false) === true,
             ]);
         if ($pageFiles['purge_event']) {
             $purger
@@ -1595,6 +1608,53 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$inner', new Reference('.inner')));
 
         $this->registerCreatorOnly($container, $config);
+        $this->registerImportApi($container, $config);
+    }
+
+    /**
+     * 2.15 (`import_api`, Beacon spec 325): the import port (public alias of {@see WikiImportInterface}) and the host's
+     * policy (`import_api.policy`, else {@see DenyingWikiImportPolicy}). Off: nothing is registered (and the mapping
+     * table is left out of the schema by the metadata listener).
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerImportApi(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{enabled: bool, policy: string|null} $import */
+        $import = $config['import_api'];
+        if (!$import['enabled']) {
+            return;
+        }
+        /** @var array{enabled: bool} $attachments */
+        $attachments = $config['attachments'];
+        /** @var array{enabled: bool} $backlinks */
+        $backlinks = $config['backlinks'];
+        /** @var array{max_document_bytes: int} $importExport */
+        $importExport = $config['import_export'];
+        /** @var array{type: string} $editor */
+        $editor = $config['editor'];
+        $container->setDefinition(DenyingWikiImportPolicy::class, new Definition(DenyingWikiImportPolicy::class));
+        $container->setAlias(WikiImportPolicyInterface::class, is_string($import['policy']) && $import['policy'] !== '' ? $import['policy'] : DenyingWikiImportPolicy::class);
+        $container->setDefinition(WikiImporter::class, (new Definition(WikiImporter::class))
+            ->setArguments([
+                '$enabled'          => true,
+                '$policy'           => new Reference(WikiImportPolicyInterface::class),
+                '$runner'           => new Reference(WikiTransactionRunner::class),
+                '$pages'            => new Reference(WikiPageService::class),
+                '$pageRepository'   => new Reference(WikiPageRepositoryInterface::class),
+                '$slugger'          => new Reference(WikiSlugger::class),
+                '$creatorOnly'      => new Reference(WikiSpaceCreatorOnlyPolicyInterface::class),
+                '$dispatcher'       => new Reference('event_dispatcher'),
+                '$urls'             => new Reference(WikiImportUrls::class),
+                '$editorType'       => $editor['type'],
+                '$maxDocumentBytes' => $importExport['max_document_bytes'],
+                '$converter'        => new Reference(WikiMarkdownConverter::class),
+                '$attachments'      => $attachments['enabled'] ? new Reference(WikiAttachmentService::class) : null,
+                '$backlinks'        => $backlinks['enabled'] ? new Reference(WikiPageReferenceIndex::class) : null,
+                '$logger'           => new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ])
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+        $container->setAlias(WikiImportInterface::class, WikiImporter::class)->setPublic(true);
     }
 
     /**

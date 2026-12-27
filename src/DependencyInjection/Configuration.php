@@ -181,6 +181,7 @@ final class Configuration implements ConfigurationInterface
         $this->addCommentsSection($root);
         $this->addPublishedSpacesSection($root);
         $this->addCreatorOnlySection($root);
+        $this->addImportApiSection($root);
         $this->addSanitizerToEditorSections($root);
         $this->addSecuritySection($root);
         $this->addSearchToSearchKitProviderSections($root);
@@ -491,6 +492,24 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * 2.15: adds the `import_api` settings (Beacon spec 325, the programmatic import port).
+     */
+    private function addImportApiSection(ArrayNodeDefinition $rootNode): void
+    {
+        $rootNode
+            ->children()
+                ->arrayNode('import_api')
+                    ->info('2.15: the programmatic import port (Import\\WikiImportInterface) for a host job that brings pages of another system (ClickUp Docs, ...) into a space: idempotent upserts by external id (the <table_prefix>_import_refs table), parents that may arrive after their children, files through the attachments, no page events (no notifications), one nowo_wiki.import.finished event per finish(). Off: no service and no table in the schema.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->info('Literal boolean: the table is part of the schema only when on.')->end()
+                        ->scalarNode('policy')->defaultNull()->info('Service id of an Import\\WikiImportPolicyInterface that decides who may import into which space. Null: nobody may (deny by default).')->end()
                     ->end()
                 ->end()
             ->end();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Service;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityNotFoundException;
@@ -17,6 +18,7 @@ use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiPageCreatedEvent;
 use Nowo\WikiBundle\Event\WikiPageRestoredEvent;
 use Nowo\WikiBundle\Event\WikiPageUnarchivedEvent;
+use Nowo\WikiBundle\Import\WikiImportInterface;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRenderer;
 use Nowo\WikiBundle\Markdown\WikiMarkdownRendererInterface;
 use Nowo\WikiBundle\Provenance\WikiWriteProvenance;
@@ -275,6 +277,88 @@ final readonly class WikiPageService implements WikiPageServiceInterface
         $revision = $this->appendRevision($page, $contentHtml, $format, $author);
 
         $this->saved(new WikiPageSavedEvent($page, $revision, $previous, $author));
+
+        return $revision;
+    }
+
+    /**
+     * 2.15 (import port, {@see WikiImportInterface}): creates an imported page with its first
+     * revision, inside the importer's unit (the space row locked and its state checked by the caller). The content goes
+     * through exactly the normalisation, renderer and sanitiser of {@see self::create()}; the source's times are kept
+     * (page created / updated, revision written at `$updatedAt`). Only {@see WikiEvents::PAGE_WRITTEN} is dispatched
+     * (the bundle's own bookkeeping): no PAGE_SAVED or PAGE_CREATED, so no host listener announces an import.
+     *
+     * @param WikiSpace $space the space (managed by the wiki's manager)
+     * @param string $slug a free, valid slug of the space
+     * @param string $title the title
+     * @param WikiPage|null $parent the parent page, or null
+     * @param int $position the place among its siblings
+     * @param string $content HTML or Markdown, see $format
+     * @param string $format {@see WikiPageRevision::FORMAT_HTML} or {@see WikiPageRevision::FORMAT_MARKDOWN}
+     * @param object|null $author the revision author (null: none, e.g. a guest of the source)
+     * @param WikiWriteProvenance $provenance channel and actor label of the revision
+     * @param DateTimeImmutable|null $createdAt when the source created it (null: `$updatedAt`)
+     * @param DateTimeImmutable $updatedAt when the source last changed it
+     *
+     * @throws WikiUnknownFormatException when the format is unknown
+     *
+     * @internal
+     */
+    public function createImported(WikiSpace $space, string $slug, string $title, ?WikiPage $parent, int $position, string $content, string $format, ?object $author, WikiWriteProvenance $provenance, ?DateTimeImmutable $createdAt, DateTimeImmutable $updatedAt): WikiPage
+    {
+        $this->assertFormat($format);
+        $page = new WikiPage($space, $slug, $title, $parent);
+        $page->setPosition($position);
+        $this->pageRepository->save($page);
+
+        $revision = $this->newRevision($page, 1, $content, $format, $author, $provenance);
+        $revision->importedAt($updatedAt);
+        $this->revisionRepository->save($revision);
+
+        $page->setCurrentRevision($revision);
+        $page->importTimes($createdAt ?? $updatedAt, $updatedAt);
+        $this->pageRepository->save($page);
+        $this->eventDispatcher->dispatch(new WikiPageSavedEvent($page, $revision, null, $author), WikiEvents::PAGE_WRITTEN);
+
+        return $page;
+    }
+
+    /**
+     * 2.15 (import port): appends an imported revision to a page, inside the importer's unit (the page row locked by
+     * the caller). Same normalisation, renderer and sanitiser as {@see self::saveRevision()}; a title and body equal to
+     * the current revision's write nothing (null). The revision is dated `$updatedAt` when that is later than the
+     * current revision (else now, so the history stays in order); the page's change time follows it. Only
+     * {@see WikiEvents::PAGE_WRITTEN} is dispatched (co-editing bookkeeping), no PAGE_SAVED.
+     *
+     * @param WikiPage $page the page (managed by the wiki's manager, locked)
+     * @param string $title the title
+     * @param string $content HTML or Markdown, see $format
+     * @param string $format {@see WikiPageRevision::FORMAT_HTML} or {@see WikiPageRevision::FORMAT_MARKDOWN}
+     * @param object|null $author the revision author (null: none)
+     * @param WikiWriteProvenance $provenance channel and actor label of the revision
+     * @param DateTimeImmutable|null $updatedAt when the source last changed it (null: now)
+     *
+     * @throws WikiUnknownFormatException when the format is unknown
+     *
+     * @internal
+     */
+    public function saveImported(WikiPage $page, string $title, string $content, string $format, ?object $author, WikiWriteProvenance $provenance, ?DateTimeImmutable $updatedAt): ?WikiPageRevision
+    {
+        $this->assertFormat($format);
+        $current = $page->getCurrentRevision();
+        if ($current instanceof WikiPageRevision && $this->isUnchanged($page, $current, $title, $content, $format)) {
+            return null;
+        }
+        // @igor-ignore - a wiki row of this call (loaded by the private manager), never a shared service.
+        $page->setTitle($title);
+        $revision = $this->newRevision($page, $this->nextAfter($page, $current?->getRevisionNumber() ?? 0), $content, $format, $author, $provenance);
+        $at       = $updatedAt instanceof DateTimeImmutable && (!$current instanceof WikiPageRevision || $updatedAt > $current->getCreatedAt()) ? $updatedAt : new DateTimeImmutable();
+        $revision->importedAt($at);
+        $this->revisionRepository->save($revision);
+        $page->setCurrentRevision($revision);
+        $page->importTimes(null, $at);
+        $this->pageRepository->save($page);
+        $this->eventDispatcher->dispatch(new WikiPageSavedEvent($page, $revision, $current, $author), WikiEvents::PAGE_WRITTEN);
 
         return $revision;
     }
@@ -639,17 +723,18 @@ final readonly class WikiPageService implements WikiPageServiceInterface
         return $revision;
     }
 
-    private function newRevision(WikiPage $page, int $number, string $content, string $format, object $author): WikiPageRevision
+    private function newRevision(WikiPage $page, int $number, string $content, string $format, ?object $author, ?WikiWriteProvenance $imported = null): WikiPageRevision
     {
-        $author = $this->users?->reference($author) ?? $author;
+        $author = $author !== null ? ($this->users?->reference($author) ?? $author) : null;
         if ($format === WikiPageRevision::FORMAT_MARKDOWN) {
             $markdown = $this->normalizeMarkdown($content);
             $revision = new WikiPageRevision($page, $number, $this->clean($page->getSpace(), $this->markdownRenderer->render($markdown)), $author, $markdown);
         } else {
             $revision = new WikiPageRevision($page, $number, $this->cleanAuthored($page->getSpace(), $content), $author);
         }
-        // Spec 234: where the write came from, as the host says at write time (never from client input).
-        $provenance = $this->provenance?->current();
+        // Spec 234: where the write came from, as the host says at write time (never from client input); 2.15: an
+        // import's own provenance (channel `cli`, the session label or the guest's name).
+        $provenance = $imported ?? $this->provenance?->current();
         if ($provenance instanceof WikiWriteProvenance) {
             $revision->recordProvenance($provenance);
         }
