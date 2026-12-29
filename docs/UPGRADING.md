@@ -4,6 +4,7 @@
 
 - [Unreleased](#unreleased)
 - [To 2.16.0](#to-2160)
+  - [Markdown conversion with league/html-to-markdown 5.2.9](#markdown-conversion-with-leaguehtml-to-markdown-529)
   - [Comment thread index (MySQL 9.7 foreign key check)](#comment-thread-index-mysql-97-foreign-key-check)
 - [To 2.15.0](#to-2150)
   - [Import port (opt-in)](#import-port-opt-in)
@@ -190,6 +191,17 @@ php bin/console cache:clear
 ```
 
 No configuration change, no BC break. One index of `<prefix>_comment_threads` changes (below).
+
+### Markdown conversion with league/html-to-markdown 5.2.9
+
+2.16 requires `league/html-to-markdown` `^5.2.10`. Since 5.2.9 it writes some inline code (code with `*`, `_` or `~`
+after emphasis or strikethrough in the same paragraph, or with `](`, a backtick or an unpaired bracket inside a link) as
+raw `<code>` HTML, and a line break inside a heading as raw `<br>`. The Wiki Markdown pipelines strip or escape raw
+HTML, so 2.16 writes that code as a backtick code span again and a break inside a heading as a space.
+
+A 2.15 installation that resolved 5.2.9 or 5.2.10 already wrote that raw HTML. Pages converted to or from Markdown with
+it (Markdown editor saves, `wiki:convert-markdown`, Markdown exports) may have lost the code formatting of those spans
+or show `<code>` / `<br>` as text; check such pages after the update and correct them where needed.
 
 ### Comment thread index (MySQL 9.7 foreign key check)
 

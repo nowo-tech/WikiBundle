@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Changed (2.16.0, Unreleased)](#changed-2160-unreleased)
   - [Fixed (2.16.0, Unreleased)](#fixed-2160-unreleased)
 - [[2.15.0] - 2026-12-27](#2150---2026-12-27)
   - [Added (2.15.0, Unreleased)](#added-2150-unreleased)
@@ -374,10 +375,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (2.16.0, Unreleased)
 
-- **Dependencies:** `league/commonmark` now requires `^2.12.1` and `league/html-to-markdown` `^5.2.9`; the dev lock moves to
+- **Dependencies:** `league/commonmark` now requires `^2.12.1` and `league/html-to-markdown` `^5.2.10`; the dev lock moves to
   `masterminds/html5` 2.15.1. These versions include upstream fixes published on 2026-12-28/29.
 
 ### Fixed (2.16.0, Unreleased)
+
+- **Markdown: inline code and breaks in headings with league/html-to-markdown 5.2.9+.** Since 5.2.9
+  (GHSA-pgg8-xfc5-wqqr, completed in 5.2.10) it writes inline code with `*`, `_` or `~` that could close emphasis or
+  strikethrough earlier in the paragraph, or with `](`, a backtick or an unpaired bracket inside a link, as raw `<code>`
+  HTML, and a `<br>` inside a heading as raw `<br>`. The Wiki pipelines strip (`WikiMarkdownConverter`) or escape
+  (`WikiMarkdownRenderer`, Milkdown) raw HTML, so that code lost its formatting or showed as text in the Markdown
+  editor, `wiki:convert-markdown`, the viewer's Markdown view and Markdown exports. The new `WikiCodeSpanConverter`
+  writes such code as a CommonMark code span (fence longer than any backtick run inside, padded where needed), which
+  stays literal in every Wiki pipeline; code with `]:` in it keeps the upstream output, as CommonMark would read it as a
+  link reference definition after a `[` at the start of a line. `WikiHeadingBreakConverter` writes a break inside a
+  heading as a space, so the whole text stays in the one heading. Code blocks are unchanged. Pages converted while 5.2.9
+  or 5.2.10 was installed on 2.15 may need a re-check ([UPGRADING › To 2.16.0](UPGRADING.md#to-2160)).
 
 - **Comment threads: the page foreign key is enforced on MySQL 9.7.** MySQL 9.7 checks foreign keys in the SQL layer
   (`innodb_native_foreign_keys=OFF`) and skips the child-side check when the first index led by the foreign key column

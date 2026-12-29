@@ -10,11 +10,9 @@ use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\GithubFlavoredMarkdownExtension;
 use League\CommonMark\MarkdownConverter;
 use League\HTMLToMarkdown\Converter\BlockquoteConverter;
-use League\HTMLToMarkdown\Converter\CodeConverter;
 use League\HTMLToMarkdown\Converter\CommentConverter;
 use League\HTMLToMarkdown\Converter\DivConverter;
 use League\HTMLToMarkdown\Converter\EmphasisConverter;
-use League\HTMLToMarkdown\Converter\HardBreakConverter;
 use League\HTMLToMarkdown\Converter\HeaderConverter;
 use League\HTMLToMarkdown\Converter\HorizontalRuleConverter;
 use League\HTMLToMarkdown\Converter\ImageConverter;
@@ -27,8 +25,10 @@ use League\HTMLToMarkdown\Converter\TextConverter;
 use League\HTMLToMarkdown\Environment as HtmlEnvironment;
 use League\HTMLToMarkdown\HtmlConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiAlignedParagraphConverter;
+use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiCodeSpanConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiDialectTextConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiEmbedConverter;
+use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiHeadingBreakConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiHeadingIdConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiMarkConverter;
 use Nowo\WikiBundle\Interchange\HtmlToMarkdown\WikiStrikethroughConverter;
@@ -86,10 +86,12 @@ final readonly class WikiMarkdownConverter
         $this->markdownConverter = new MarkdownConverter($environment);
 
         // The converters of HtmlEnvironment::createDefaultEnvironment(), then GFM tables, task items and strikethrough.
+        // 2.16.0 (ZRR-M1): inline code and breaks in headings through the Wiki converters, which keep them out of the
+        // raw HTML that league/html-to-markdown 5.2.9 writes there and that the Wiki pipelines strip or escape.
         $htmlEnvironment = new HtmlEnvironment(self::HTML_TO_MARKDOWN_OPTIONS);
         foreach ([
-            new BlockquoteConverter(), new CodeConverter(), new CommentConverter(), new DivConverter(),
-            new EmphasisConverter(), new HardBreakConverter(), new HeaderConverter(), new HorizontalRuleConverter(),
+            new BlockquoteConverter(), new WikiCodeSpanConverter(), new CommentConverter(), new DivConverter(),
+            new EmphasisConverter(), new WikiHeadingBreakConverter(), new HeaderConverter(), new HorizontalRuleConverter(),
             new ImageConverter(), new LinkConverter(), new ListBlockConverter(), new ParagraphConverter(),
             new PreformattedConverter(), new TextConverter(), new TableConverter(), new WikiTaskItemConverter(),
             new WikiStrikethroughConverter(),
