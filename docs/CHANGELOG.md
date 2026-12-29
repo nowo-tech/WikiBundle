@@ -372,6 +372,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (2.16.0, Unreleased)
+
+- **Dependencies:** `league/commonmark` now requires `^2.12.1` and `league/html-to-markdown` `^5.2.9`; the dev lock moves to
+  `masterminds/html5` 2.15.1. These versions include upstream fixes published on 2026-12-28/29.
+
 ### Fixed (2.16.0, Unreleased)
 
 - **Comment threads: the page foreign key is enforced on MySQL 9.7.** MySQL 9.7 checks foreign keys in the SQL layer
