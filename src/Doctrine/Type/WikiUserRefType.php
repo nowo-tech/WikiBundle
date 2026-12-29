@@ -28,6 +28,27 @@ final class WikiUserRefType extends StringType
     public const NAME = 'wiki_user_ref';
 
     /**
+     * DBAL 3 only (2.16, audit ZRRV-M2): the name written in the column comment, so schema introspection reads the column
+     * back as this type. DBAL 4 has no type names on the instance and never calls it.
+     */
+    public function getName(): string
+    {
+        return self::NAME;
+    }
+
+    /**
+     * DBAL 3 only (2.16, audit ZRRV-M2): without the `(DC2Type:wiki_user_ref)` comment DBAL 3 introspects the column as
+     * a plain string and every schema diff re-alters it. DBAL 4 compares columns without type comments and never calls
+     * it.
+     *
+     * @param AbstractPlatform $platform the database platform
+     */
+    public function requiresSQLCommentHint(AbstractPlatform $platform): bool
+    {
+        return true;
+    }
+
+    /**
      * @param mixed $value a stored reference, a string id, a user object or null
      * @param AbstractPlatform $platform the database platform
      *

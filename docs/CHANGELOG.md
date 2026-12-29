@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Changed (2.16.0, Unreleased)](#changed-2160-unreleased)
+  - [Fixed (2.16.0, Unreleased)](#fixed-2160-unreleased)
 - [[2.15.0] - 2026-12-27](#2150---2026-12-27)
   - [Added (2.15.0, Unreleased)](#added-2150-unreleased)
   - [Security (2.15.0, Unreleased)](#security-2150-unreleased)
@@ -370,6 +372,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+### Changed (2.16.0, Unreleased)
+
+- **Dependencies:** `league/commonmark` now requires `^2.12.1` and `league/html-to-markdown` `^5.2.10`; the dev lock moves to
+  `masterminds/html5` 2.15.1. These versions include upstream fixes published on 2026-12-28/29.
+
+### Fixed (2.16.0, Unreleased)
+
+- **Markdown: inline code and breaks in headings with league/html-to-markdown 5.2.8+.** Since 5.2.8
+  (GHSA-26v6-c5gq-m3jr) league/html-to-markdown writes some inline code as raw `<code>` HTML: code with `~~` in it,
+  right after a URL, made only of spaces or tabs, with more than 31 backticks in a row or with U+2028 / U+0085 in it.
+  5.2.9 (GHSA-pgg8-xfc5-wqqr) adds code with `*`, `_` or `~` that could close emphasis or strikethrough earlier in the
+  paragraph, or with `](` inside a link, and writes a `<br>` inside a heading as raw `<br>`; 5.2.10 adds code with a
+  backtick or an unpaired bracket inside a link. The Wiki pipelines strip (`WikiMarkdownConverter`) or escape
+  (`WikiMarkdownRenderer`, Milkdown) raw HTML, so that code lost its formatting or showed as text in the Markdown
+  editor, `wiki:convert-markdown`, the viewer's Markdown view and Markdown exports. The new `WikiCodeSpanConverter`
+  replaces every inline raw-code fallback with a CommonMark code span (fence longer than any backtick run inside, padded
+  where needed), which stays literal in every Wiki pipeline; code with `]:` inside a link, or after a `[` on the line,
+  keeps the upstream output, as CommonMark would read it as a link reference definition. `WikiHeadingBreakConverter`
+  writes a break inside a heading as a space, so the whole text stays in the one heading; an explicit heading id that
+  differs from the slug of the text with that space is kept as `{#id}`, so links to the heading keep working. Wiki
+  Markdown, exports included, is CommonMark / GFM ([CONFIGURATION › Import / export](CONFIGURATION.md#import--export)).
+  Code blocks are unchanged. Pages converted while 5.2.8 or later was installed on 2.15 may need a re-check ([UPGRADING
+  › To 2.16.0](UPGRADING.md#to-2160)).
+
+- **`database.user_reference: id` on DBAL 3: no perpetual schema diff.** `WikiUserRefType` now names itself in the
+  column comment (`(DC2Type:wiki_user_ref)`) on DBAL 3, which introspected the user columns as plain strings and
+  re-altered them on every `doctrine:schema:update` / `doctrine:migrations:diff` (seen on PostgreSQL). On DBAL 3 the
+  next diff adds the column comments once. DBAL 4 is unchanged.
+
+- **Comment threads: the page foreign key is enforced on MySQL 9.7.** MySQL 9.7 checks foreign keys in the SQL layer
+  (`innodb_native_foreign_keys=OFF`) and skips the child-side check when the first index led by the foreign key column
+  is composite and the row has NULL in a later column of it. The first index led by `wiki_comment_threads.page_id` was
+  `wiki_comment_thread_page (page_id, resolved_at)`, so an open thread could be written for a missing page. The index
+  is now `wiki_comment_thread_resolved_page (resolved_at, page_id)` (attributes and XML mapping), and the first index led
+  by `page_id` is its single-column one. A new test writes an orphan row for every foreign key of a fresh schema and
+  expects a refusal, on SQLite, MySQL 8.4, MySQL 9.7 (new CI job), MariaDB 11.4 and PostgreSQL 16, and checks the
+  server's key order on MySQL / MariaDB. Existing databases: change the index and look for orphan threads with the
+  statements of [UPGRADING › To 2.16.0](UPGRADING.md#to-2160).
 
 ## [2.15.0] - 2026-12-27
 

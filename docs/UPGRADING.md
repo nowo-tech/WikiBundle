@@ -3,6 +3,10 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.16.0](#to-2160)
+  - [Markdown conversion with league/html-to-markdown 5.2.8+](#markdown-conversion-with-leaguehtml-to-markdown-528)
+  - [DBAL 3 with `user_reference: id`](#dbal-3-with-user_reference-id)
+  - [Comment thread index (MySQL 9.7 foreign key check)](#comment-thread-index-mysql-97-foreign-key-check)
 - [To 2.15.0](#to-2150)
   - [Import port (opt-in)](#import-port-opt-in)
   - [Schema (only with `import_api.enabled`)](#schema-only-with-import_apienabled)
@@ -177,6 +181,98 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.16.0
+
+From **2.15.0**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+php bin/console cache:clear
+```
+
+No configuration change, no BC break. One index of `<prefix>_comment_threads` changes (below).
+
+### Markdown conversion with league/html-to-markdown 5.2.8+
+
+2.16 requires `league/html-to-markdown` `^5.2.10`. Since 5.2.8 it writes some inline code as raw `<code>` HTML (code
+with `~~`, right after a URL, only spaces, very many backticks; since 5.2.9 also code with `*`, `_` or `~` after
+emphasis or strikethrough in the same paragraph, or with `](` inside a link; since 5.2.10 also code with a backtick or
+an unpaired bracket inside a link), and since 5.2.9 a line break inside a heading as raw `<br>`. The Wiki Markdown
+pipelines strip or escape raw HTML, so 2.16 writes that code as a backtick code span again and a break inside a heading
+as a space (keeping an explicit heading id where it differs).
+
+A 2.15 installation that resolved 5.2.8 or later already wrote that raw HTML. Pages converted to or from Markdown with
+it (Markdown editor saves, `wiki:convert-markdown`, Markdown exports) may have lost the code formatting of those spans
+or show `<code>` / `<br>` as text; check such pages after the update and correct them where needed.
+
+### DBAL 3 with `user_reference: id`
+
+On DBAL 3, the first `doctrine:schema:update --dump-sql` / `doctrine:migrations:diff` after the update adds the comment
+`(DC2Type:wiki_user_ref)` to the user columns of the bundle's tables (once); before, DBAL 3 re-altered those columns on
+every diff. DBAL 4 has nothing to do.
+
+### Comment thread index (MySQL 9.7 foreign key check)
+
+MySQL 9.7 checks foreign keys in the SQL layer (`innodb_native_foreign_keys=OFF` by default) and skips the child-side
+check when the first index led by the foreign key column is composite and the written row has NULL in a later column
+of it. Up to 2.15 that first index of `wiki_comment_threads.page_id` was `wiki_comment_thread_page (page_id,
+resolved_at)`, so an open thread (`resolved_at` NULL) could be written for a page that does not exist. MySQL 8.x,
+MariaDB, PostgreSQL and SQLite always enforced it. 2.16 replaces the index with `wiki_comment_thread_resolved_page
+(resolved_at, page_id)`; the first index led by `page_id` is then its single-column foreign key index
+`IDX_914EFA5EC4663E4`. Every other foreign key of the bundle was checked (the test suite writes an orphan row for each
+on a fresh schema, on MySQL 8.4 and 9.7, MariaDB, PostgreSQL and SQLite).
+
+The statements below use the default `table_prefix` (`wiki`). With another prefix, replace it in the table names; the
+index names `wiki_comment_thread_page` and `wiki_comment_thread_resolved_page` stay as they are. Take the name of the
+single-column `page_id` index (`IDX_…`) from `doctrine:schema:update --dump-sql` (Doctrine derives it from the table
+name).
+
+**1. Look for orphan threads** (rows such a server accepted). Run this before and after the change; it must return no
+row:
+
+```sql
+SELECT t.id, t.page_id FROM wiki_comment_threads t LEFT JOIN wiki_pages p ON p.id = t.page_id WHERE p.id IS NULL;
+```
+
+A thread of no page is shown nowhere; delete it (its comments and reactions go with it through their own cascades):
+`DELETE FROM wiki_comment_threads WHERE page_id NOT IN (SELECT id FROM wiki_pages);`.
+
+**2. Change the index.** `doctrine:migrations:diff` generates the change (on MySQL and MariaDB it works only when the
+table has the single-column `page_id` index, as Doctrine creates it). Or run the statements of your platform.
+
+SQLite: use the statements below, not the generated diff (it rebuilds the table; with `foreign_keys` on, its
+`DROP TABLE` deletes every comment and reaction through their cascades).
+
+MySQL / MariaDB (in one statement, so the foreign key always has an index):
+
+```sql
+ALTER TABLE wiki_comment_threads DROP INDEX wiki_comment_thread_page, ADD INDEX wiki_comment_thread_resolved_page (resolved_at, page_id);
+```
+
+If `SHOW INDEX FROM wiki_comment_threads WHERE Seq_in_index = 1 AND Column_name = 'page_id';` lists no
+`IDX_914EFA5EC4663E4` (MySQL then refuses the statement above with error 1553), use instead:
+
+```sql
+ALTER TABLE wiki_comment_threads ADD INDEX IDX_914EFA5EC4663E4 (page_id), DROP INDEX wiki_comment_thread_page, ADD INDEX wiki_comment_thread_resolved_page (resolved_at, page_id);
+```
+
+Do not only add the single-column index after the composite one (`CREATE INDEX ... (page_id)`): MySQL keeps the order
+of creation for plain indexes, so the composite one would stay first.
+
+PostgreSQL / SQLite:
+
+```sql
+DROP INDEX wiki_comment_thread_page;
+CREATE INDEX wiki_comment_thread_resolved_page ON wiki_comment_threads (resolved_at, page_id);
+CREATE INDEX IF NOT EXISTS IDX_914EFA5EC4663E4 ON wiki_comment_threads (page_id);
+```
+
+Afterwards `doctrine:schema:update --dump-sql` lists nothing for the table.
+
+Rollback (2.15): `ALTER TABLE wiki_comment_threads DROP INDEX wiki_comment_thread_resolved_page, ADD INDEX
+wiki_comment_thread_page (page_id, resolved_at);` (MySQL / MariaDB), or `DROP INDEX wiki_comment_thread_resolved_page;
+CREATE INDEX wiki_comment_thread_page ON wiki_comment_threads (page_id, resolved_at);`.
 
 ## To 2.15.0
 

@@ -13,9 +13,13 @@ use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\Configuration;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Events;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
+use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\ORM\Tools\ToolEvents;
+use Doctrine\Persistence\Mapping\Driver\MappingDriverChain;
+use Nowo\WikiBundle\DependencyInjection\WikiDoctrineMapping;
 use Nowo\WikiBundle\Doctrine\Type\WikiUserRefType;
 use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\Doctrine\WikiSpaceCollationListener;
@@ -54,10 +58,10 @@ final class WikiTestDatabase
         return self::url() !== null;
     }
 
-    /** A fresh schema and an entity manager on it. */
-    public static function create(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, bool $publishedSpaces = false, bool $creatorOnly = false): EntityManager
+    /** A fresh schema and an entity manager on it; `$xmlMapping` (2.16) reads the bundle's XML mapping instead of the attributes. */
+    public static function create(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, bool $publishedSpaces = false, bool $creatorOnly = false, bool $xmlMapping = false): EntityManager
     {
-        $em = self::connect($sqlLogger, $userReference, null, $publishedSpaces, $creatorOnly);
+        $em = self::connect($sqlLogger, $userReference, null, $publishedSpaces, $creatorOnly, $xmlMapping);
         // 1.31.1 (house rule LQ): the binary NO PAD collation of `owner_scope_id` on MySQL / MariaDB, as in a host.
         $em->getEventManager()->addEventListener(ToolEvents::postGenerateSchema, new WikiSpaceCollationListener($em));
         $tool = new SchemaTool($em);
@@ -75,7 +79,7 @@ final class WikiTestDatabase
      * (1.49.1) names another database instead; with a `serverVersion` it gives the platform of a server that is never
      * connected to, for schema generation tests.
      */
-    public static function connect(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, ?string $url = null, bool $publishedSpaces = false, bool $creatorOnly = false): EntityManager
+    public static function connect(?LoggerInterface $sqlLogger = null, string $userReference = WikiMetadataListener::USER_REFERENCE_ENTITY, ?string $url = null, bool $publishedSpaces = false, bool $creatorOnly = false, bool $xmlMapping = false): EntityManager
     {
         // 1.36 (database.user_reference: id): the column type of the stored user ids, as the bundle's prepend registers it.
         if (!Type::hasType(WikiUserRefType::NAME)) {
@@ -89,6 +93,14 @@ final class WikiTestDatabase
         );
         if (PHP_VERSION_ID >= 80400 && method_exists($config, 'enableNativeLazyObjects')) {
             $config->enableNativeLazyObjects(true);
+        }
+
+        // 2.16 (database.mapping_type: xml): the bundle's entities from Resources/config/doctrine-xml, the stubs from attributes.
+        if ($xmlMapping) {
+            $chain = new MappingDriverChain();
+            $chain->addDriver(new SimplifiedXmlDriver([WikiDoctrineMapping::xmlDirectory() => WikiDoctrineMapping::ENTITY_NAMESPACE]), WikiDoctrineMapping::ENTITY_NAMESPACE);
+            $chain->addDriver(new AttributeDriver([__DIR__ . '/../Stub']), 'Nowo\\WikiBundle\\Tests\\Stub');
+            $config->setMetadataDriverImpl($chain);
         }
 
         // An optional SQL log, for statement-count tests.

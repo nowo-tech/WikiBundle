@@ -13,10 +13,14 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * A comment thread of a page (1.16, `comments.enabled`): inline (anchored on a text quote, Milkdown anchor v1, stored
  * as opaque validated JSON) or page-level (no anchor). Threads belong to the page: they follow it to the trash and
  * back, and the database deletes them with it on purge (FK cascade). Resolved threads are kept until then (D-W9).
+ *
+ * 2.16: the composite index starts with `resolved_at`, so the first index led by `page_id` is its single-column
+ * foreign key index. MySQL 9.7 skips the child-side foreign key check when that first index is composite and the row
+ * has NULL in a later column of it (`innodb_native_foreign_keys=OFF`), which let a thread point at no page.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'wiki_comment_threads')]
-#[ORM\Index(name: 'wiki_comment_thread_page', columns: ['page_id', 'resolved_at'])]
+#[ORM\Index(name: 'wiki_comment_thread_resolved_page', columns: ['resolved_at', 'page_id'])]
 class WikiCommentThread
 {
     #[ORM\Id]

@@ -19,6 +19,14 @@ use stdClass;
  */
 final class WikiUserRefTypeTest extends TestCase
 {
+    public function testCarriesItsNameInTheColumnCommentOnDbal3(): void
+    {
+        $type = new WikiUserRefType();
+
+        self::assertSame(WikiUserRefType::NAME, $type->getName());
+        self::assertTrue($type->requiresSQLCommentHint(new SQLitePlatform()));
+    }
+
     public function testWritesTheExactIdOfEveryAcceptedValue(): void
     {
         $type     = new WikiUserRefType();
