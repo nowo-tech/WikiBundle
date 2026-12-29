@@ -1074,6 +1074,11 @@ Supports Outline and Notion Markdown directory trees and ZIP archives, and (2.11
 
 See [USAGE.md](USAGE.md) for routes and console commands.
 
+The Markdown the bundle writes (exports, `wiki:convert-markdown`, the Markdown editor and the viewer's Markdown view) is
+CommonMark with GitHub-flavoured extensions (tables, task lists, strikethrough). Inline code is always a backtick code
+span (2.16.0), so read exports with a CommonMark / GFM parser: parsers that do not follow CommonMark may read emphasis,
+link or strikethrough delimiters inside a code span.
+
 ## Symfony AI integration
 
 1. `composer require symfony/ai-bundle`

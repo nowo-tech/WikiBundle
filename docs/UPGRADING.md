@@ -4,7 +4,8 @@
 
 - [Unreleased](#unreleased)
 - [To 2.16.0](#to-2160)
-  - [Markdown conversion with league/html-to-markdown 5.2.9](#markdown-conversion-with-leaguehtml-to-markdown-529)
+  - [Markdown conversion with league/html-to-markdown 5.2.8+](#markdown-conversion-with-leaguehtml-to-markdown-528)
+  - [DBAL 3 with `user_reference: id`](#dbal-3-with-user_reference-id)
   - [Comment thread index (MySQL 9.7 foreign key check)](#comment-thread-index-mysql-97-foreign-key-check)
 - [To 2.15.0](#to-2150)
   - [Import port (opt-in)](#import-port-opt-in)
@@ -192,16 +193,24 @@ php bin/console cache:clear
 
 No configuration change, no BC break. One index of `<prefix>_comment_threads` changes (below).
 
-### Markdown conversion with league/html-to-markdown 5.2.9
+### Markdown conversion with league/html-to-markdown 5.2.8+
 
-2.16 requires `league/html-to-markdown` `^5.2.10`. Since 5.2.9 it writes some inline code (code with `*`, `_` or `~`
-after emphasis or strikethrough in the same paragraph, or with `](`, a backtick or an unpaired bracket inside a link) as
-raw `<code>` HTML, and a line break inside a heading as raw `<br>`. The Wiki Markdown pipelines strip or escape raw
-HTML, so 2.16 writes that code as a backtick code span again and a break inside a heading as a space.
+2.16 requires `league/html-to-markdown` `^5.2.10`. Since 5.2.8 it writes some inline code as raw `<code>` HTML (code
+with `~~`, right after a URL, only spaces, very many backticks; since 5.2.9 also code with `*`, `_` or `~` after
+emphasis or strikethrough in the same paragraph, or with `](` inside a link; since 5.2.10 also code with a backtick or
+an unpaired bracket inside a link), and since 5.2.9 a line break inside a heading as raw `<br>`. The Wiki Markdown
+pipelines strip or escape raw HTML, so 2.16 writes that code as a backtick code span again and a break inside a heading
+as a space (keeping an explicit heading id where it differs).
 
-A 2.15 installation that resolved 5.2.9 or 5.2.10 already wrote that raw HTML. Pages converted to or from Markdown with
+A 2.15 installation that resolved 5.2.8 or later already wrote that raw HTML. Pages converted to or from Markdown with
 it (Markdown editor saves, `wiki:convert-markdown`, Markdown exports) may have lost the code formatting of those spans
 or show `<code>` / `<br>` as text; check such pages after the update and correct them where needed.
+
+### DBAL 3 with `user_reference: id`
+
+On DBAL 3, the first `doctrine:schema:update --dump-sql` / `doctrine:migrations:diff` after the update adds the comment
+`(DC2Type:wiki_user_ref)` to the user columns of the bundle's tables (once); before, DBAL 3 re-altered those columns on
+every diff. DBAL 4 has nothing to do.
 
 ### Comment thread index (MySQL 9.7 foreign key check)
 

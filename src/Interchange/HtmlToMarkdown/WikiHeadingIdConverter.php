@@ -62,7 +62,9 @@ final class WikiHeadingIdConverter extends HeaderConverter
             static function (array $m): string {
                 $id = WikiHeadingAnchor::normalise(html_entity_decode($m[3], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 // Audit RY-L1: the text the id sees (no page references, mentions, icons or math), as the sections do.
-                $text = WikiHeadingOutline::textOf($m[5]);
+                // 2.16 (audit ZRRV-L1): a `<br>` is written as a space ({@see WikiHeadingBreakConverter}), so the id
+                // read back is the slug of the text with that space.
+                $text = WikiHeadingOutline::textOf(preg_replace('~<br\b[^>]*>~i', ' ', $m[5]) ?? $m[5]);
                 if ($id !== '' && $id !== WikiHeadingAnchor::slug($text)) {
                     return $m[0];
                 }
