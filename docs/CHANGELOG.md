@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Fixed (2.16.0, Unreleased)](#fixed-2160-unreleased)
 - [[2.15.0] - 2026-12-27](#2150---2026-12-27)
   - [Added (2.15.0, Unreleased)](#added-2150-unreleased)
   - [Security (2.15.0, Unreleased)](#security-2150-unreleased)
@@ -370,6 +371,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+### Fixed (2.16.0, Unreleased)
+
+- **Comment threads: the page foreign key is enforced on MySQL 9.7.** MySQL 9.7 checks foreign keys in the SQL layer
+  (`innodb_native_foreign_keys=OFF`) and skips the child-side check when the first index led by the foreign key column
+  is composite and the row has NULL in a later column of it. The first index led by `wiki_comment_threads.page_id` was
+  `wiki_comment_thread_page (page_id, resolved_at)`, so an open thread could be written for a missing page. The index
+  is now `wiki_comment_thread_resolved_page (resolved_at, page_id)` (attributes and XML mapping), and the first index led
+  by `page_id` is its single-column one. A new test writes an orphan row for every foreign key of a fresh schema and
+  expects a refusal, on SQLite, MySQL 8.4, MySQL 9.7 (new CI job), MariaDB 11.4 and PostgreSQL 16, and checks the
+  server's key order on MySQL / MariaDB. Existing databases: change the index and look for orphan threads with the
+  statements of [UPGRADING › To 2.16.0](UPGRADING.md#to-2160).
 
 ## [2.15.0] - 2026-12-27
 

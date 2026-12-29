@@ -5,7 +5,7 @@
                   xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
     <entity name="Nowo\WikiBundle\Entity\WikiCommentThread" table="wiki_comment_threads">
         <indexes>
-            <index name="wiki_comment_thread_page" columns="page_id,resolved_at"/>
+            <index name="wiki_comment_thread_resolved_page" columns="resolved_at,page_id"/>
         </indexes>
         <id name="id" type="string" length="36"/>
         <field name="resolvedAt" type="datetime_immutable" column="resolved_at" nullable="true"/>

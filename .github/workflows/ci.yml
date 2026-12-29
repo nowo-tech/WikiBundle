@@ -255,6 +255,52 @@ jobs:
           SYMFONY_DEPRECATIONS_HELPER: max[direct]=0
         run: composer test -- --testsuite collation
 
+  # 2.16: MySQL 9.7 checks foreign keys in the SQL layer (innodb_native_foreign_keys=OFF) and skips the child-side check
+  # when the first index led by the FK column is composite and the row has NULL in a later column of it.
+  mysql97:
+    name: Database tests on MySQL 9.7
+    runs-on: ubuntu-latest
+    needs: changes
+    # Light mode: skipped (a skipped non-matrix job reports its own name as skipped, accepted by branch protection).
+    if: ${{ !cancelled() && needs.changes.outputs.mode != 'light' }}
+    env:
+      COMPOSER_IGNORE_PLATFORM_REQ: ext-pdo
+
+    services:
+      mysql:
+        image: mysql:9.7
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wiki_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: json, pdo_mysql
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Run the database suite against MySQL 9.7
+        env:
+          WIKI_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/wiki_test?serverVersion=9.7.0&charset=utf8mb4
+          SYMFONY_DEPRECATIONS_HELPER: max[direct]=0
+        run: composer test -- --testsuite database,api
+
   mariadb:
     name: Look-alike owner test on MariaDB
     runs-on: ubuntu-latest
