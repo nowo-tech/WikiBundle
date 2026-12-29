@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WikiBundle\Tests\Database;
 
 use Doctrine\ORM\Tools\SchemaTool;
+use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\Tests\Support\ForeignKeyOrphanProbe;
 use Nowo\WikiBundle\Tests\Support\WikiTestDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,20 +24,25 @@ use function implode;
  */
 final class WikiForeignKeyIndexOrderTest extends TestCase
 {
-    /** @return iterable<string, array{bool, bool}> */
+    /** @return iterable<string, array{bool, bool, string, bool}> */
     public static function schemas(): iterable
     {
-        yield 'default schema' => [false, false];
-        yield 'published and creator-only spaces' => [true, true];
+        yield 'default schema' => [false, false, WikiMetadataListener::USER_REFERENCE_ENTITY, false];
+        yield 'published and creator-only spaces' => [true, true, WikiMetadataListener::USER_REFERENCE_ENTITY, false];
+        yield 'user_reference id' => [true, true, WikiMetadataListener::USER_REFERENCE_ID, false];
+        yield 'XML mapping' => [true, true, WikiMetadataListener::USER_REFERENCE_ENTITY, true];
+        yield 'XML mapping, user_reference id' => [false, false, WikiMetadataListener::USER_REFERENCE_ID, true];
     }
 
     #[DataProvider('schemas')]
-    public function testEveryForeignKeyRefusesAMissingParent(bool $publishedSpaces, bool $creatorOnly): void
+    public function testEveryForeignKeyRefusesAMissingParent(bool $publishedSpaces, bool $creatorOnly, string $userReference, bool $xmlMapping): void
     {
-        $em    = WikiTestDatabase::create(publishedSpaces: $publishedSpaces, creatorOnly: $creatorOnly);
+        $em    = WikiTestDatabase::create(userReference: $userReference, publishedSpaces: $publishedSpaces, creatorOnly: $creatorOnly, xmlMapping: $xmlMapping);
         $probe = new ForeignKeyOrphanProbe($em->getConnection());
 
-        self::assertGreaterThanOrEqual(20, count($probe->foreignKeys()), implode("\n", $probe->foreignKeys()));
+        // With user_reference: id the user fields are plain string columns, so the keys to the user table are gone.
+        $minimum = $userReference === WikiMetadataListener::USER_REFERENCE_ID ? 18 : 20;
+        self::assertGreaterThanOrEqual($minimum, count($probe->foreignKeys()), implode("\n", $probe->foreignKeys()));
         self::assertSame([], $probe->compositeFirstIndexes());
         self::assertSame([], $probe->orphansAccepted());
 

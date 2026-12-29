@@ -301,6 +301,13 @@ jobs:
           SYMFONY_DEPRECATIONS_HELPER: max[direct]=0
         run: composer test -- --testsuite database,api
 
+      # REQ-SEC-006: the identity / access-key collation gate, as on MySQL 8.4.
+      - name: Run the identity / access-key collation gate against MySQL 9.7
+        env:
+          WIKI_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/wiki_test?serverVersion=9.7.0&charset=utf8mb4
+          SYMFONY_DEPRECATIONS_HELPER: max[direct]=0
+        run: composer test -- --testsuite collation
+
   mariadb:
     name: Look-alike owner test on MariaDB
     runs-on: ubuntu-latest

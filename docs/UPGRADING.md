@@ -214,9 +214,10 @@ MariaDB, PostgreSQL and SQLite always enforced it. 2.16 replaces the index with 
 `IDX_914EFA5EC4663E4`. Every other foreign key of the bundle was checked (the test suite writes an orphan row for each
 on a fresh schema, on MySQL 8.4 and 9.7, MariaDB, PostgreSQL and SQLite).
 
-The statements below use the default `table_prefix` (`wiki`). With another prefix, replace it in the table and index
-names, and take the name of the single-column `page_id` index from `doctrine:schema:update --dump-sql` (Doctrine derives
-it from the table name).
+The statements below use the default `table_prefix` (`wiki`). With another prefix, replace it in the table names; the
+index names `wiki_comment_thread_page` and `wiki_comment_thread_resolved_page` stay as they are. Take the name of the
+single-column `page_id` index (`IDX_…`) from `doctrine:schema:update --dump-sql` (Doctrine derives it from the table
+name).
 
 **1. Look for orphan threads** (rows such a server accepted). Run this before and after the change; it must return no
 row:
@@ -230,6 +231,9 @@ A thread of no page is shown nowhere; delete it (its comments and reactions go w
 
 **2. Change the index.** `doctrine:migrations:diff` generates the change (on MySQL and MariaDB it works only when the
 table has the single-column `page_id` index, as Doctrine creates it). Or run the statements of your platform.
+
+SQLite: use the statements below, not the generated diff (it rebuilds the table; with `foreign_keys` on, its
+`DROP TABLE` deletes every comment and reaction through their cascades).
 
 MySQL / MariaDB (in one statement, so the foreign key always has an index):
 
