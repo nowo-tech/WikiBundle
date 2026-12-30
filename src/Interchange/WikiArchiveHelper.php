@@ -44,6 +44,7 @@ use function memory_get_usage;
 use function mkdir;
 use function preg_match;
 use function register_shutdown_function;
+use function rename;
 use function sprintf;
 use function str_contains;
 use function str_ends_with;
@@ -111,7 +112,7 @@ final class WikiArchiveHelper implements ResetInterface
     private const STALE_TEMP_SECONDS = 3600;
 
     /** What an import or export leaves in the temp dir when the request dies: extraction, upload copy, export files. */
-    private const TEMP_NAME_PATTERN = '/^wiki-(?:import-[0-9a-f]{16}|upload-[0-9a-f]{16}\.zip|export-[0-9a-f]{16}|export-[a-z0-9-]+-[0-9a-f]{8}\.zip)$/D';
+    private const TEMP_NAME_PATTERN = '/^wiki-(?:import-[0-9a-f]{16}|upload-[0-9a-f]{16}\.zip|archive-[0-9a-f]{16}\.part|bulk-export-[0-9a-f]{16}(?:\.zip)?|export-[0-9a-f]{16}|export-[a-z0-9-]+-[0-9a-f]{8}\.zip)$/D';
 
     /** What {@see self::writeEntry()} reads at a time: an entry is never held in memory. */
     private const COPY_CHUNK_BYTES = 65536;
@@ -416,8 +417,14 @@ final class WikiArchiveHelper implements ResetInterface
             }
         } finally {
             fclose($source);
-            fclose($target);
+            $closed = fclose($target);
         }
+        // @codeCoverageIgnoreStart
+        // 2.17.0: a disk that fills up may only say so when the file is closed.
+        if (!$closed) {
+            throw new RuntimeException('Unable to extract ZIP archive.');
+        }
+        // @codeCoverageIgnoreEnd
 
         return $bytes;
     }
@@ -636,7 +643,7 @@ final class WikiArchiveHelper implements ResetInterface
         $owner  = fileowner($ownDir);
         $cutoff = time() - self::STALE_TEMP_SECONDS;
 
-        foreach ([...(glob(sys_get_temp_dir() . '/wiki-import-*') ?: []), ...(glob(sys_get_temp_dir() . '/wiki-upload-*') ?: []), ...(glob(sys_get_temp_dir() . '/wiki-export-*') ?: [])] as $path) {
+        foreach (glob(sys_get_temp_dir() . '/wiki-*') ?: [] as $path) {
             if (preg_match(self::TEMP_NAME_PATTERN, basename($path)) !== 1 || is_link($path) || @fileowner($path) !== $owner || @filemtime($path) >= $cutoff) {
                 continue;
             }
@@ -654,50 +661,85 @@ final class WikiArchiveHelper implements ResetInterface
     /**
      * Writes the directory tree into a ZIP archive (overwriting it) readable by the owner only.
      *
+     * 2.17.0: all or nothing. The archive is built next to its target and takes its place only once it is complete, so
+     * a failure leaves no partial archive and an older one stays as it was.
+     *
      * @param string $sourceDir directory to archive
      * @param string $zipPath path of the ZIP archive to create
      *
      * @throws WikiInterchangeException when the source directory does not exist
      * @throws RuntimeException when the archive cannot be created, or was not written (1.15.1: ZipArchive writes no
-     *                          file for an empty directory, so callers would otherwise get a path that does not exist)
+     *                          file for an empty directory, so callers would otherwise get a path that does not exist);
+     *                          2.17.0: when a file or directory cannot be added to it
      */
     public function createZipFromDirectory(string $sourceDir, string $zipPath): void
     {
         if (!is_dir($sourceDir)) {
             throw new WikiInterchangeException('Export directory not found.');
         }
-
-        $zip = new ZipArchive();
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        if (is_dir($zipPath)) {
             throw new RuntimeException('Unable to create ZIP archive.');
         }
 
-        $sourceDir = rtrim($sourceDir, '/\\');
-        $iterator  = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($sourceDir, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::SELF_FIRST,
-        );
+        // Next to the target: a rename in one directory replaces it in one step.
+        $partial = dirname($zipPath) . '/wiki-archive-' . bin2hex(random_bytes(8)) . '.part';
+        $this->removeAtShutdown($partial);
 
-        // SKIP_DOTS: every entry is a real child of $sourceDir, so $relative is never empty.
-        /** @var SplFileInfo $file RecursiveDirectoryIterator yields SplFileInfo (default flags) */
-        foreach ($iterator as $file) {
-            $path     = $file->getPathname();
-            $relative = ltrim(substr($path, strlen($sourceDir)), '/\\');
-
-            if ($file->isDir()) {
-                $zip->addEmptyDir($relative);
-            } else {
-                $zip->addFile($path, $relative);
+        try {
+            $this->writeZip(rtrim($sourceDir, '/\\'), $partial);
+            // Exported spaces may be private: owner-only, whatever the umask (the archive sits in the shared temp dir).
+            chmod($partial, 0o600);
+            if (!@rename($partial, $zipPath)) {
+                throw new RuntimeException('Unable to create ZIP archive.');
+            }
+        } finally {
+            if (is_file($partial)) {
+                unlink($partial);
             }
         }
+        // is_file() of a caller may have cached an older archive's stat; later stat calls (fileperms, BinaryFileResponse)
+        // must see this one.
+        clearstatcache(true, $zipPath);
+    }
 
-        if (!$zip->close() || !is_file($zipPath)) {
+    /**
+     * Destroying an open ZipArchive writes what was added so far, so on a failure too it is closed here, before the
+     * caller removes the file.
+     *
+     * @throws RuntimeException when the archive cannot be created or an entry cannot be added to it
+     */
+    private function writeZip(string $sourceDir, string $zipPath): void
+    {
+        $zip = new ZipArchive();
+        if (@$zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Unable to create ZIP archive.');
+        }
+
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($sourceDir, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST,
+            );
+
+            // SKIP_DOTS: every entry is a real child of $sourceDir, so $relative is never empty.
+            /** @var SplFileInfo $file RecursiveDirectoryIterator yields SplFileInfo (default flags) */
+            foreach ($iterator as $file) {
+                $path     = $file->getPathname();
+                $relative = ltrim(substr($path, strlen($sourceDir)), '/\\');
+
+                if (!($file->isDir() ? $zip->addEmptyDir($relative) : @$zip->addFile($path, $relative))) {
+                    throw new RuntimeException('Unable to add a file to the ZIP archive.');
+                }
+            }
+        } catch (Throwable $exception) {
+            @$zip->close();
+
+            throw $exception;
+        }
+
+        if (!@$zip->close() || !is_file($zipPath)) {
             throw new RuntimeException('ZIP archive was not written (empty export directory?).');
         }
-        // Exported spaces may be private: owner-only, whatever the umask (the archive sits in the shared temp dir).
-        chmod($zipPath, 0o600);
-        // is_file() above cached the pre-chmod stat; later stat calls (fileperms, BinaryFileResponse) must see 0600.
-        clearstatcache(true, $zipPath);
     }
 
     /**

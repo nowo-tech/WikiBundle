@@ -446,6 +446,9 @@ final readonly class WikiTreeBulk
             throw new WikiTreeBulkRefusedException('not_found');
         }
         // @codeCoverageIgnoreEnd
+        // 2.17.0: as the archive below, when a fatal error skips the finally.
+        // @igor-ignore - WikiArchiveHelper implements ResetInterface: its pending removals are cleared at every reset.
+        $this->archives->removeAtShutdown($dir);
         try {
             $report = $this->exporter->export($space, $dir, $format, static fn (array $candidates): array => array_values(array_filter($candidates, static fn (WikiPage $candidate): bool => isset($taken[$candidate->getId()]))));
             $this->archives->createZipFromDirectory($dir, $zip);

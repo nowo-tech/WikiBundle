@@ -50,6 +50,7 @@ use Nowo\WikiBundle\Tree\WikiTreeBulkRefusedException;
 use Nowo\WikiBundle\Util\WikiSlugger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -68,6 +69,7 @@ use Throwable;
 use ZipArchive;
 
 use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_unique;
 use function array_values;
@@ -629,6 +631,37 @@ final class WikiTreeBulkControllerTest extends TestCase
         }
         self::assertSame($before, glob(sys_get_temp_dir() . '/wiki-bulk-export-*') ?: []);
         self::assertSame([], $this->bulkEvents());
+    }
+
+    /** 2.17.0: a request killed while it writes the pages leaves nothing either: the directory is removed at its end. */
+    public function testAKilledExportLeavesNoPagesBehind(): void
+    {
+        $archives = new WikiArchiveHelper();
+        $pending  = [];
+        $pages    = $this->createStub(WikiPageRepositoryInterface::class);
+        $pages->method('findActiveBySpace')->willReturnCallback(static function () use ($archives, &$pending): array {
+            $pending = array_keys((new ReflectionProperty($archives, 'pendingRemovals'))->getValue($archives));
+
+            throw new RuntimeException('Killed.');
+        });
+        $bulk = new WikiTreeBulk(
+            new DoctrineOrmWikiPageRepository($this->em),
+            $this->guard(),
+            $this->access(),
+            new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0),
+            new WikiEventDeferral(),
+            new EventDispatcher(),
+            exporter: new WikiDocumentExporter($pages, new WikiPageTreeBuilder(), new WikiMarkdownConverter(), new WikiFrontMatterParser()),
+            archives: $archives,
+        );
+
+        try {
+            $bulk->export($this->user, $this->space, [$this->guide], WikiInterchangeFormat::Notion);
+            self::fail('The export should fail.');
+        } catch (RuntimeException) {
+        }
+        self::assertCount(1, $pending);
+        self::assertMatchesRegularExpression('#/wiki-bulk-export-[0-9a-f]{16}$#', $pending[0]);
     }
 
     public function testTheExportNeedsTheArchiveHelper(): void

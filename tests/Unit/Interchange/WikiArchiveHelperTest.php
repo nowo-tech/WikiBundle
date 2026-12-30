@@ -107,6 +107,88 @@ final class WikiArchiveHelperTest extends TestCase
         $this->helper->createZipFromDirectory('/tmp/missing-' . bin2hex(random_bytes(4)), '/tmp/out.zip');
     }
 
+    /**
+     * 2.17.0: a file that cannot be added is a failed archive, not one without that file; nothing of it is left behind,
+     * and an older archive at the target stays as it was.
+     */
+    public function testAFileThatCannotBeAddedLeavesNoArchive(): void
+    {
+        $base   = sys_get_temp_dir() . '/wiki-zip-fail-' . bin2hex(random_bytes(4));
+        $source = $base . '/source';
+        mkdir($source, 0700, true);
+        file_put_contents($source . '/a.md', 'a');
+        symlink($base . '/gone', $source . '/broken.md');
+        file_put_contents($source . '/z.md', 'z');
+
+        try {
+            foreach ([$base . '/new.zip' => null, $base . '/older.zip' => 'older archive'] as $target => $older) {
+                if ($older !== null) {
+                    file_put_contents($target, $older);
+                }
+                try {
+                    $this->helper->createZipFromDirectory($source, $target);
+                    self::fail('The archive misses a file.');
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Unable to add a file to the ZIP archive.', $exception->getMessage());
+                }
+                clearstatcache();
+                self::assertSame($older, is_file($target) ? file_get_contents($target) : null);
+            }
+            self::assertSame(['older.zip', 'source'], array_values(array_diff(scandir($base) ?: [], ['.', '..'])));
+
+            // The same helper writes the next archive (worker mode), over the older one.
+            unlink($source . '/broken.md');
+            $this->helper->createZipFromDirectory($source, $base . '/older.zip');
+            $zip = new ZipArchive();
+            self::assertTrue($zip->open($base . '/older.zip'));
+            self::assertSame(['a', 'z'], [$zip->getFromName('a.md'), $zip->getFromName('z.md')]);
+            $zip->close();
+            self::assertSame(0o600, fileperms($base . '/older.zip') & 0o777);
+        } finally {
+            @unlink($source . '/broken.md');
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /** 2.17.0: the archive is not written over its target until it is complete, also when only the close fails. */
+    public function testAnEmptySourceKeepsTheOlderArchive(): void
+    {
+        $base = sys_get_temp_dir() . '/wiki-zip-empty-' . bin2hex(random_bytes(4));
+        mkdir($base . '/source', 0700, true);
+        file_put_contents($base . '/older.zip', 'older archive');
+
+        try {
+            $this->helper->createZipFromDirectory($base . '/source', $base . '/older.zip');
+            self::fail('There is nothing to archive.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('was not written', $exception->getMessage());
+            self::assertSame('older archive', file_get_contents($base . '/older.zip'));
+        } finally {
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /** 2.17.0: an archive that cannot be written, or cannot take its place, is a failure without leftovers. */
+    public function testATargetThatCannotBeWrittenIsAFailure(): void
+    {
+        $base = sys_get_temp_dir() . '/wiki-zip-target-' . bin2hex(random_bytes(4));
+        mkdir($base . '/source', 0700, true);
+        file_put_contents($base . '/source/a.md', 'a');
+
+        try {
+            foreach (['/missing/out.zip', '/source/a.md/out.zip', '/' . str_repeat('x', 300) . '.zip'] as $target) {
+                try {
+                    $this->helper->createZipFromDirectory($base . '/source', $base . $target);
+                    self::fail('The target cannot be written.');
+                } catch (RuntimeException) {
+                    self::assertSame(['source'], array_values(array_diff(scandir($base) ?: [], ['.', '..'])));
+                }
+            }
+        } finally {
+            $this->helper->removeDirectory($base);
+        }
+    }
+
     public function testRemoveDirectoryDeletesTree(): void
     {
         $root = sys_get_temp_dir() . '/wiki-archive-rm-' . bin2hex(random_bytes(4));
@@ -653,17 +735,25 @@ final class WikiArchiveHelperTest extends TestCase
         $staleExport    = $tmp . '/wiki-export-' . bin2hex(random_bytes(8));
         $staleExportZip = $tmp . '/wiki-export-my-space-' . bin2hex(random_bytes(4)) . '.zip';
         $newlineName    = $tmp . '/wiki-upload-' . bin2hex(random_bytes(8)) . ".zip\n";
+        // 2.17.0: the export of a selection, and an archive that was still being written.
+        $staleBulk    = $tmp . '/wiki-bulk-export-' . bin2hex(random_bytes(8));
+        $staleBulkZip = $staleBulk . '.zip';
+        $stalePartial = $tmp . '/wiki-archive-' . bin2hex(random_bytes(8)) . '.part';
+        $freshBulk    = $tmp . '/wiki-bulk-export-' . bin2hex(random_bytes(8));
+        file_put_contents($staleBulkZip, 'x');
+        file_put_contents($stalePartial, 'x');
         file_put_contents($staleExportZip, 'x');
         file_put_contents($newlineName, 'x');
-        foreach ([$staleDir . '/sub', $freshDir, $foreignDir, $victim, $staleExport] as $dir) {
+        foreach ([$staleDir . '/sub', $freshDir, $foreignDir, $victim, $staleExport, $staleBulk, $freshBulk] as $dir) {
             mkdir($dir, 0700, true);
         }
         file_put_contents($staleDir . '/sub/page.md', 'x');
+        file_put_contents($staleBulk . '/page.md', 'x');
         file_put_contents($staleUpload, 'x');
         file_put_contents($victim . '/keep.txt', 'x');
         symlink($victim, $staleLink);
         $old = time() - 3700;
-        foreach ([$staleDir, $staleUpload, $foreignDir, $victim, $staleExport, $staleExportZip, $newlineName] as $path) {
+        foreach ([$staleDir, $staleUpload, $foreignDir, $victim, $staleExport, $staleExportZip, $newlineName, $staleBulk, $staleBulkZip, $stalePartial] as $path) {
             touch($path, $old);
         }
         clearstatcache();
@@ -677,6 +767,10 @@ final class WikiArchiveHelperTest extends TestCase
             self::assertFileDoesNotExist($staleUpload);
             self::assertDirectoryDoesNotExist($staleExport);
             self::assertFileDoesNotExist($staleExportZip);
+            self::assertDirectoryDoesNotExist($staleBulk);
+            self::assertFileDoesNotExist($staleBulkZip);
+            self::assertFileDoesNotExist($stalePartial);
+            self::assertDirectoryExists($freshBulk, 'A recent directory may be a live export.');
             self::assertFileExists($newlineName, 'The name must match to its very end.');
             self::assertDirectoryExists($freshDir, 'A recent directory may be a live import.');
             self::assertDirectoryExists($foreignDir, 'Only the exact names of the bundle are removed.');
@@ -688,7 +782,7 @@ final class WikiArchiveHelperTest extends TestCase
             unlink($zipPath);
             unlink($staleLink);
             unlink($newlineName);
-            foreach ([$freshDir, $foreignDir, $victim, $staleDir] as $dir) {
+            foreach ([$freshDir, $foreignDir, $victim, $staleDir, $freshBulk] as $dir) {
                 $this->helper->removeDirectory($dir);
             }
         }
