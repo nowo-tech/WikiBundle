@@ -81,6 +81,7 @@ use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Service\WikiUnknownFormatException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
+use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
 use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\WikiTreeBulk;
@@ -210,6 +211,7 @@ final class WikiManageController extends AbstractController
      * @param WikiRenderedRevisionDiff|null $renderedDiff 1.45: the rendered Compare (`history.rendered_diff`; null = the line diff)
      * @param int $treeMaxBatch 2.12.0 `tree.max_batch`: most pages of one bulk action of the tree (`tree.multi_select`)
      * @param WikiPersonCards|null $personCards 2.12.0 (preview.enabled): whether mentions get a person preview
+     * @param WikiSpaceImportEventsInterface|null $importEvents 2.17.0: who the import is reported to (null = $accessEvents)
      */
     public function __construct(
         private readonly WikiAccessCheckerInterface $accessChecker,
@@ -268,6 +270,8 @@ final class WikiManageController extends AbstractController
         private readonly ?WikiPersonCards $personCards = null,
         // 2.14.0 (WK-IMPORT-HOST): `web_ui.import_export_dialog.actions_order`, primary_first (Import, Cancel) or cancel_first.
         private readonly string $importExportActionsOrder = 'primary_first',
+        // 2.17.0: who the import is reported to; $accessEvents when null (a controller built by hand).
+        private readonly ?WikiSpaceImportEventsInterface $importEvents = null,
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -1698,7 +1702,7 @@ final class WikiManageController extends AbstractController
             }
         }
 
-        $this->accessEvents?->recordImport($space, $user, $format->value, $report->created, $report->updated, $report->skipped);
+        ($this->importEvents ?? $this->accessEvents)?->recordImportReport($space, $user, $format, $report);
         $this->flash('success', 'wiki.import.success');
         $this->flash('info', new TranslatableMessage('wiki.import.report', [
             '%created%' => $report->created,

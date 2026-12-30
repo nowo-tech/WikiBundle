@@ -26,7 +26,7 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
  * | `trashed`, `restored` | `trashed` (after of `trashed`: also `trash_batch_id`, `pages`) |
  * | `deleted` | before: `exists`, `name`, `slug`; after: `exists`, `pages` |
  * | `published`, `unpublished` | `published` |
- * | `imported` | before: none; after: `format`, `created`, `updated`, `skipped` |
+ * | `imported` | before: none; after: `format`, `created`, `updated`, `skipped`, `failed` (2.17.0) |
  * | `exported` | before: none; after: `format`, `pages` |
  *
  * The space snapshot is the space after the change (for `deleted`, as it was before its row went; null when the

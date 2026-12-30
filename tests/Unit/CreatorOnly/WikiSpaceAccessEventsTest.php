@@ -6,7 +6,9 @@ namespace Nowo\WikiBundle\Tests\Unit\CreatorOnly;
 
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Nowo\WikiBundle\Dto\WikiImportReport;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceAccessChange;
@@ -19,6 +21,7 @@ use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiEventDeferral;
 use Nowo\WikiBundle\Space\WikiSpaceAccessChangeSubscriber;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEventsInterface;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleAction;
 use Nowo\WikiBundle\Space\WikiSpaceNotFoundException;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
@@ -31,6 +34,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 use function array_fill_keys;
 use function array_map;
+use function get_class_methods;
 use function range;
 use function str_pad;
 use function str_repeat;
@@ -131,11 +135,45 @@ final class WikiSpaceAccessEventsTest extends TestCase
         $this->events->recordExport($this->space, null, 'outline', 0);
 
         self::assertSame([WikiSpaceAccessChange::Imported, WikiSpaceAccessChange::Exported, WikiSpaceAccessChange::Exported], array_map(static fn (WikiSpaceAccessChangedEvent $e): WikiSpaceAccessChange => $e->change, $this->heard));
-        self::assertSame(['format' => 'outline', 'created' => 3, 'updated' => 1, 'skipped' => 2], $this->heard[0]->after);
+        self::assertSame(['format' => 'outline', 'created' => 3, 'updated' => 1, 'skipped' => 2, 'failed' => 0], $this->heard[0]->after);
         self::assertSame('u-1', $this->heard[0]->actorId());
         self::assertSame(['format' => 'notion', 'pages' => 7], $this->heard[1]->after);
         self::assertSame('u-2', $this->heard[1]->actorId());
         self::assertNull($this->heard[2]->actor);
+    }
+
+    /** 2.17.0: the report of the importer, with the documents that failed; an import where all failed is heard too. */
+    public function testTheReportOfAnImportIsReported(): void
+    {
+        $this->events->recordImportReport($this->space, new TestUser('u-1', 'one'), WikiInterchangeFormat::Auto, new WikiImportReport(3, 1, 2, 4));
+        $this->events->recordImportReport($this->space, null, WikiInterchangeFormat::Notion, new WikiImportReport(failed: 5));
+        $this->events->recordImportReport($this->space, null, WikiInterchangeFormat::Outline, new WikiImportReport());
+
+        self::assertSame(['format' => 'auto', 'created' => 3, 'updated' => 1, 'skipped' => 2, 'failed' => 4], $this->heard[0]->after);
+        self::assertSame(WikiSpaceAccessChange::Imported, $this->heard[0]->change);
+        self::assertSame([], $this->heard[0]->before);
+        self::assertSame('u-1', $this->heard[0]->actorId());
+        self::assertSame(['format' => 'notion', 'created' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 5], $this->heard[1]->after);
+        self::assertNull($this->heard[1]->actor);
+        self::assertSame(['format' => 'outline', 'created' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0], $this->heard[2]->after);
+    }
+
+    /** 2.17.0: no new method on the interface host applications implement. */
+    public function testTheInterfaceOfTheGrantChangesIsUnchanged(): void
+    {
+        self::assertSame(['recordGrantChange'], get_class_methods(WikiSpaceAccessEventsInterface::class));
+    }
+
+    public function testInsideAWikiScopeTheImportWaitsForTheEnd(): void
+    {
+        $deferral = new WikiEventDeferral();
+        $events   = new WikiSpaceAccessEvents($this->createStub(WikiSpaceRepositoryInterface::class), $this->dispatcher, $deferral);
+        $deferral->run(function () use ($events): void {
+            $events->recordImportReport($this->space, null, WikiInterchangeFormat::Outline, new WikiImportReport(1));
+            self::assertSame([], $this->heard);
+        });
+
+        self::assertCount(1, $this->heard);
     }
 
     public function testAnOwnerRecoveryIsAWarning(): void

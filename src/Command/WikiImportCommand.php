@@ -9,7 +9,7 @@ use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
 use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiAuthorResolver;
-use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
+use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -37,14 +37,14 @@ final class WikiImportCommand extends Command
      * @param WikiDocumentImporter $documentImporter importer that writes pages and revisions
      * @param WikiAuthorResolver $authorResolver resolves the {@code --author-id} user
      * @param bool $enabled whether import/export is enabled in configuration
-     * @param WikiSpaceAccessEvents|null $accessEvents 2.7: the `imported` access change event
+     * @param WikiSpaceImportEventsInterface|null $accessEvents 2.7: the `imported` access change event (2.17.0: through the interface)
      */
     public function __construct(
         private readonly WikiSpaceRepositoryInterface $spaceRepository,
         private readonly WikiDocumentImporter $documentImporter,
         private readonly WikiAuthorResolver $authorResolver,
         private readonly bool $enabled,
-        private readonly ?WikiSpaceAccessEvents $accessEvents = null,
+        private readonly ?WikiSpaceImportEventsInterface $accessEvents = null,
     ) {
         parent::__construct();
     }
@@ -112,7 +112,7 @@ final class WikiImportCommand extends Command
         );
 
         if (!(bool) $input->getOption('dry-run')) {
-            $this->accessEvents?->recordImport($space, $author, $format->value, $report->created, $report->updated, $report->skipped);
+            $this->accessEvents?->recordImportReport($space, $author, $format, $report);
         }
         $io->success(sprintf(
             'Import finished: %d created, %d updated, %d skipped, %d failed.',

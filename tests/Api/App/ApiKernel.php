@@ -24,6 +24,7 @@ use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Search\SearchKit\WikiPageSearchDefinition;
 use Nowo\WikiBundle\Search\SearchKit\WikiPageSearchKitProvider;
 use Nowo\WikiBundle\Search\SearchKit\WikiSearchKitAvailability;
+use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use Nowo\WikiBundle\Tests\Support\RecordingLogger;
 use Nowo\WikiBundle\Tests\Support\RecordingQuotaListener;
@@ -219,6 +220,8 @@ final class ApiKernel extends Kernel
                 $services->alias(WikiLinkTenantResolverInterface::class, 'app.search_tenants');
             }
         }
+        // 2.17.0: a host's decorator of the import events.
+        $services->set('app.import_events', ApiImportEvents::class)->decorate(WikiSpaceImportEventsInterface::class)->args([service('.inner')]);
         $services->set('app.quota', RecordingQuotaListener::class)->public()
             ->tag('kernel.event_listener', ['event' => WikiEvents::QUOTA_CHECK, 'method' => 'onCheck']);
         $container->extension('nowo_wiki', array_replace([
