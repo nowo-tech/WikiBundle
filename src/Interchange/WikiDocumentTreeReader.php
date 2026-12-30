@@ -10,11 +10,11 @@ use function array_filter;
 use function array_values;
 use function basename;
 use function count;
-use function glob;
 use function is_dir;
 use function is_file;
 use function is_string;
 use function scandir;
+use function str_ends_with;
 use function str_starts_with;
 use function strlen;
 
@@ -208,8 +208,14 @@ final readonly class WikiDocumentTreeReader
      */
     private function markdownFiles(string $directory, bool $atRoot): array
     {
-        // A directory named x.md is a folder, not an empty document (audit GV-I14).
-        $files = array_values(array_filter(glob($directory . '/*.md') ?: [], is_file(...)));
+        $files = [];
+        // 2.17.0: listed, not glob()bed: a folder name may hold the characters of a pattern ("[Draft] Notes").
+        foreach (@scandir($directory) ?: [] as $entry) {
+            // A directory named x.md is a folder, not an empty document (audit GV-I14).
+            if (!str_starts_with($entry, '.') && str_ends_with($entry, '.md') && is_file($directory . DIRECTORY_SEPARATOR . $entry)) {
+                $files[] = $directory . DIRECTORY_SEPARATOR . $entry;
+            }
+        }
 
         return $atRoot ? array_values(array_filter($files, fn (string $file): bool => !$this->isRootIndex($file))) : $files;
     }
