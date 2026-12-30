@@ -3,7 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
-  - [Notion exports and imports](#notion-exports-and-imports)
+  - [Exports and imports](#exports-and-imports)
   - [Import events](#import-events)
 - [To 2.16.0](#to-2160)
   - [Markdown conversion with league/html-to-markdown 5.2.8+](#markdown-conversion-with-leaguehtml-to-markdown-528)
@@ -186,15 +186,20 @@
 
 No configuration, route or schema change, no BC break. Composer: `league/html-to-markdown` `^5.2.11`.
 
-### Notion exports and imports
+### Exports and imports
 
 - **Export again any Notion backup of a wiki in which sibling pages share a title** (or have titles that differ only in
   case, in one of `<>:"/\|?*` or in Unicode form): an older archive may miss pages. Compare its number of page files with
   its index. Outline exports are not affected.
-- **Import Notion archives written by 2.16 or earlier with the format *Notion*, not *Auto-detect*** (`--format=notion`):
-  detected, their sub-pages come in at the top level; move the ones of an earlier import back under their parent.
-  Archives written from this version on keep their tree with both formats; *Notion* stays the surer choice for a wiki in
-  which a sub-page is titled like the slug of the page above it.
+- **Check the wikis you imported from an export of this bundle.** Until now some sub-pages came in at the top level (a
+  Notion archive read with *Auto-detect*) or were refused (an Outline archive in which a page comes before its parent).
+  Both are fixed, also for archives written by 2.16 or earlier. Importing again adds the pages that were refused but does
+  not move a page that exists: move those back under their parent.
+- *Auto-detect* takes a Notion export of this bundle for Outline when Markdown files of another kind were added to it:
+  choose the format *Notion* (`--format=notion`) for such an archive written by 2.16 or earlier.
+- In a Notion archive written by 2.16 or earlier whose only top-level page is titled like an export folder (`Export …`,
+  `Notion …`, `Part-1`), the pages right under that page still come in at the top level, with either format. Export the
+  wiki again, or move them.
 - Some Notion folder names change: a `-N` suffix for the later ones of equal names, titles cut to 252 bytes, and `_`
   before a name Windows reserves (`CON`, `NUL`, …; also in the Outline layout). Imports match pages by `wiki_slug`, so
   older exports still import. If you export to a directory you keep, use an empty one: folders with an old name are not

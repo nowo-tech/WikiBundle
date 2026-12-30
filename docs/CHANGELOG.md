@@ -406,9 +406,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page that cannot be written, or a file that cannot be added to the ZIP, now fails the export (`RuntimeException`);
   before, it was counted as exported.
 - A ZIP archive that fails half-way leaves no partial file, and an older archive at its target stays as it was.
-- Import: a Notion export of this bundle read with *Auto-detect* put its sub-pages at the top level, and so did one whose
-  only top-level page is titled like an export folder (`Export …`) for the pages right under it. Exports written from
-  this version on keep their tree.
+- Import: a Notion export of this bundle read with *Auto-detect* put its sub-pages at the top level; it keeps its tree
+  now, also when 2.16 or earlier wrote it. The pages right under an only top-level page titled like an export folder
+  (`Export …`) keep their parent in exports written from this version on.
+- Import: in an Outline archive, a sub-page that comes before its parent (`a-sub.md`, `z-top.md`) was put at the top level
+  or refused with "Parent … is not available". A document now waits for the parent its `wiki_parent` names; the others
+  keep their order.
 - Import: documents in a folder whose name has square brackets were left out without a message.
 - The temporary files of a bulk export whose request was killed are removed.
 

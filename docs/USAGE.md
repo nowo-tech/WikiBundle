@@ -110,6 +110,13 @@ the folder of their parent. Since 2.17.0 the names never collide:
 - Whole paths are not shortened: a deep tree of very long titles can pass the limit of the system that unpacks it (260
   characters on Windows by default). The Outline layout has no folders.
 
+**Reading an export back** gives the same pages, texts and parents in both layouts, with the format chosen or detected.
+The parent of a document is the page of the folder around its own or, without one, the page its `wiki_parent` names, wherever that
+document is in the archive (2.17.0). A cycle of parents is cut at its first document, whose parent counts as missing. When
+a page without `wiki_slug` gets another slug because its own is taken, a `wiki_parent` with the first slug does not find it.
+A page that exists already is never moved. *Auto-detect* picks Notion when more pages are named like their folder than
+have a `wiki_slug`, or when every page is named like its folder.
+
 An export is whole or fails: a page, the index or the archive that cannot be written is an exception, and no partial ZIP is
 left (an older one at the target stays).
 
