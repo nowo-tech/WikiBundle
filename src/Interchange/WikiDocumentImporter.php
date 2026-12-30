@@ -25,8 +25,11 @@ use Psr\Log\NullLogger;
 use Throwable;
 
 use function array_key_exists;
+use function array_pop;
+use function array_reverse;
 use function count;
 use function is_string;
+use function min;
 use function sprintf;
 
 /**
@@ -237,7 +240,7 @@ final readonly class WikiDocumentImporter
                 $slugMap[$existingPage->getSlug()] = $existingPage;
             }
 
-            foreach ($nodes as $node) {
+            foreach ($this->parentsFirst($nodes) as $node) {
                 try {
                     $this->importNode(
                         $space,
@@ -318,6 +321,95 @@ final readonly class WikiDocumentImporter
         }
 
         return $report;
+    }
+
+    /**
+     * 2.17.0: puts a document whose parent comes later in the same import right after it; the others keep their order.
+     *
+     * Only the documents decide the order, never the pages of the space. The parent of a document is the one
+     * {@see self::importNode()} looks for: the page of its folder or, without one, its `wiki_parent`. Documents with one
+     * slug are one page and keep their order: the later ones follow the first, and a sub-page follows them all. In a
+     * cycle of parents the first document keeps its place, so its parent is missing, as before.
+     *
+     * @param list<WikiDocumentNode> $nodes
+     *
+     * @return list<WikiDocumentNode>
+     */
+    private function parentsFirst(array $nodes): array
+    {
+        /** @var array<int, int> $after the document each document has to follow */
+        $after  = [];
+        $byPath = [];
+        $bySlug = [];
+        foreach ($nodes as $i => $node) {
+            $byPath[$node->relativePath] = $i;
+            $slug                        = $this->requestedSlug($node);
+            if ($slug === null) {
+                continue;
+            }
+            if (isset($bySlug[$slug])) {
+                $after[$i] = $bySlug[$slug];
+            }
+            $bySlug[$slug] = $i;
+        }
+        foreach ($nodes as $i => $node) {
+            if (isset($after[$i])) {
+                continue;
+            }
+            $parent = (string) $node->parentRelativePath !== '' ? $byPath[$node->parentRelativePath] ?? null : null;
+            $parent ??= $node->parentSlug !== null ? $bySlug[$node->parentSlug] ?? null : null;
+            if ($parent !== null) {
+                $after[$i] = $parent;
+            }
+        }
+
+        /** @var array<int, int> $seen the walk that met each document */
+        $seen = [];
+        foreach ($nodes as $start => $_) {
+            for ($i = $start; $i !== null && !isset($seen[$i]); $i = $after[$i] ?? null) {
+                $seen[$i] = $start;
+            }
+            if ($i === null || $seen[$i] !== $start) {
+                continue;
+            }
+            // This walk came back to $i: a cycle. Its first document waits for nobody.
+            $first = $i;
+            for ($next = $after[$i]; $next !== $i; $next = $after[$next]) {
+                $first = min($first, $next);
+            }
+            unset($after[$first]);
+        }
+
+        $ordered = [];
+        $done    = [];
+        $waiting = [];
+        foreach ($nodes as $i => $_) {
+            if (isset($after[$i]) && !isset($done[$after[$i]])) {
+                $waiting[$after[$i]][] = $i;
+
+                continue;
+            }
+            for ($stack = [$i]; $stack !== [];) {
+                $next        = array_pop($stack);
+                $done[$next] = true;
+                $ordered[]   = $nodes[$next];
+                foreach (array_reverse($waiting[$next] ?? []) as $child) {
+                    $stack[] = $child;
+                }
+            }
+        }
+
+        return $ordered;
+    }
+
+    /** The slug the import asks for a document, or null when its title gives none (the document is refused later). */
+    private function requestedSlug(WikiDocumentNode $node): ?string
+    {
+        try {
+            return $node->slug ?? $this->slugger->slugify($node->title ?? 'Untitled');
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

@@ -14,6 +14,7 @@ use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
 use Nowo\WikiBundle\Interchange\WikiDocumentImporter;
 use Nowo\WikiBundle\Interchange\WikiDocumentTreeReader;
+use Nowo\WikiBundle\Interchange\WikiExportIndexWriter;
 use Nowo\WikiBundle\Interchange\WikiFormatDetector;
 use Nowo\WikiBundle\Interchange\WikiFrontMatterParser;
 use Nowo\WikiBundle\Interchange\WikiMarkdownConverter;
@@ -36,14 +37,15 @@ use function count;
 use function dirname;
 use function file_put_contents;
 use function ksort;
+use function sprintf;
 use function str_repeat;
 use function sys_get_temp_dir;
 use function trim;
 use function uniqid;
 
 /**
- * 2.17.0: a Notion export read back gives the same wiki — every page, with its slug, title, text and parent — also when
- * sibling pages share a title and when the format of the archive is detected.
+ * 2.17.0: an export read back gives the same wiki — every page, with its slug, title, text and parent — in both layouts,
+ * also when sibling pages share a title, when a page comes before its parent and when the format is detected.
  */
 final class WikiExportImportRoundTripTest extends TestCase
 {
@@ -106,6 +108,8 @@ final class WikiExportImportRoundTripTest extends TestCase
     {
         yield 'Notion, as Notion' => [WikiInterchangeFormat::Notion, WikiInterchangeFormat::Notion];
         yield 'Notion, detected' => [WikiInterchangeFormat::Notion, WikiInterchangeFormat::Auto];
+        yield 'Outline, as Outline' => [WikiInterchangeFormat::Outline, WikiInterchangeFormat::Outline];
+        yield 'Outline, detected' => [WikiInterchangeFormat::Outline, WikiInterchangeFormat::Auto];
     }
 
     /** The only root folder of the export looks like the folder other tools wrap an export in, and is taken off. */
@@ -141,18 +145,241 @@ final class WikiExportImportRoundTripTest extends TestCase
         self::assertSame($before, $this->pagesOf($source));
     }
 
-    /** An export of 2.16 has no parent in the front matter of its Notion layout: its folders still give the tree. */
-    public function testAnOlderNotionExportIsReadAsBefore(): void
+    /** The folder of the sub-page has the name of the slug above it. */
+    #[DataProvider('formats')]
+    public function testASubPageTitledLikeTheSlugOfItsParentKeepsItsOwnSubPages(WikiInterchangeFormat $export, WikiInterchangeFormat $import): void
     {
-        foreach (['Guide/Guide.md' => ['Guide', 'guide'], 'Guide/Set up/Set up.md' => ['Set up', 'set-up'], 'Guide/Set up/First step/First step.md' => ['First step', 'first-step']] as $file => [$title, $slug]) {
-            (new Filesystem())->mkdir(dirname($this->dir . '/' . $file));
-            file_put_contents($this->dir . '/' . $file, "---\ntitle: '{$title}'\nwiki_slug: {$slug}\nwiki_parent: ''\n---\n\nText of {$slug}\n");
-        }
+        $source = $this->wiki(['setup' => ['setup', null], 'setup-2' => ['setup', 'setup'], 'deep' => ['Deep', 'setup-2']]);
         $target = $this->space('copy');
-        $report = $this->importer()->import($target, $this->dir, WikiInterchangeFormat::Notion, $this->author);
+        $this->importer()->import($target, $this->export($source, $export), $import, $this->author);
+
+        self::assertSame($this->pagesOf($source), $this->pagesOf($target));
+    }
+
+    /**
+     * An export of 2.16 has no parent in the front matter of its Notion layout: its folders give the tree, for a new wiki
+     * and for a sub-page that is missing from an existing one.
+     */
+    #[DataProvider('olderNotionImports')]
+    public function testAnOlderNotionExportKeepsItsTree(WikiInterchangeFormat $import): void
+    {
+        $files = ['README.md' => WikiExportIndexWriter::MARKER . "\n\n# Source\n"];
+        foreach (['Guide/Guide.md' => ['Guide', 'guide'], 'Guide/Set up/Set up.md' => ['Set up', 'set-up'], 'Guide/Set up/First step/First step.md' => ['First step', 'first-step']] as $file => [$title, $slug]) {
+            $files[$file] = "---\ntitle: '{$title}'\nwiki_slug: {$slug}\nwiki_parent: ''\n---\n\nText of {$slug}\n";
+        }
+        $this->files($files);
+        $target = $this->space('copy');
+        $report = $this->importer()->import($target, $this->dir, $import, $this->author);
 
         self::assertSame([3, 0], [$report->created, $report->failed]);
-        self::assertSame(['first-step' => 'set-up', 'guide' => null, 'set-up' => 'guide'], array_map(static fn (array $page): ?string => $page[1], $this->pagesOf($target)));
+        self::assertSame(['first-step' => 'set-up', 'guide' => null, 'set-up' => 'guide'], $this->parentsOf($target));
+
+        $partial = $this->space('partial');
+        $this->pages()->create($partial, 'Guide', 'Text', $this->author, null, 'guide', WikiPageRevision::FORMAT_MARKDOWN);
+        $report = $this->importer()->import($partial, $this->dir, $import, $this->author);
+        self::assertSame([2, 0], [$report->created, $report->failed]);
+        self::assertSame(['first-step' => 'set-up', 'guide' => null, 'set-up' => 'guide'], $this->parentsOf($partial));
+    }
+
+    /** @return iterable<string, array{WikiInterchangeFormat}> */
+    public static function olderNotionImports(): iterable
+    {
+        yield 'as Notion' => [WikiInterchangeFormat::Notion];
+        yield 'detected' => [WikiInterchangeFormat::Auto];
+    }
+
+    /**
+     * Three levels, each before the one above it; everybody's import and the one of a person who may read no page yet.
+     *
+     * @param array<string, true>|null $readable
+     */
+    #[DataProvider('imports')]
+    public function testDocumentsMayComeBeforeTheirParent(?array $readable): void
+    {
+        $this->files([
+            'a-leaf.md' => self::document('a-leaf', 'm-mid'),
+            'm-mid.md'  => self::document('m-mid', 'z-top'),
+            'z-top.md'  => self::document('z-top'),
+        ]);
+        $target = $this->space('copy');
+        $dry    = $this->importer()->import($target, $this->dir, WikiInterchangeFormat::Auto, $this->author, dryRun: true, readablePageIds: $readable);
+        self::assertSame([3, 0, []], [$dry->created, $dry->failed, $dry->messages]);
+        self::assertSame([], $this->pagesOf($target));
+
+        $report = $this->importer()->import($target, $this->dir, WikiInterchangeFormat::Auto, $this->author, readablePageIds: $readable);
+        self::assertSame([3, 0, []], [$report->created, $report->failed, $report->messages]);
+        self::assertSame(['a-leaf' => 'm-mid', 'm-mid' => 'z-top', 'z-top' => null], $this->parentsOf($target));
+    }
+
+    /** @return iterable<string, array{array<string, true>|null}> */
+    public static function imports(): iterable
+    {
+        yield 'every page' => [null];
+        yield 'only readable pages' => [[]];
+    }
+
+    public function testExistingPagesAreUpdatedWhereTheyAre(): void
+    {
+        $space = $this->space('copy');
+        $home  = $this->pages()->create($space, 'Home', 'Old', $this->author, null, 'home', WikiPageRevision::FORMAT_MARKDOWN);
+        $this->pages()->create($space, 'Middle', 'Old', $this->author, $home, 'm-mid', WikiPageRevision::FORMAT_MARKDOWN);
+        $this->files([
+            'a-leaf.md' => self::document('a-leaf', 'm-mid'),
+            'm-mid.md'  => self::document('m-mid', 'z-top'),
+            'z-top.md'  => self::document('z-top'),
+        ]);
+        $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author, true);
+
+        self::assertSame([2, 1, 0], [$report->created, $report->updated, $report->failed]);
+        self::assertSame(['a-leaf' => 'm-mid', 'home' => null, 'm-mid' => 'home', 'z-top' => null], $this->parentsOf($space));
+        self::assertSame('Text of m-mid', $this->pagesOf($space)['m-mid'][2]);
+    }
+
+    /** Only a document that comes before its parent moves: right behind the parent, next to its siblings. */
+    public function testTheOtherDocumentsKeepTheirOrder(): void
+    {
+        $space = $this->space('copy');
+        $files = [];
+        foreach (['a' => null, 'b' => 'x', 'c' => 'b', 'd' => 'x', 'e' => 'a', 'x' => null, 'y' => 'x', 'z' => null] as $slug => $parent) {
+            $this->pages()->create($space, $slug, 'Text', $this->author, null, $slug, WikiPageRevision::FORMAT_MARKDOWN);
+            $files[$slug . '.md'] = self::document($slug, $parent);
+        }
+        $this->files($files);
+        $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author);
+
+        self::assertSame(array_map(static fn (string $slug): string => 'Skipped existing page "' . $slug . '".', ['a', 'e', 'x', 'b', 'c', 'd', 'y', 'z']), $report->messages);
+    }
+
+    /** A cycle has no first page: the first document is treated like one whose parent is missing. */
+    public function testACycleOfParentsLosesNoDocument(): void
+    {
+        $this->files([
+            '0-under.md' => self::document('0-under', 'b'),
+            'a.md'       => self::document('a', 'c'),
+            'b.md'       => self::document('b', 'a'),
+            'c.md'       => self::document('c', 'b'),
+            'self.md'    => self::document('self', 'self'),
+        ]);
+        $all    = $this->space('all');
+        $report = $this->importer()->import($all, $this->dir, WikiInterchangeFormat::Outline, $this->author);
+        self::assertSame([5, 0], [$report->created, $report->failed]);
+        self::assertSame(['0-under' => 'b', 'a' => null, 'b' => 'a', 'c' => 'b', 'self' => null], $this->parentsOf($all));
+
+        $own    = $this->space('own');
+        $report = $this->importer()->import($own, $this->dir, WikiInterchangeFormat::Outline, $this->author, readablePageIds: []);
+        self::assertSame([0, 5], [$report->created, $report->failed]);
+        self::assertSame([
+            'a: Parent "c" is not available.',
+            'b: Parent "a" is not available.',
+            '0-under: Parent "b" is not available.',
+            'c: Parent "b" is not available.',
+            'self: Parent "self" is not available.',
+        ], $report->messages);
+    }
+
+    /** The report is the same whether the parent exists and may not be read, or does not exist. */
+    public function testAParentThatMayNotBeReadReadsLikeAMissingOne(): void
+    {
+        $this->files([
+            'a-one.md'   => self::document('a-one', 'secret'),
+            'b-two.md'   => self::document('b-two', 'a-one'),
+            'c-three.md' => self::document('c-three', 'z-top'),
+            'z-top.md'   => self::document('z-top'),
+        ]);
+        $reports = [];
+        foreach (['with', 'without'] as $name) {
+            $space = $this->space($name);
+            if ($name === 'with') {
+                $this->pages()->create($space, 'Secret', 'Text', $this->author, null, 'secret', WikiPageRevision::FORMAT_MARKDOWN);
+            }
+            $report         = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author, readablePageIds: []);
+            $reports[$name] = [$report->created, $report->failed, $report->messages];
+        }
+
+        self::assertSame([2, 2, ['a-one: Parent "secret" is not available.', 'b-two: Parent "a-one" is not available.']], $reports['with']);
+        self::assertSame($reports['with'], $reports['without']);
+    }
+
+    /** Two documents with one slug are one page: the first one makes it, wherever its parent is. */
+    public function testDocumentsWithOneSlugKeepTheirOrder(): void
+    {
+        $this->files([
+            'a.md' => "---\ntitle: First\nwiki_slug: twin\nwiki_parent: z-top\n---\nFirst text",
+            'b.md' => "---\ntitle: Second\nwiki_slug: twin\n---\nSecond text",
+            'c.md' => self::document('c', 'twin'),
+            'z.md' => self::document('z-top'),
+        ]);
+        $target = $this->space('copy');
+        $report = $this->importer()->import($target, $this->dir, WikiInterchangeFormat::Outline, $this->author);
+
+        self::assertSame([3, 1], [$report->created, $report->skipped]);
+        self::assertSame(['c' => 'twin', 'twin' => 'z-top', 'z-top' => null], $this->parentsOf($target));
+        self::assertSame(['First', 'z-top', 'First text'], $this->pagesOf($target)['twin']);
+    }
+
+    /** A page made under another slug, because its own is taken, is not the page a `wiki_parent` asks for. */
+    public function testASubPageOfARenamedPageIsTreatedLikeOneWithoutItsParent(): void
+    {
+        $this->files(['a-sub.md' => self::document('a-sub', 'notes'), 'notes.md' => "---\ntitle: Notes\n---\nText"]);
+        foreach (['all' => null, 'own' => []] as $name => $readable) {
+            $space = $this->space($name);
+            $taken = $this->pages()->create($space, 'Notes', 'Text', $this->author, null, 'notes', WikiPageRevision::FORMAT_MARKDOWN);
+            $this->pages()->archive($taken);
+            $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author, readablePageIds: $readable);
+            if ($readable === null) {
+                self::assertSame(['a-sub' => null, 'notes-2' => null], $this->parentsOf($space));
+            } else {
+                self::assertSame(['a-sub: Parent "notes" is not available.'], $report->messages);
+                self::assertSame(['notes-2' => null], $this->parentsOf($space));
+            }
+        }
+    }
+
+    /** The folder gives the parent first: a page that waits for its own parent takes its folder along. */
+    public function testThePagesOfAFolderFollowThePageOfTheFolder(): void
+    {
+        $this->files([
+            'A/A.md'           => self::document('a', 'z'),
+            'A/Sub/Sub.md'     => self::document('sub'),
+            'A/Sub/Low/Low.md' => self::document('low', 'z'),
+            'Z/Z.md'           => self::document('z'),
+        ]);
+        $target = $this->space('copy');
+        $this->importer()->import($target, $this->dir, WikiInterchangeFormat::Notion, $this->author);
+
+        self::assertSame(['a' => 'z', 'low' => 'sub', 'sub' => 'a', 'z' => null], $this->parentsOf($target));
+    }
+
+    public function testALongChainInReverseOrderAndATitleWithoutASlug(): void
+    {
+        $files = ['zz.md' => "---\ntitle: '???'\nwiki_parent: p0000\n---\nText"];
+        for ($i = 0; $i < 1500; ++$i) {
+            $files[sprintf('p%04d.md', $i)] = self::document(sprintf('p%04d', $i), $i < 1499 ? sprintf('p%04d', $i + 1) : null);
+        }
+        $this->files($files);
+        $report = $this->importer()->import($this->space('copy'), $this->dir, WikiInterchangeFormat::Outline, $this->author, dryRun: true, readablePageIds: []);
+
+        self::assertSame([1500, 1, ['zz: Slug cannot be empty.']], [$report->created, $report->failed, $report->messages]);
+    }
+
+    private static function document(string $slug, ?string $parent = null): string
+    {
+        return "---\ntitle: {$slug}\nwiki_slug: {$slug}\nwiki_parent: '{$parent}'\n---\n\nText of {$slug}\n";
+    }
+
+    /** @param array<string, string> $files path in the source directory => content */
+    private function files(array $files): void
+    {
+        foreach ($files as $file => $content) {
+            (new Filesystem())->mkdir(dirname($this->dir . '/' . $file));
+            file_put_contents($this->dir . '/' . $file, $content);
+        }
+    }
+
+    /** @return array<string, string|null> slug => slug of the parent */
+    private function parentsOf(WikiSpace $space): array
+    {
+        return array_map(static fn (array $page): ?string => $page[1], $this->pagesOf($space));
     }
 
     /**
