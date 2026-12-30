@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (Unreleased)](#added-unreleased)
+  - [Changed (Unreleased)](#changed-unreleased)
+  - [Deprecated (Unreleased)](#deprecated-unreleased)
+  - [Fixed (Unreleased)](#fixed-unreleased)
 - [[2.16.0] - 2026-12-29](#2160---2026-12-29)
   - [Changed (2.16.0, Unreleased)](#changed-2160-unreleased)
   - [Fixed (2.16.0, Unreleased)](#fixed-2160-unreleased)
@@ -19,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[2.14.1] - 2026-12-21](#2141---2026-12-21)
   - [Fixed](#fixed)
 - [[2.14.0] - 2026-12-19](#2140---2026-12-19)
-  - [Added (Unreleased)](#added-unreleased)
-  - [Changed (Unreleased)](#changed-unreleased)
+  - [Added (Unreleased)](#added-unreleased-1)
+  - [Changed (Unreleased)](#changed-unreleased-1)
 - [[2.13.0] - 2026-12-17](#2130---2026-12-17)
   - [Added (2.13.0, Unreleased)](#added-2130-unreleased)
   - [Changed (2.13.0, Unreleased)](#changed-2130-unreleased)
@@ -51,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Changed](#changed-1)
   - [Pre-tag audit ZHB](#pre-tag-audit-zhb)
 - [[2.3.0] - 2026-11-29](#230---2026-11-29)
-  - [Added (Unreleased)](#added-unreleased-1)
+  - [Added (Unreleased)](#added-unreleased-2)
 - [[2.2.0] - 2026-11-29](#220---2026-11-29)
   - [Added](#added-2)
   - [Changed](#changed-2)
@@ -373,6 +377,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+### Added (Unreleased)
+
+- `Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface::recordImportReport()` (public service): a host application
+  that runs `WikiDocumentImporter` itself reports the import, and the same `nowo_wiki.space.access_changed` event
+  (`imported`) is dispatched as from the wiki and from `wiki:import`, which use it too.
+  `WikiSpaceAccessEventsInterface` is unchanged.
+- The `imported` event says how many documents failed: `after` gains `failed`.
+- The Notion export writes the slug of the parent page in `wiki_parent`, as the Outline export does.
+
+### Changed (Unreleased)
+
+- `league/html-to-markdown` `^5.2.11`. `ext-mbstring` and `symfony/polyfill-intl-normalizer` are required directly
+  (both were already installed through other packages).
+
+### Deprecated (Unreleased)
+
+- `WikiSpaceAccessEvents::recordImport()` (internal): use `WikiSpaceImportEventsInterface::recordImportReport()`.
+
+### Fixed (Unreleased)
+
+- Notion export: sibling pages whose titles give one file name (the same title, or titles that differ only in case, in
+  replaced characters or in Unicode form) overwrote each other, and the export missed pages without saying so. Each page
+  now has its own folder: the later ones get the first free `-N` suffix, and links and the index follow.
+- Notion export: very long titles, and a sub-page titled like its parent's file (`Parent.md`), made the export fail.
+- Names that Windows reserves (`CON`, `NUL`, …) get a `_` prefix, in both layouts.
+- A page that cannot be written, or a file that cannot be added to the ZIP, now fails the export (`RuntimeException`);
+  before, it was counted as exported.
+- A ZIP archive that fails half-way leaves no partial file, and an older archive at its target stays as it was.
+- Import: a Notion export of this bundle read with *Auto-detect* put its sub-pages at the top level, and so did one whose
+  only top-level page is titled like an export folder (`Export …`) for the pages right under it. Exports written from
+  this version on keep their tree.
+- Import: documents in a folder whose name has square brackets were left out without a message.
+- The temporary files of a bulk export whose request was killed are removed.
 
 ## [2.16.0] - 2026-12-29
 

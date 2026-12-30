@@ -120,7 +120,7 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 
 ### Interchange & AI
 
-- **FR-IX-001**: Archive import/export pipeline (front matter, markdown, format detection).
+- **FR-IX-001**: Archive import/export pipeline (front matter, markdown, format detection). Every exported page has a file of its own, whatever the titles of its siblings (`WikiExportNames`), an export is whole or fails, and a Notion export is read back with the same pages and parents.
 - **FR-MD-001** (1.11): Markdown storage — `content_markdown` + `format`, the extensible league/commonmark renderer (`WikiMarkdownRenderer`, `WikiMarkdownExtensionInterface`), GFM task-list normalisation, page references (`WikiMarkdownReferenceExtractor`), `wiki:convert-markdown`.
 - **FR-MD-002** (1.13): Milkdown ↔ wiki bridge (`editor.type: milkdown`) — `MilkdownWikiMarkdownRenderer` (the Milkdown dialect under the `nowo_milkdown_editor.markdown` limits; viewer-neutral cache, per-viewer page view), `WikiMilkdownPageResolver`, icon placeholder + hydration after sanitizing, read-side rich content (`WikiMilkdownRichContent`, `nowo_wiki_rich_content_assets()`, `wiki.js`), references from the renderer's parser (pages, mentions), dialect HTML → Markdown converters, portable page links in exports, `MilkdownBridgePass` (fail closed).
 - **FR-MD-004** (1.13): co-editing of Milkdown pages over Mercure — `WikiCollabController` (token, state, update, awareness, compact; edit permission on every request, same-origin JSON, size and rate limits), `WikiCollabService`, the Yjs log store (`WikiCollabStateStoreInterface`, Doctrine default, client compaction), Mercure publisher / subscriber cookie, seeding and the "replacement wins" reset (`WikiCollabSaveListener`).
@@ -231,7 +231,7 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 
 ## Success Criteria
 
-- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (769/769 mapped, audited 2026-12-30 on 2.16.0; the co-located Vitest files `*.test.ts` map to FR-TEST-001).
+- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (771/771 mapped, audited 2026-12-30 after 2.16.0; the co-located Vitest files `*.test.ts` map to FR-TEST-001).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.

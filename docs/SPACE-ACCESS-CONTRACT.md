@@ -84,6 +84,7 @@ Through them, every surface of the bundle leaves the space out for everyone but 
 | `WikiCreatorOnlyVoter` (`security.voter`) | `isGranted('NOWO_WIKI_SPACE_VISIBLE', $spaceIdOrSnapshot)`; abstains on any other attribute or subject |
 | `WikiSpaceAccessModeInterface` | `isEnabled()`, `canChange($spaceId, $actor)`, `enableCreatorOnly()`, `disableCreatorOnly()` (optional `$expectedVersion`) |
 | `WikiSpaceAccessEventsInterface` | `recordGrantChange($change, $spaceId, $actor, $before, $after)`: the host reports its own grant changes (at most 32 values per side, names of 1 to 64 bytes, strings of at most 1024 bytes; audit ZJO-4) |
+| `WikiSpaceImportEventsInterface` (2.17.0) | `recordImportReport($space, $actor, $format, $report)`: a host application that runs `WikiDocumentImporter` itself reports the import, once and after it returned (not for a dry run); the wiki and `wiki:import` report through it too |
 | `WikiSpaceOperationsInterface::createSpaceFrom()` | `WikiNewSpace::$creatorId` (the creator: a `user_class` id), `$creatorOnly` (create closed) |
 | `WikiSpaceSnapshot` | `creatorId`, `creatorOnly`, `isVisibleToViewerId()` (with `WikiCreatorOnlyViewer::idOf()` only) |
 
@@ -112,7 +113,7 @@ logged on the `nowo_wiki` channel with ids only (`warning` for an owner recovery
 | `trashed`, `restored` | `nowo_wiki.page.trashed` / `nowo_wiki.trash.restored` of a space batch | `trashed` (after of `trashed`: also `trash_batch_id`, `pages`) |
 | `deleted` | `nowo_wiki.space.purged` | before: `exists`, `name`, `slug`; after: `exists`, `pages` |
 | `published`, `unpublished` | `nowo_wiki.space.published` / `.unpublished` | `published` |
-| `imported` | web UI import, `wiki:import` (not a dry run) | after: `format`, `created`, `updated`, `skipped` |
+| `imported` | web UI import, `wiki:import` (not a dry run), the host through `WikiSpaceImportEventsInterface::recordImportReport()` | after: `format` (as asked, it can be `auto`), `created`, `updated`, `skipped`, `failed` (2.17.0); also when every document failed |
 | `exported` | web UI export, `wiki:export` | after: `format`, `pages` |
 
 A host grant change of an unknown space (or a look-alike id) throws `WikiSpaceNotFoundException`; a `change` that is

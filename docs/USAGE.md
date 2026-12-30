@@ -97,6 +97,33 @@ bin/console wiki:export {spaceSlug} /path/to/output [--format=outline|notion] [-
 
 Every export holds a `README.md` index at its root (space title, export date, links to the exported pages); imports skip it.
 
+**Layout.** Outline: one `<slug>.md` per page. Notion: one folder per page with a document of the same name, sub-pages in
+the folder of their parent. Since 2.17.0 the names never collide:
+
+- Notion names come from the title, with `<>:"/\|?*` and control characters replaced by `-` and cut to 252 bytes. Of
+  sibling pages with one name (compared without case or Unicode form), the first by slug keeps it and the others get the
+  first free `-N` suffix: `Notes`, `Notes-1`, `Notes-2`.
+- A name Windows reserves (`CON`, `NUL`, `COM1`, …) gets a `_` prefix, in both layouts.
+- Names are given among the exported pages only, so one page can have another name in another person's export. The front
+  matter identifies it: `wiki_slug`, with `title` and `wiki_parent` (the slug of the parent, empty when the parent is not
+  in the export).
+- Whole paths are not shortened: a deep tree of very long titles can pass the limit of the system that unpacks it (260
+  characters on Windows by default). The Outline layout has no folders.
+
+An export is whole or fails: a page, the index or the archive that cannot be written is an exception, and no partial ZIP is
+left (an older one at the target stays).
+
+**From your own code.** A host application that runs `WikiDocumentImporter::import()` itself reports the import
+afterwards, so that `nowo_wiki.space.access_changed` listeners hear of it like of any other (2.17.0):
+
+```php
+$report = $importer->import($space, $path, WikiInterchangeFormat::Auto, $user);
+$importEvents->recordImportReport($space, $user, WikiInterchangeFormat::Auto, $report); // WikiSpaceImportEventsInterface
+```
+
+Call it once, not for a dry run. An import that throws half-way (a database error) keeps the pages it had created and is
+not announced.
+
 Configure limits and ACL in `nowo_wiki.import_export` and `nowo_wiki.security.roles.{import,export}`.
 
 ### JSON outline export (2.11.0)
