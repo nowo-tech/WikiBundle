@@ -49,10 +49,11 @@ final class MilkdownWikiReadViewTest extends TestCase
         self::assertStringContainsString('<sup id="nowo-fn-ref-' . $salt . '-1__2"><a class="nowo-md-footnote-ref" href="#nowo-fn-' . $salt . '-1" role="doc-noteref">1</a></sup>', $html);
         self::assertStringContainsString('<sup id="nowo-fn-ref-' . $salt . '-2"><a class="nowo-md-footnote-ref" href="#nowo-fn-' . $salt . '-2" role="doc-noteref">2</a></sup>', $html);
         self::assertStringContainsString('<div class="nowo-md-footnotes" role="doc-endnotes"><hr /><ol>', $html);
-        self::assertStringContainsString('<li class="nowo-md-footnote" id="nowo-fn-' . $salt . '-1" role="doc-endnote"><p>First <em>note</em>.', $html);
+        // league/commonmark 2.12.2 no longer writes the deprecated role="doc-endnote".
+        self::assertMatchesRegularExpression('#<li class="nowo-md-footnote" id="nowo-fn-' . $salt . '-1"(?: role="doc-endnote")?><p>First <em>note</em>\.#', $html);
         self::assertStringContainsString('<a class="nowo-md-footnote-backref" href="#nowo-fn-ref-' . $salt . '-1" role="doc-backlink">↩</a>', $html);
         self::assertStringContainsString('<a class="nowo-md-footnote-backref" href="#nowo-fn-ref-' . $salt . '-1__2" role="doc-backlink">↩</a>', $html);
-        self::assertStringContainsString('<li class="nowo-md-footnote" id="nowo-fn-' . $salt . '-2" role="doc-endnote"><p>Second.', $html);
+        self::assertMatchesRegularExpression('#<li class="nowo-md-footnote" id="nowo-fn-' . $salt . '-2"(?: role="doc-endnote")?><p>Second\.#', $html);
         self::assertStringNotContainsString('[^', $html);
         self::assertStringNotContainsString('big-note', $html);
 
