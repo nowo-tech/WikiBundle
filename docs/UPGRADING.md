@@ -89,7 +89,7 @@
 - [To 1.38.1](#to-1381)
 - [To 1.38.0](#to-1380)
 - [To 1.37.0](#to-1370)
-  - [High load (Beacon spec 239)](#high-load-beacon-spec-239)
+  - [High load (host application spec 239)](#high-load-host-application-spec-239)
   - [Optional: exact collation of the page link columns](#optional-exact-collation-of-the-page-link-columns)
 - [To 1.36.0](#to-1360)
 - [To 1.36.0](#to-1360-1)
@@ -1125,7 +1125,7 @@ you) or in the 2.0 bump.
 | The 17 removed interfaces ([Removed](#removed)) in `implements`, `#[AsAlias]`, `#[AsDecorator]`, `decorates:`, constructor types, service ids | the 1.36 twin |
 | `->user` on `WikiApiPrincipal`, `WikiQuotaCheckEvent`, `WikiEditorOptionsEvent` | `userRef()` (`userRef()->user()` gives back the object) |
 | `new WikiApiPrincipal($user, …)` in your API authenticator | still works with a deprecation notice (removed in 3.0): `WikiApiPrincipal::of(new WikiUserRef($user::class, $id, $user->getUserIdentifier(), $user->getRoles(), $user), …)`; keep the user object in the ref (an id-only `WikiUserRef::ofId()` answers 500 on every call, audit ZBL-3) |
-| `WikiSpaceOperationsInterface` injected into a service your space access checker also uses | a container cycle since 1.56 (your checker → your service → `WikiSpaceOperations` → `WikiSpaceLifecycle` → `WikiArchivedSpaceAccessChecker` → your checker): inject it with `#[Autowire(lazy: true)]` ([USAGE](USAGE.md#creating-and-erasing-spaces-by-id-155), Beacon) |
+| `WikiSpaceOperationsInterface` injected into a service your space access checker also uses | a container cycle since 1.56 (your checker → your service → `WikiSpaceOperations` → `WikiSpaceLifecycle` → `WikiArchivedSpaceAccessChecker` → your checker): inject it with `#[Autowire(lazy: true)]` ([USAGE](USAGE.md#creating-and-erasing-spaces-by-id-155), the host application) |
 | `implements WikiSpaceRepositoryInterface` / `implements WikiPageServiceInterface` | add `findByIds()` + `findByIdWithoutRefresh()` / `createInSpace()` |
 | `symfony/ux-icons`, `twig/twig` in your own lock | update them (ux-icons sanitizer advisories CVE-2026-133775..133779; the wiki renders editor-chosen page icons through `ux_icon()`); the bundle's locks are updated, yours are not (audit ZBL-4) |
 | `route_prefix`, `templates:` directly under `nowo_wiki`, `firewall`, `database.driver` / `platform`, `web_ui.css_framework`, `security.*_roles` | the key in [Removed](#removed) (each fails the build naming it) |
@@ -1762,7 +1762,7 @@ nowo_wiki:
    skipped after lock conflicts; run it again, or resume with `--after=<page id>`.
 3. With `recents.enabled`, schedule `bin/console wiki:recents:purge` (for example daily): visits older than
    `recents.retention_days` (90) are deleted in bounded batches.
-4. If your page view showed backlinks of its own in `wiki_page_after_body` (Beacon: `wiki_backlinks()` in
+4. If your page view showed backlinks of its own in `wiki_page_after_body` (the host application: `wiki_backlinks()` in
    `templates/wiki/manage/page_view.html.twig`), remove them, or override the new block `wiki_page_backlinks` with an
    empty block to keep yours.
 5. Favourites and visits are personal data. `wiki:comments:erase-user` now exports (`quick_access`) and erases them with
@@ -1770,7 +1770,7 @@ nowo_wiki:
    `nowo_wiki.comment.author_erased`; `wiki:quick-access:erase-user <id>` does only these rows. Both are always
    registered and act on every table that exists, whatever the switches.
 6. Lists show only pages of the **current tenant**: the tenant key of `LinkPicker\WikiLinkTenantResolverInterface`
-   (`tenant_paths` by default). A host with real tenants (Beacon: organisations) aliases it to its own resolver, as
+   (`tenant_paths` by default). A host with real tenants (the host application: organisations) aliases it to its own resolver, as
    for the link picker.
 7. A host template that overrides `manage/_sidebar.html.twig` should include `manage/_quick_access.html.twig`
    (variable `quick_access`) above the tree, as the bundle's template does.
@@ -1848,7 +1848,7 @@ composer update nowo-tech/wiki-bundle
 
 Nothing to change: the new SearchKit provider is off by default and registers nothing until you turn it on.
 
-**Optional — wiki pages in SearchKit's "search everywhere"** (Beacon KIT-85). With SearchKitBundle >= 1.8
+**Optional — wiki pages in SearchKit's "search everywhere"** (the host application KIT-85). With SearchKitBundle >= 1.8
 (`composer require nowo-tech/search-kit-bundle:^1.8`, PHP >= 8.3):
 
 ```yaml
@@ -1856,8 +1856,8 @@ nowo_wiki:
     search_kit_provider: true
 ```
 
-Then remove any host provider that searched the wiki tables itself (Beacon: `App\Search\Provider\WikiPageSearchProvider`;
-see [USAGE › SearchKit provider › Beacon](USAGE.md#beacon-replacing-wikipagesearchprovider)). Check, before you do:
+Then remove any host provider that searched the wiki tables itself (the host application: `App\Search\Provider\WikiPageSearchProvider`;
+see [USAGE › SearchKit provider › the host application](USAGE.md#the-host-application-replacing-wikipagesearchprovider)). Check, before you do:
 
 - **Who is the viewer.** SearchKit hands providers a user identifier only. By default the bundle loads it through
   `security.user_providers`; the loaded user must carry exactly that identifier. Set `search_kit_provider.viewer_resolver`
@@ -1875,7 +1875,7 @@ see [USAGE › SearchKit provider › Beacon](USAGE.md#beacon-replacing-wikipage
   the space with that slug (`scope: slug`).
 
 **Focus mode Pages drawer.** It now starts below the top bar and UiKit's focus bar, has a close button and a backdrop,
-and one Escape closes only the drawer. Remove a host workaround that moved the drawer (Beacon:
+and one Escape closes only the drawer. Remove a host workaround that moved the drawer (the host application:
 `assets/styles/_focus_mode.scss`); with a UiKit older than 2.57, or a top bar UiKit does not measure, set
 `--nowo-wiki-focus-drawer-top` on the shell. A host template that overrides `manage/_sidebar.html.twig` should add the
 close button (see the bundle's template).
@@ -2191,7 +2191,7 @@ From **1.36.0**:
 composer update nowo-tech/wiki-bundle
 ```
 
-### High load (Beacon spec 239)
+### High load (host application spec 239)
 
 ```bash
 composer update nowo-tech/wiki-bundle
@@ -2598,7 +2598,7 @@ From **1.30.0**:
 composer update nowo-tech/wiki-bundle
 ```
 
-Target **1.31.0** (Symfony Beacon wiki UX review). The new options are off by default (`web_ui.page_header.title:
+Target **1.31.0** (the host application wiki UX review). The new options are off by default (`web_ui.page_header.title:
 card`, `web_ui.page_meta: card`, `comments.layout: overlay`, `comments.thread_list: uikit`; with
 `page_header.tabs: toolbar` the edit form drops its back link and space intro and moves Reset collaboration into the
 "more" menu). See [USAGE › 1.31 additions](USAGE.md#131-additions). Changes that apply to everyone:
@@ -2691,7 +2691,7 @@ Every new layout option is **off by default**. Two default changes apply to ever
 1. **Wide content stays in the column.** The page view's main column no longer grows to its widest item: long code
    lines (also in the read-only Milkdown view of editors) and wide tables scroll sideways inside it. Drop host
    workarounds such as `.nowo-wiki-comments-view { min-width: 0 }` / `.nowo-wiki-comments-view .cm-editor { max-width:
-   100% }` (Beacon 1.148).
+   100% }` (the host application 1.148).
 2. **Tables are as wide as their content** instead of `width: 100%`, and each table of the page body is wrapped in a
    scroll box: `<div class="nowo-wiki-table-scroll" data-nowo-ui-scroll-region data-nowo-ui-scroll-label="Table">`
    (Twig filter `nowo_wiki_scroll_tables`, label `wiki.table_scroll`), added after sanitizing. The box scrolls
@@ -2707,7 +2707,7 @@ Host `page_view.html.twig` overrides that copy `nowo_ui_show_sections` keep work
 (rail, reading column, rendered-content marker): prefer the new blocks `wiki_page_body` / `wiki_page_after_body` and
 `wiki_sidebar`. Host overrides of `_page_tabs.html.twig` still render in the default (`stacked`) header.
 
-Optional — what to adopt (Beacon 1.149):
+Optional — what to adopt (the host application 1.149):
 
 ```yaml
 nowo_wiki:
@@ -2760,7 +2760,7 @@ composer update nowo-tech/wiki-bundle
 
 Nothing to do unless you use `editor.milkdown.file_cards: card` **and** your host answers previews (a
 `FilePreviewResolverInterface` of your own, or a `preview` template in `nowo_milkdown_editor.markdown.host_schemes`).
-Then `view="preview"` cards now show their preview frame on the page view and in comments (Symfony Beacon spec 212
+Then `view="preview"` cards now show their preview frame on the page view and in comments (host application spec 212
 block B). Before updating:
 
 - allow the preview origin in the page's CSP `frame-src` (`'self'` when same-origin); without it the browser blocks
@@ -2843,7 +2843,7 @@ SELECT c.conname FROM pg_constraint c
  WHERE c.conrelid = 'wiki_page_revisions'::regclass AND c.contype = 'f' AND a.attname = 'author_id';
 ```
 
-MySQL / MariaDB, user table `user` with `INT` ids (for example Symfony Beacon, whose name is the Doctrine default):
+MySQL / MariaDB, user table `user` with `INT` ids (for example the host application, whose name is the Doctrine default):
 
 ```sql
 ALTER TABLE wiki_page_revisions DROP FOREIGN KEY FK_6C9030C0F675F31B;
@@ -2983,7 +2983,7 @@ From **1.24.1**: `composer update nowo-tech/wiki-bundle`. Milkdown stays at **^1
 From **1.24.0**. Needs `nowo-tech/milkdown-editor-bundle` **^1.13**: `composer update nowo-tech/wiki-bundle nowo-tech/milkdown-editor-bundle`.
 Nothing changes until Milkdown's `host_url_patterns` is set, or `editor.milkdown.host_files` is `on`.
 
-**Hosts whose pages reference files by URL (Beacon):**
+**Hosts whose pages reference files by URL (the host application):**
 
 1. Declare the file URLs in Milkdown so they are host references:
 
@@ -2993,7 +2993,7 @@ Nothing changes until Milkdown's `host_url_patterns` is set, or `editor.milkdown
            host_schemes:
                beacon-file: { file: /files/{id}/original, image: /files/{id}/preview }
            host_url_patterns:
-               # Every variant Beacon's file route serves (FileDownloadController): a form no pattern covers stays a plain link.
+               # Every variant the host application's file route serves (FileDownloadController): a form no pattern covers stays a plain link.
                - { pattern: '^/files/(?<id>[0-9a-f-]{36})/(?:original|preview|thumb|s128|s64)$', scheme: beacon-file }   # url: written (default)
            # Absolute and protocol-relative URLs of these hosts (and of the request's host) are matched as their path, so
            # https://beacon.example.com/files/<uuid>/original pasted from the address bar, and its GFM autolink, are covered.
@@ -3213,7 +3213,7 @@ php bin/console assets:install
   `--nowo-dialog-width-md` / `--nowo-dialog-height-md` instead.
 - **Page tab icons:** the Page / Edit / History tabs now carry icons; set `nowo_wiki.web_ui.tab_icons.<tab>` to rename
   them or to `~` to drop one. A host that overrode `manage/_page_tabs.html.twig` only to add icons can remove its copy
-  (Symfony Beacon: drop its `_page_tabs` override once it requires this release).
+  (the host application: drop its `_page_tabs` override once it requires this release).
 - **Custom `WikiPageFactory` wiring:** the constructor has a new last argument `$tabIcons` (defaults to
   `WikiPageFactory::TAB_ICONS`); a host that builds the service by hand needs no change.
 
@@ -3312,7 +3312,7 @@ composer require nowo-tech/ui-kit-bundle:^2.26 nowo-tech/wiki-bundle:^1.16
 
   Until a revision is backfilled it is matched the 1.15 way (its Markdown or HTML). Searching for Markdown
   punctuation or tags (`**bold**`, `<strong>`) or for directive attributes (`bulb`, `type="info"`) no longer finds
-  pages. Hosts with their own `LIKE` on `content_markdown` (Beacon's `WikiPageSearchProvider`) should switch to
+  pages. Hosts with their own `LIKE` on `content_markdown` (the host application's `WikiPageSearchProvider`) should switch to
   `content_text`; `Nowo\WikiBundle\Search\WikiPlainText::fromMarkdown()` reduces Markdown the same way.
 - **Avatars.** Alias `Nowo\WikiBundle\Avatar\WikiUserAvatarResolverInterface` to your service to show pictures
   (history authors, comment authors). URLs must be `https://` without userinfo or a same-origin path starting with
@@ -3326,7 +3326,7 @@ composer require nowo-tech/ui-kit-bundle:^2.26 nowo-tech/wiki-bundle:^1.16
 > [!WARNING]
 > **Exhaustive `match` checkers fail with a 500.** `WikiAction` gains four cases (`ViewComments`, `Comment`,
 > `ResolveComment`, `ModerateComments`). A host `WikiSpaceAccessCheckerInterface` whose `isGranted()` uses an exhaustive
-> `match ($action)` without a `default` arm (Beacon's `BeaconWikiAccessChecker`) throws `UnhandledMatchError` as soon
+> `match ($action)` without a `default` arm (a host checker of that shape) throws `UnhandledMatchError` as soon
 > as comments are enabled — on every page view, since the page asks for `ViewComments`. Add the four cases (or a
 > `default => false` arm) **before** turning comments on. With comments off they are never asked.
 
@@ -3484,7 +3484,7 @@ From **1.14.0**, with co-editing enabled:
   ```
 
   `rate_limiter` stays required and keeps covering token, state, compaction and reset (and updates / presence when
-  their own limiter is not set). Beacon splits its `rate_limiter.yaml` the same way.
+  their own limiter is not set). The host application splits its `rate_limiter.yaml` the same way.
 - A custom `collaboration.store` keeps working. Implement `WikiCollabCountingStoreInterface` to get the one-write
   update path.
 

@@ -16,7 +16,7 @@
   - [Current tenant (1.46)](#current-tenant-146)
   - [Several current tenants (1.47)](#several-current-tenants-147)
   - [Host rules (1.46)](#host-rules-146)
-  - [Beacon: replacing WikiPageSearchProvider](#beacon-replacing-wikipagesearchprovider)
+  - [The host application: replacing WikiPageSearchProvider](#the-host-application-replacing-wikipagesearchprovider)
 - [Application integration](#application-integration)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Pagination and list limits (REQ-PERF-001)](#pagination-and-list-limits-req-perf-001)
@@ -60,7 +60,7 @@
 - [Comments (1.16)](#comments-116)
   - [Endpoints](#endpoints)
   - [Notifications](#notifications)
-  - [Beacon](#beacon)
+  - [The host application](#the-host-application)
 - [Browser console](#browser-console)
 
 ## Manage UI routes (defaults)
@@ -138,7 +138,7 @@ resumes where it stopped (the pages already imported are skipped).
 ## Import port (2.15)
 
 A programmatic import for a host job that brings pages of another system (ClickUp Docs, Notion, another wiki) into
-one space: `Nowo\WikiBundle\Import\WikiImportInterface` (Beacon spec 325). It is modelled on ChatKit's
+one space: `Nowo\WikiBundle\Import\WikiImportInterface` (host application spec 325). It is modelled on ChatKit's
 `ChatImportInterface` (spec 011). There is no HTTP route and no MCP tool: your job calls the port in process, page by
 page. Unlike the file import ([Import / export](#import--export)), each page carries the id it has in the source, so a
 re-run updates instead of duplicating.
@@ -505,9 +505,9 @@ final readonly class HideWikisOfDisabledProjects
 
 Without a listener the results are the wiki's own. Listeners must keep no state between calls (FrankenPHP worker mode).
 
-### Beacon: replacing WikiPageSearchProvider
+### The host application: replacing WikiPageSearchProvider
 
-Beacon's `App\Search\Provider\WikiPageSearchProvider` re-implements these rules. With WikiBundle 1.46 and SearchKit
+The host application's `App\Search\Provider\WikiPageSearchProvider` re-implements these rules. With WikiBundle 1.46 and SearchKit
 1.9 installed, `config/packages/nowo_wiki.yaml`:
 
 ```yaml
@@ -522,7 +522,7 @@ nowo_wiki:
 
 Then delete `src/Search/Provider/WikiPageSearchProvider.php` (and its `search.matched_page_text` / `search.see_all_wiki`
 messages if nothing else uses them) and point `tests/Functional/Search/TaskWikiSearchTest.php` at
-`Nowo\WikiBundle\Search\SearchKit\WikiPageSearchKitProvider`. What the wiki now decides, and what to keep in Beacon:
+`Nowo\WikiBundle\Search\SearchKit\WikiPageSearchKitProvider`. What the wiki now decides, and what to keep in the host application:
 
 - **Spaces** come from `ProjectWikiMembershipResolver` (the projects with `project.wiki.view`, the organizations with
   `organization.wiki.view`, the person's own wikis) and `BeaconWikiAccessChecker`'s `View` (a restricted wiki only with a
@@ -834,7 +834,7 @@ The trash and the version history print through it; both also keep the raw insta
 
 ## Space trash, retention per space, common trash page (2.4)
 
-With `trash.enabled`, deleting a space can be reversible like deleting a page (Beacon spec 274). Schema: see
+With `trash.enabled`, deleting a space can be reversible like deleting a page (host application spec 274). Schema: see
 [UPGRADING › To 2.4.0](UPGRADING.md#to-240).
 
 ```php
@@ -973,7 +973,7 @@ page. Every write goes through the wiki's own transaction runner and connection,
 only mode since 2.0). Your rows that pointed at a
 `WikiSpace` (grants, shares, a profile) keep a plain id column instead of a relation.
 
-**Container cycle with your space checker (Beacon).** `WikiSpaceOperationsInterface` depends on the space lifecycle
+**Container cycle with your space checker (the host application).** `WikiSpaceOperationsInterface` depends on the space lifecycle
 (`setSpaceIcon()`, 1.56), and the lifecycle on the space access checker, which the bundle wraps with
 `WikiArchivedSpaceAccessChecker` around your own checker. If your checker uses a service of yours that injects
 `WikiSpaceOperationsInterface`, the container has a cycle (your checker → your service → `WikiSpaceOperations` →
@@ -1001,7 +1001,7 @@ dashes, at most 120 characters — or, with `tenant_paths`, a slug of lowercase 
 a prefix of `space_icon`. The slug is unique per owner (exact owner id: `Team-a` and `team-a` are two owners): a taken
 slug is `WikiSlugTakenException`, also when another request created it at the same time (the unique key decides; no
 duplicate, no 500, your entity manager stays open and its pending changes are neither flushed nor dropped). Inside a
-transaction you opened, the insert joins it. Beacon's catalog (spec 209 FR-021):
+transaction you opened, the insert joins it. The host application's catalog (spec 209 FR-021):
 
 ```php
 use App\Wiki\Domain\ValueObject\WikiSlug;
@@ -1022,7 +1022,7 @@ final readonly class WikiCatalog
         // "slug taken" on the form, as WikiCreator::problem() does before.
         $spaceId = $this->wikiSpaces->createSpaceFrom(new WikiNewSpace(WikiSlug::compose($owner->scopeId(), $slugName), $name, $owner->scopeId(), icon: $icon));
         if (null !== $description && '' !== $description) {
-            $profile = new WikiSpaceProfile($spaceId); // Beacon's row: a plain space id column
+            $profile = new WikiSpaceProfile($spaceId); // The host application's row: a plain space id column
             $profile->setDescription($description);
             $this->entityManager->persist($profile);
             $this->entityManager->flush();
@@ -1074,7 +1074,7 @@ Since 1.55.1 (audit ZAP):
 Archiving the wiki's own space inside your transaction is not needed for that (your mark hides it, and the purge
 archives first). It is still possible — `archiveSpace($id)` joins a transaction you opened as a savepoint, in both
 entity manager modes, and rolls back with it — but its `SPACE_ARCHIVED` event is dispatched when the wiki's unit ends,
-before your commit: do not combine it with listeners that act on the archive. Beacon's eraser and the listener after
+before your commit: do not combine it with listeners that act on the archive. The host application's eraser and the listener after
 the commit:
 
 ```php
@@ -1083,14 +1083,14 @@ use Nowo\WikiBundle\Query\WikiSpaceCriteria;
 use Nowo\WikiBundle\Query\WikiSpaceQueryInterface;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 
-// UserKit runs the erasers in one transaction: Beacon's rows only.
+// UserKit runs the erasers in one transaction: the host application's rows only.
 final readonly class PersonalWikiEraser implements PersonalDataEraserInterface
 {
     public function erase(ErasureRequest $request): void
     {
         foreach ($this->spaceIds(PersonalWikiOwner::scopeIdOf($request->user)) as $spaceId) {
             $this->profiles->markArchived($spaceId);              // WikiSpaceProfile.archivedAt, by space id
-            $this->grants->deleteBySpaceId($spaceId);             // DQL on Beacon's WikiSpaceGrant / WikiSpaceShare
+            $this->grants->deleteBySpaceId($spaceId);             // DQL on the host application's WikiSpaceGrant / WikiSpaceShare
         }
     }
 }
@@ -1137,7 +1137,7 @@ Ids are matched byte for byte (a look-alike id answers null). **These reads deci
 the trash or in archived spaces and deleted comments too. Check the snapshot's `pageId` with your space checker
 (`ViewComments` on that page) or `WikiPageAccessInterface` before showing or sending anything. The snapshots carry no body, anchor or quoted text:
 render a comment for a reader with `WikiCommentService::renderBodyForNotification()`, which applies the reader's rights
-to the page links it holds. Without `comments.enabled` the comment reads answer null / an empty list. Beacon's comment
+to the page links it holds. Without `comments.enabled` the comment reads answer null / an empty list. The host application's comment
 notifications (spec 178 T064):
 
 ```php
@@ -1376,7 +1376,7 @@ remembered under the area `wiki`. In focus mode the page tree is not hidden: it 
 opened by the **Pages** button of the toolbar (Escape or a click outside closes it, the focus goes back to the button).
 With a UiKit without focus mode the wiki prints nothing for it.
 
-1.44 (Beacon focus-drawer request 2026-11-18):
+1.44 (the host application focus-drawer request 2026-11-18):
 
 - **Below the bars.** The drawer starts at `--nowo-wiki-focus-drawer-top`, else
   `var(--nowo-ui-top-offset, var(--nowo-ui-focus-bar-height, 0px))` (UiKit >= 2.57 sets them; an older UiKit gives
@@ -1437,7 +1437,7 @@ nowo_wiki:
 
 ## Member badges and write provenance
 
-Spec 234 (Beacon request; 1.34.0). Two host ports, both framework-free (plain PHP value
+Spec 234 (host application request; 1.34.0). Two host ports, both framework-free (plain PHP value
 objects, no Symfony, Doctrine or HTTP type: REQ-ARCH-001 rule 3) and both off by default: without them the history,
 the comments and the API render as before (the API answers carry the new fields as null).
 
@@ -1445,7 +1445,7 @@ the comments and the API render as before (the API answers carry the new fields 
 
 `Nowo\WikiBundle\Member\WikiMemberBadgeProviderInterface` puts a host-decided badge after a member's name: revision
 authors in the history timeline and comment authors in the comments panel (and in the comments JSON, as
-`author.badges`, only when there are some). Beacon uses it for an *Agent* pill on service accounts.
+`author.badges`, only when there are some). The host application uses it for an *Agent* pill on service accounts.
 
 - The bundle asks `badgesForMany(list<WikiMemberRef>)` **once per rendered list** (a history page, a thread) with the
   distinct members not seen yet, and memoises the answers for the request only (`WikiMemberBadges`: emptied at every
@@ -1814,7 +1814,7 @@ backlinks, related objects) — override one block instead of copying `nowo_ui_s
 
 #### 1.31 additions
 
-From the Symfony Beacon wiki UX review (content first, nothing repeated above the content). Every option is off by
+From the host application wiki UX review (content first, nothing repeated above the content). Every option is off by
 default; the fixes apply to everyone.
 
 - **Title in the card** (`web_ui.page_header.title: card`): the page view header never shows the title. A page that
@@ -1842,7 +1842,7 @@ default; the fixes apply to everyone.
 - **Read tokens for h4–h6 and callouts** (seamless swap): `--nowo-wiki-read-h4-size` (1em), `-h5-size` (0.875em),
   `-h6-size` (0.85em); `--nowo-wiki-read-callout-margin|padding|radius|gap|icon-size` for `.nowo-md-callout`.
 
-Beacon, everything on:
+The host application, everything on:
 
 ```yaml
 nowo_wiki:
@@ -1892,7 +1892,7 @@ Every option is off by default (the 1.32 edit form).
   pages of tenant routes (`tenant_paths`, e.g. `app_project_nowo_wiki_page_edit`) read "Project › Wiki › <title> ›
   Edit" instead of a generic "Page".
 
-Beacon (replaces a host `.wiki-edit-layout`):
+The host application (replaces a host `.wiki-edit-layout`):
 
 ```yaml
 nowo_wiki:
@@ -1941,12 +1941,12 @@ The reading text already had tokens, unchanged: `--nowo-wiki-read-font-size`, `-
 `--nowo-wiki-read-heading-margin`, `--nowo-wiki-read-block-margin` and the rest listed at the top of `wiki.css`; the
 toolbar clearance reads `--nowo-wiki-card-toolbar-width` / `--nowo-wiki-card-toolbar-inset`.
 
-Beacon-like example. It replaces the host rules that targeted `.nowo-wiki-page-card`, `.nowo-wiki-page-head` and the
+Host-like example. It replaces the host rules that targeted `.nowo-wiki-page-card`, `.nowo-wiki-page-head` and the
 title (the card frame itself, `.nowo-wiki-card-frame`, stays the host's own box):
 
 ```scss
 .beacon-wiki {
-  // The page card sits flat inside Beacon's content card: no frame of its own.
+  // The page card sits flat inside the host application's content card: no frame of its own.
   --nowo-wiki-page-card-border: 0;
   --nowo-wiki-page-card-radius: inherit;
   --nowo-wiki-page-card-bg: transparent;
@@ -1974,7 +1974,7 @@ title (the card frame itself, `.nowo-wiki-card-frame`, stays the host's own box)
 }
 ```
 
-Two Beacon rules stay outside the tokens because they depend on a sibling: the extra top padding of the body under a
+Two host rules stay outside the tokens because they depend on a sibling: the extra top padding of the body under a
 page head, and the footer line's own padding and dashed rule (`.nowo-wiki-page-card__footer`, a UiKit `card_footer`).
 
 ## Demo smoke (REQ-TEST-011)
@@ -2257,7 +2257,7 @@ comments. Nothing to wire: the wiki passes Milkdown's resolver alias (call it in
 names the space, page and API reach) and Milkdown's `file_preview_sandbox`. Allow the preview origin in your CSP
 `frame-src`. Turn it off with `editor.milkdown.file_previews: false` ([CONFIGURATION](CONFIGURATION.md)).
 
-**Page links in wiki pages** are resolved by `WikiMilkdownPageResolver` (one query per document, each space decided once): not archived, the general list gate, and `WikiAction::View` on the space, the page and each ancestor. Point `editor.milkdown.page_resolver` at your own service to change it (e.g. Beacon's resolver that also links issues and tasks).
+**Page links in wiki pages** are resolved by `WikiMilkdownPageResolver` (one query per document, each space decided once): not archived, the general list gate, and `WikiAction::View` on the space, the page and each ancestor. Point `editor.milkdown.page_resolver` at your own service to change it (e.g. the host application's resolver that also links issues and tasks).
 
 ### Embeds (2.13)
 
@@ -2327,7 +2327,7 @@ Every request checks a firewall-trusted user, `canEdit()` and `WikiAction::View`
 
 As a safety net, a log whose base revision is not the current one is dropped on the next token when it is empty or idle for `reset_after_idle` seconds. **Names:** co-editors see an opaque "Editor xxxx" label by default (1.13.1). Set `collaboration.show_names: true` to show each other's display name (`getDisplayName()` / `getName()` of your user class); a value equal to the login identifier or shaped like an e-mail address still falls back to the opaque label.
 
-Your own endpoints (e.g. Beacon routes) can call `WikiCollabService` directly — check the edit permission first, as `WikiCollabController` does. Replace the storage, the publisher or the cookie with `collaboration.store`, `publisher`, `subscriber_authorizer` (`WikiCollabStateStoreInterface`, `WikiCollabPublisherInterface`, `WikiCollabSubscriberAuthorizerInterface`).
+Your own endpoints (e.g. the host application routes) can call `WikiCollabService` directly — check the edit permission first, as `WikiCollabController` does. Replace the storage, the publisher or the cookie with `collaboration.store`, `publisher`, `subscriber_authorizer` (`WikiCollabStateStoreInterface`, `WikiCollabPublisherInterface`, `WikiCollabSubscriberAuthorizerInterface`).
 
 ### Conversion report (1.13)
 
@@ -2409,7 +2409,7 @@ in memory between requests (FrankenPHP worker mode).
 The sidebar sections are native disclosures (`<details open>`, `_quick_access.html.twig`), so they fold without
 JavaScript. Classes for theming: `.nowo-wiki-quick`, `.nowo-wiki-quick__summary`, `.nowo-wiki-quick__link` (the
 current page has `aria-current="page"`), `.nowo-wiki-backlinks`, `.nowo-wiki-backlinks__link`. A host that showed its own
-backlinks in `wiki_page_after_body` (Beacon: `wiki_backlinks()`) removes them when it turns `backlinks.enabled` on, or
+backlinks in `wiki_page_after_body` (the host application: `wiki_backlinks()`) removes them when it turns `backlinks.enabled` on, or
 overrides `wiki_page_backlinks` with an empty block to keep its own.
 
 **Concurrency.** The favourite toggle, the visit and the index are written through the wiki's runner on the connection
@@ -2509,9 +2509,9 @@ Events: `nowo_wiki.comment.created`, `.replied`, `.edited`, `.deleted`, `.resolv
 erasure. Show quotes with `WikiCommentService::visibleQuote($event->thread)` (blank once the text left the page),
 never `$event->thread->getQuote()`.
 
-### Beacon
+### The host application
 
-What a host such as symfony-beacon configures:
+What a host application configures:
 
 0. **Before enabling:** add the four new `WikiAction` cases to `BeaconWikiAccessChecker` (its exhaustive `match`
    would otherwise throw a 500 on every page view).
@@ -2599,7 +2599,7 @@ What a host such as symfony-beacon configures:
         // getKey(), supports() …
     }
     ```
-11. No Twig override is needed: the tab row, the toggle and the panel are UiKit partials themed by Beacon's UiKit
+11. No Twig override is needed: the tab row, the toggle and the panel are UiKit partials themed by the host application's UiKit
     theme (`tabs`, `side_panel`, `side_panel_toggle`, `side_panel_container`, `_avatar`); `nowo-wiki-*` classes are
     hooks only.
 

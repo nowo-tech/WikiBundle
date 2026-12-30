@@ -1,6 +1,6 @@
-# WikiBundle 1.16 — comments aside: contract for Beacon
+# WikiBundle 1.16 — comments aside: contract for the host application
 
-Status: **v1.1, 2026-11-03 — OK'd by Beacon** (answers in section 9). Owner: WikiBundle agent. Built after 1.15.
+Status: **v1.1, 2026-11-03 — OK'd by the host application** (answers in section 9). Owner: WikiBundle agent. Built after 1.15.
 Related: `.uic-work/milkdown-1.6/CONTRACT.md` (Milkdown 1.6 comments: anchor v1, JS API, thread component,
 endpoints 6.1, and the WikiBundle review in that file, which this contract builds on).
 
@@ -15,18 +15,18 @@ endpoints 6.1, and the WikiBundle review in that file, which this contract build
 - [6. Milkdown 1.6 component in the aside](#6-milkdown-16-component-in-the-aside)
 - [7. Storage (unchanged from the WikiBundle review)](#7-storage-unchanged-from-the-wikibundle-review)
 - [8. Events (PHP)](#8-events-php)
-- [9. Beacon's answers (2026-11-03, contract OK'd)](#9-beacons-answers-2026-11-03-contract-okd)
+- [9. The host application's answers (2026-11-03, contract OK'd)](#9-the-host-applications-answers-2026-11-03-contract-okd)
 - [Changelog of this contract](#changelog-of-this-contract)
 - [Addendum (2026-11-04): avatars in 1.16](#addendum-2026-11-04-avatars-in-116)
 - [Addendum (2026-11-04): search must ignore directive markers](#addendum-2026-11-04-search-must-ignore-directive-markers)
-- [Implementation note (1.16.0, after Beacon's PR review of 2026-11-04)](#implementation-note-1160-after-beacons-pr-review-of-2026-11-04)
+- [Implementation note (1.16.0, after the host application's PR review of 2026-11-04)](#implementation-note-1160-after-the-host-applications-pr-review-of-2026-11-04)
 
 ## 0. Principles
 
 - **Opt-in.** `nowo_wiki.comments.enabled: false` by default: no toggle, no aside, no routes, no tables. The one
   default change of 1.16 is the page tab row (B-Q1, section 1), listed in UPGRADING. Comments need `editor.type: milkdown` and `nowo-tech/milkdown-editor-bundle ^1.6` (anchors and
   thread component), like co-editing; the container refuses to build otherwise.
-- **UiKit markup only.** Every element below is UiKit markup and theme slots, so Beacon themes it with its UiKit theme
+- **UiKit markup only.** Every element below is UiKit markup and theme slots, so the host application themes it with its UiKit theme
   and needs **no Twig override**. Wiki-specific classes are only hooks (`nowo-wiki-*`), never required for layout.
 - **Default deny.** No comment right is granted unless the host's checker grants it (the 1.x legacy mapping grants
   nothing new).
@@ -103,12 +103,12 @@ illustrative; the UiKit contract is the reference.
 
 - Remembered **per user** (not per page) like the tree's fold state: `WikiPanelStatesInterface` (2.0; `WikiPanelStateStoreInterface` up to 1.x) with
   `isOpen(UserInterface, string $panel): bool` / `setOpen(…)`; default store = the session; `comments.state_store`
-  names a host service (Beacon: its user preferences store).
+  names a host service (the host application: its user preferences store).
 - The server renders the panel in the remembered state (no flash of the wrong state). The JS posts changes to
   `POST …/spaces/{spaceSlug}/panel-state` (same-origin JSON, CSRF per space, body `{ "panel": "comments", "open":
   bool }`, 204), the same pattern as the 1.14 tree state endpoint.
 - `?comments=1` / `?comments=0` overrides the stored state for that request (deep links from notifications open it).
-- **v1 store: the session** (B-Q4). `WikiPanelStatesInterface` is a stable public contract: Beacon will plug a
+- **v1 store: the session** (B-Q4). `WikiPanelStatesInterface` is a stable public contract: the host application will plug a
   database store in later through `comments.state_store`.
 
 ## 4. Rights (checker actions)
@@ -121,13 +121,13 @@ checker grants them (default deny):
 | `ViewComments` | see the toggle, the aside and the threads; `GET` endpoints | page (+ the page's read rule) |
 | `Comment` | create a thread (inline or page-level), reply, react, refresh an anchor (PATCH anchor) | page |
 | `ResolveComment` | resolve / reopen a thread | page |
-| `ModerateComments` | edit or delete **any** comment; delete a thread | page (Beacon may map it to `Manage`) |
+| `ModerateComments` | edit or delete **any** comment; delete a thread | page (the host application may map it to `Manage`) |
 
 - **Own comments:** an author may edit and delete their own comments with `Comment` alone (no moderation right).
 - Every check also applies the 1.13.2 read rule (View on the page and every ancestor): an unreadable page answers 404
   everywhere; a missing right answers 403.
 - D-W8 (decided): readers with a comment right may comment. **`ViewComments` is a separate right in the bundle**
-  (B-Q3). Beacon maps `ViewComments` → its View permission, `Comment` → Edit, `ResolveComment` and
+  (B-Q3). The host application maps `ViewComments` → its View permission, `Comment` → Edit, `ResolveComment` and
   `ModerateComments` → manage.
 
 ## 5. Endpoints
@@ -149,7 +149,7 @@ comment Markdown ≤ 10 000 characters, a host rate limiter (`comments.rate_limi
 | `PUT` / `DELETE /comments/{cid}/reactions/{emoji}` | Comment | `Thread` |
 
 Shapes as in the Milkdown contract 6.1 (v1.2: `updatedAt`, `resolvedBy` / `resolvedAt`, deleted comments,
-host-chosen `author.name` with the 1.15 author-label policy, `truncated`). Status codes: 403 right / CSRF, 404 page or
+Host-chosen `author.name` with the 1.15 author-label policy, `truncated`). Status codes: 403 right / CSRF, 404 page or
 thread not visible, 409 stale anchor, 413 body too large, 422 malformed, 429 rate limit.
 
 **No-JS fallback (page-level only):** `GET …/comments` (HTML list inside the aside) and `POST …/comments/new` (form
@@ -183,17 +183,17 @@ is purged); excluded from exports, AI context and search for users without `View
 ## 8. Events (PHP)
 
 `nowo_wiki.comment.created` / `.replied` / `.edited` / `.deleted` / `.resolved` / `.reopened` (`WikiCommentEvent`:
-`page`, `thread`, `comment`, `actor`, `mentions`): Beacon builds notifications from them (in-app, e-mail); bodies are
+`page`, `thread`, `comment`, `actor`, `mentions`): the host application builds notifications from them (in-app, e-mail); bodies are
 never in the event, only ids and the per-viewer rendered text on demand.
 
-## 9. Beacon's answers (2026-11-03, contract OK'd)
+## 9. The host application's answers (2026-11-03, contract OK'd)
 
 - **B-Q1 tab row:** always present from 1.16; the comments toggle only with `comments.enabled` and `ViewComments`
   (no button, no count otherwise).
 - **B-Q2 side panel:** approved as a generic UiKit component (left / right, inline on desktop, overlay drawer at
-  ≤ 767 px, focus in / back, Escape, no focus trap inline, `aria-controls` / `aria-expanded`). Beacon OKs the UiKit
+  ≤ 767 px, focus in / back, Escape, no focus trap inline, `aria-controls` / `aria-expanded`). The host application OKs the UiKit
   markup (`.uic-work/uikit-2.25/CONTRACT.md`) before that PR; the interim WikiBundle partial uses the same classes.
-- **B-Q3 rights:** `ViewComments` is separate in the bundle; Beacon maps ViewComments → View, Comment → Edit,
+- **B-Q3 rights:** `ViewComments` is separate in the bundle; the host application maps ViewComments → View, Comment → Edit,
   ResolveComment and ModerateComments → manage.
 - **B-Q4 state:** the session in v1; `WikiPanelStatesInterface` stays stable for a later DB store.
 - **B-Q5 toggle:** icon button `tabler:message-circle`, visible count badge also in the accessible name; no default
@@ -203,11 +203,11 @@ never in the event, only ids and the per-viewer rendered text on demand.
 ## Changelog of this contract
 
 - v1 draft, 2026-11-03.
-- v1.1, 2026-11-03: Beacon's answers (section 9) folded in; contract OK'd.
+- v1.1, 2026-11-03: the host application's answers (section 9) folded in; contract OK'd.
 
 ## Addendum (2026-11-04): avatars in 1.16
 
-Avatar contract v1.1 (`.uic-work/avatars/CONTRACT.md` §8–§12) is approved by Beacon. WikiBundle 1.16.0 adds
+Avatar contract v1.1 (`.uic-work/avatars/CONTRACT.md` §8–§12) is approved by the host application. WikiBundle 1.16.0 adds
 `WikiUserAvatarSourceInterface` (keyed by `WikiAvatarKey`, size 32; a Null default by alias). It covers the author in the
 page table and history, plus comment `author` / `resolvedBy.avatarUrl`, rendered through UiKit `_avatar` (UiKit ^2.26).
 **Privacy:** where the name is hidden (`history.show_names` / `collab.show_names` false, or the name fails
@@ -222,11 +222,11 @@ Milkdown 1.7 adds callout icons (`:::callout{icon="bulb" type="info"}`). `WikiSe
 1.16 must match on plain text instead: a stored plain-text column derived from the rendered HTML (`plainText()`, which
 excerpts already use), with a backfill command. Add tests showing that `bulb` does not match a page whose only
 occurrence is the callout attribute.
-Beacon (2026-11-04) prefers a **`contentText` column on the revision**, filled on save, with a
-`wiki:search:backfill-text` command, so that hosts can filter in SQL. Beacon's `WikiPageSearchProvider` will switch its
+The host application (2026-11-04) prefers a **`contentText` column on the revision**, filled on save, with a
+`wiki:search:backfill-text` command, so that hosts can filter in SQL. The host application's `WikiPageSearchProvider` will switch its
 `LIKE` to that column. Also expose `WikiPlainText::fromMarkdown()` for reuse. Document the column as public API.
 
-## Implementation note (1.16.0, after Beacon's PR review of 2026-11-04)
+## Implementation note (1.16.0, after the host application's PR review of 2026-11-04)
 
 Section 6 is narrowed for the read view: by default only viewers who may edit the page get the read-only
 `nowo_milkdown_view()` mount (which needs the Markdown source); other viewers with `ViewComments` keep the

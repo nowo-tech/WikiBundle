@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/2.4.0-space-trash`
 **Created**: 2026-12-02
 **Status**: Implemented for 2.4.0
-**Input**: Beacon request WK-TRASH (spec 274 block B / C): deleting a wiki must be reversible like deleting a page,
+**Input**: host application request WK-TRASH (spec 274 block B / C): deleting a wiki must be reversible like deleting a page,
 the retention must be chosen per project / organisation, and the trash must be reachable from the REST API (MCP).
 
 **Related docs**: [`docs/USAGE.md`](../../docs/USAGE.md#space-trash-24),

@@ -10,12 +10,12 @@ editing with handle, block menu, right-click and slash menus, inline comments, e
 and structured databases (schema pages, properties, table, board, calendar and timeline views, relations, rollups and
 formulas). The constraints do not move: **Markdown revisions stay the source of truth**, every page, title, count and
 excerpt is filtered **per viewer**, the server render and the exports read the same dialect as the editor,
-accessibility (WCAG 2.2 AA) and a strict nonce CSP hold for every new view, and the host (symfony-beacon) owns users,
+accessibility (WCAG 2.2 AA) and a strict nonce CSP hold for every new view, and the host (the host application) owns users,
 notifications and storage.
 
 The editor side (blocks, marks, menus, embeds, the database block) is planned in the
 [MilkdownEditorBundle roadmap](https://github.com/nowo-tech/MilkdownEditorBundle/blob/main/docs/ROADMAP.md). Items
-marked **E** below need that bundle; items marked **W + E** need both. Task ids (T0xx) refer to symfony-beacon
+marked **E** below need that bundle; items marked **W + E** need both. Task ids (T0xx) refer to the host application
 `specs/178-wiki/tasks.md`.
 
 ## Table of contents
@@ -38,7 +38,7 @@ marked **E** below need that bundle; items marked **W + E** need both. Task ids 
 - [Decided](#decided)
 - [Open decisions](#open-decisions)
 - [Links](#links)
-- [Requested for CrmKit (Beacon spec 254, 2026-11-23)](#requested-for-crmkit-beacon-spec-254-2026-11-23)
+- [Requested for CrmKit (host application spec 254, 2026-11-23)](#requested-for-crmkit-host-application-spec-254-2026-11-23)
 
 ## Ground rules
 
@@ -52,11 +52,11 @@ marked **E** below need that bundle; items marked **W + E** need both. Task ids 
 4. **One render.** The server render, the reader's Markdown, the REST API and every export go through the same dialect
    and the same per-viewer resolvers as the editor.
 5. **UiKit for UI primitives.** Reusable widgets (tree, board, calendar, gallery, timeline) go to UiKitBundle so other
-   bundles reuse them; existing UiKit output stays byte-identical and needs Beacon's OK before release.
+   bundles reuse them; existing UiKit output stays byte-identical and needs the host application's OK before release.
 6. **Runtime.** Every feature works in FrankenPHP worker mode with the kernel reset off, holds under concurrent writes
    (REQ-RUNTIME-003) and runs on both standard Symfony and DDD hosts (standard by default, DDD opt-in).
 7. **Who builds it.** **W** = WikiBundle, **E** = MilkdownEditorBundle, **U** = UiKitBundle, **S** = StorageKitBundle,
-   **SK** = SearchKitBundle, **H** = host (symfony-beacon).
+   **SK** = SearchKitBundle, **H** = host (the host application).
 
 ## Where we are (1.44.0)
 
@@ -401,13 +401,13 @@ format names. Recommended answers are the defaults until the owner decides.
 - [MilkdownEditorBundle roadmap](https://github.com/nowo-tech/MilkdownEditorBundle/blob/main/docs/ROADMAP.md)
 - [Usage](USAGE.md) · [Configuration](CONFIGURATION.md) · [API](API.md) · [Security](SECURITY.md) ·
   [Changelog](CHANGELOG.md)
-- symfony-beacon `specs/178-wiki/tasks.md` (T044–T069), `specs/183-images-object-storage/spec.md`
+- The host application `specs/178-wiki/tasks.md` (T044–T069), `specs/183-images-object-storage/spec.md`
 - [SearchKitBundle](https://github.com/nowo-tech/SearchKitBundle) · [UiKitBundle](https://github.com/nowo-tech/UiKitBundle)
   · [StorageKitBundle](https://github.com/nowo-tech/StorageKitBundle)
 
-## Requested for CrmKit (Beacon spec 254, 2026-11-23)
+## Requested for CrmKit (host application spec 254, 2026-11-23)
 
-Beacon spec 254 "CRM HubSpot parity" (owner decision D-20261123-11) and the owner's reuse rule of 2026-11-23 ("if a
+host application spec 254 "CRM HubSpot parity" (owner decision D-20261123-11) and the owner's reuse rule of 2026-11-23 ("if a
 nowo bundle already does, or nearly does, a CRM capability, use it or extend it") send these pieces here instead of
 building CRM-only copies in CrmKitBundle. Each piece is opt-in, generic (no CRM dependency) and gets its own contract
 revision before it is built. Versions are planned next minors and move if this bundle releases something else first.

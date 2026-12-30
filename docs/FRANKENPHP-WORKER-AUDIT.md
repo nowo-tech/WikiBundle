@@ -157,7 +157,7 @@ Good patterns observed: all services are `final readonly` or have no properties;
   keyed by that object: a membership revoked in the database (team left, space moved to another owner) kept granting
   the space in that worker until it restarted. This matters wherever the checker is the gate (a host locator that finds
   spaces by slug, links and search across spaces, the REST API guard) with the default checker; hosts with their own
-  `WikiSpaceAccessPolicyInterface` (e.g. Beacon) do not use it. Avatar URLs stayed stale after a change, and the memos
+  `WikiSpaceAccessPolicyInterface` (e.g. the host application) do not use it. Avatar URLs stayed stale after a change, and the memos
   grew up to their bounds.
 - **Status:** Resolved in 1.29.1.
   - `Service\WikiRequestBoundaryResetter` (registered by `WikiExtension`, `kernel.event_subscriber`) empties the five

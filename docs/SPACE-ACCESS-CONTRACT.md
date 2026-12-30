@@ -1,6 +1,6 @@
 # WikiBundle 2.7 — creator-only spaces and access events: contract for hosts
 
-Status: **v1.0, 2026-12-14** — built for Beacon's request WK-CREATOR-ONLY (restricted wikis only their creator can
+Status: **v1.0, 2026-12-14** — built for the host application's request WK-CREATOR-ONLY (restricted wikis only their creator can
 open). Owner: WikiBundle agent. Spec: [`specs/007-creator-only`](../specs/007-creator-only/spec.md).
 
 ## Table of contents
@@ -159,7 +159,7 @@ Accepted by the owner on 2026-12-14, all seven as recommended in PR #217:
 1. A trusted call without a person (`actor: null`) may still **delete** a creator-only space (erasure, retention);
    every other change without a person answers *not found*.
 2. `WikiSpaceQuery::usage()` still counts creator-only spaces (quotas); `WikiSpaceQuery` / `WikiPageQuery` stay
-   host-trusted, with the opt-in `WikiSpaceCriteria::$visibleTo`.
+   Host-trusted, with the opt-in `WikiSpaceCriteria::$visibleTo`.
 3. Console `wiki:export` / `wiki:import` refuse creator-only spaces outright (no operator override).
 4. A creator-only space cannot be published; closing a space unpublishes it.
 5. Access events are dispatched for every space; the host filters its restricted ones.
