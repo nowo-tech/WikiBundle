@@ -525,7 +525,7 @@ messages if nothing else uses them) and point `tests/Functional/Search/TaskWikiS
 `Nowo\WikiBundle\Search\SearchKit\WikiPageSearchKitProvider`. What the wiki now decides, and what to keep in the host application:
 
 - **Spaces** come from `ProjectWikiMembershipResolver` (the projects with `project.wiki.view`, the organizations with
-  `organization.wiki.view`, the person's own wikis) and `BeaconWikiAccessChecker`'s `View` (a restricted wiki only with a
+  `organization.wiki.view`, the person's own wikis) and the `View` of the host application's checker (a restricted wiki only with a
   grant). One difference: the checker lets the owner's managers read an **archived wiki**, which the old provider left out
   of the search (`WikiCatalog::listedOnly()`); keep that with a `space_access_resolver` (or `space_reach` port) that leaves
   archived wikis out of the listed spaces, or accept that managers find them. The **general wiki** (`general`, `product.wiki`) is not among those owner ids today: add `general` to
@@ -2513,7 +2513,7 @@ never `$event->thread->getQuote()`.
 
 What a host application configures:
 
-0. **Before enabling:** add the four new `WikiAction` cases to `BeaconWikiAccessChecker` (its exhaustive `match`
+0. **Before enabling:** add the four new `WikiAction` cases to your space access checker (an exhaustive `match`
    would otherwise throw a 500 on every page view).
 1. `nowo_wiki.comments: {enabled: true, rate_limiter: limiter.wiki_comments}` and the rate limiter (per user, across
    pages); `editor.type:
