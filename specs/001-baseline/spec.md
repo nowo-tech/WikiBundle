@@ -164,6 +164,11 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 - **FR-SECTION-001** (1.40): Stable heading ids in the Milkdown editor, explicit ids (`## Title {#setup}` renders `nowo-h-setup`), "Link to this section" on every heading and section labels (`Title > Section text`).
 - **FR-LINKPICK-001** (1.40, `editor.milkdown.link_picker`, opt-in): the Milkdown link picker: page and section search inside the same tenant only (`WikiLinkPickerController`, `WikiLinkPickerService`, tenant resolver port).
 
+### Releases 2.2 and 2.3
+
+- **FR-RID-001 – FR-RID-007** (2.2, [`specs/004-request-id`](../004-request-id/spec.md)): the error answers of the API carry the request id from the `nowo-tech/correlation-contract` provider; the bundle registers no provider and reads no inbound header.
+- **FR-PUB-001 – FR-PUB-015** (2.3, [`specs/005-published-spaces`](../005-published-spaces/spec.md)): opt-in, read-only published spaces and pages, off by default; anything not published answers 404 and private links and attachments are removed.
+
 ### Releases 2.4 to 2.13
 
 - **FR-TRASH-002** (2.4 to 2.6, `trash.enabled`, [`specs/006-space-trash`](../006-space-trash/spec.md)): space trash with retention per space (`WikiTrashRetentionInterface`, default `WikiConfiguredTrashRetention`), deletions as batches (`WikiTrashBatch`, `WikiTrashKind`, `WikiTrashTakeRule`: the page and its whole sub-tree, each page the actor may see and delete, else `WikiTrashSubTreeRefusedException`), a restore a host listener may refuse (`WikiTrashRestoreCheckEvent`, `WikiTrashRestoreRefusedException`), erasure of the actor (`WikiTrashErasureListener`), the REST API trash entries (`WikiApiTrashEntry`, never who deleted) and the opt-in list filter (`trash.filters`, `WikiTrashFilterType`).
@@ -202,9 +207,31 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 - **FR-ARCH-004** (2.0, REQ-ARCH-001 rules 1, 3 and 6): the 1.x deprecations are removed: private entity manager only, the 17 Symfony-typed host ports become `@internal` `Port\Internal\` interfaces (hosts implement the 1.36 twins; `WikiRemovedPortsPass` and `WikiPortsPass` fail the build on any trace of a removed interface), the `$user` members are private, the 1.6 / 1.10 configuration keys fail the build with their replacement, and the pre-1.10 layout bridge is gone. See `docs/UPGRADING.md` "To 2.0.0".
 - **FR-PRIV-001** (2.0.1, Beacon 207 T030 DATA-WIKI-COLLAB-SEEDEDBY): the co-editing seed claim (`seeded_by`) stores `h1:` + HMAC-SHA256 of the user identifier under a subkey of `kernel.secret` (`WikiCollabSeedClaimant`), plus `#<tab id>`, never the identifier; only equality is used. The wiki's person erasure and export cover it (`WikiCollabSeedClaims`: `wiki:comments:erase-user`, `WikiCommentService::exportAuthorData()` key `collab_seed_claims` as `seeded_by: you`, `WikiCollabSeedClaimErasureListener` on `COMMENT_AUTHOR_ERASED`), matching the hash and, until the clean-up ran, the raw identifier, byte for byte. `wiki:collab:seed-claims:clear` clears the raw identifiers 2.0.0 stored (keyset batches, one transaction each, write by primary key only while the value is unchanged).
 
+### Releases 2.14 to 2.16
+
+- **FR-DIALOG-002** (2.14): the Import & export dialog is host-overridable: `web_ui.templates.import_export_form`, `web_ui.import_export_dialog.actions_order` (`primary_first` default, `cancel_first`) and `register_modal` (default `true`; `false` keeps the dialog out of `nowo_ui_modals`). Access and import / export rights are checked as before.
+- **FR-API-006** (2.14.1): the client API and the wiki API recognise a request by the matched route and, without one, by the path decoded once, so a percent-encoded path gets the API's own answer.
+- **FR-IMPORT-001** (2.15, `import_api.enabled`, off by default): the in-process import port `Import\WikiImportInterface` (`begin`, `upsertPage`, `attachFile`, `finish`, `resolve`) with its value objects (`Import\Model\*`), implemented by `Import\WikiImporter`, stateless. `finish()` dispatches `nowo_wiki.import.finished` once per call; an import dispatches no page saved, page created or attachment uploaded event.
+- **FR-IMPORT-002** (2.15): upserts are idempotent by `(space, source, external id)` through the `WikiImportRef` entity (`<prefix>_import_refs`, XML mapping twin); an older source time writes nothing, pages archived or in the trash are skipped, and late parents are placed by `finish()` without cycles or going deeper than `tree.max_depth`.
+- **FR-IMPORT-003** (2.15): the host policy `Import\WikiImportPolicyInterface` is asked on every call and `DenyingWikiImportPolicy` refuses everything when none is set; the creator-only rule applies and archived, trashed or purging spaces are read-only.
+- **FR-IMPORT-004** (2.15): imported content is untrusted input: the Markdown takes the same normalisation and sanitising path as a saved page, values are validated (`WikiImportRules`), files obey the attachment rules, and every refusal is a `WikiImportException` with a stable reason.
+- **FR-MD-005** (2.16): HTML to Markdown keeps inline code as a CommonMark code span (`WikiCodeSpanConverter`) and writes a line break inside a heading as a space (`WikiHeadingBreakConverter`), with `league/commonmark` `^2.12.1` and `league/html-to-markdown` `^5.2.10`.
+- **FR-SCHEMA-001** (2.16): `database.user_reference: id` on DBAL 3 names the column type in the column comment, so schema diffs are stable; the comment thread index is `(resolved_at, page_id)` so that the page foreign key is enforced on MySQL 9.7.
+- **FR-TEST-001**: the Vitest files `*.test.ts` beside the TypeScript sources in `src/Resources/assets/src/` cover the browser behaviour; they are listed in the inventory and are not runtime code.
+
+---
+
+## Non-goals
+
+- Public or anonymous access to a wiki, except the opt-in published spaces (release 2.3).
+- Built-in billing or plan limits: the host decides (`nowo_wiki.quota.check`).
+- A full CSP or rate limit middleware for the whole application.
+- An HTTP route or MCP tool for the import port, and import of source comments.
+- Keeping the raw HTML of imported content.
+
 ## Success Criteria
 
-- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (730/730 mapped, audited 2026-12-17 on 2.13.0; the co-located Vitest files `*.test.ts` are excluded).
+- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (769/769 mapped, audited 2026-12-30 on 2.16.0; the co-located Vitest files `*.test.ts` map to FR-TEST-001).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.
@@ -216,7 +243,7 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 | Check | Command |
 | --- | --- |
 | Full QA | `make release-check` or `composer qa` |
-| Code inventory audit | `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' \| wc -l` |
+| Code inventory audit | `git ls-files src \| wc -l` |
 | TS tests | `pnpm test` or `make test-ts` (when assets present) |
 
 When changing behavior, update this spec, `code-inventory.md`, integrator docs, and tests.

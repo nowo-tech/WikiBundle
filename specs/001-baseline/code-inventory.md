@@ -2,9 +2,9 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-12-17 (2.13.0; audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` → 730)
+**Last audited**: 2026-12-30 (2.16.0; audit: `git ls-files src | wc -l` → 769)
 
-This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
+This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` are out of scope; the Vitest files `*.test.ts` under `src/` are listed under [Frontend tests](#frontend-tests). Built assets under `Resources/public/` are documented as Vite/build outputs.
 
 ## Bundle & DI
 
@@ -1011,6 +1011,60 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Embed/WikiEmbedResolver.php` | Resolves `::embed{provider id}` through Milkdown's lenient resolver | FR-EMBED-001 |
 | `Embed/WikiEmbedRenderer.php` | Renders embeds in the wiki's Markdown environment | FR-EMBED-001 |
 
+## Import port (2.15)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Import/WikiImportInterface.php` | The import port | FR-IMPORT-001 |
+| `Import/WikiImporter.php` | Implementation of the port | FR-IMPORT-001 / FR-IMPORT-002 |
+| `Import/Model/WikiImportStart.php` | Starts or resumes a session | FR-IMPORT-001 |
+| `Import/Model/WikiImportSession.php` | Open session | FR-IMPORT-001 / FR-IMPORT-003 |
+| `Import/Model/WikiImportPage.php` | One source page | FR-IMPORT-001 / FR-IMPORT-004 |
+| `Import/Model/WikiImportAuthor.php` | Mapped user or guest author | FR-IMPORT-001 |
+| `Import/Model/WikiImportFile.php` | One source file | FR-IMPORT-001 / FR-IMPORT-004 |
+| `Import/Model/WikiImportPageResult.php` | Result of a page upsert | FR-IMPORT-001 |
+| `Import/Model/WikiImportFileResult.php` | Result of a file | FR-IMPORT-001 |
+| `Import/Model/WikiImportPageRef.php` | Page an external id became | FR-IMPORT-001 |
+| `Import/Model/WikiImportReport.php` | Session report | FR-IMPORT-001 |
+| `Import/Model/WikiImportIssue.php` | Page that could not be placed | FR-IMPORT-002 |
+| `Import/WikiImportPolicyInterface.php` | Host policy port | FR-IMPORT-003 |
+| `Import/DenyingWikiImportPolicy.php` | Default policy: refuse | FR-IMPORT-003 |
+| `Import/WikiImportRules.php` | Input rules | FR-IMPORT-004 |
+| `Import/WikiImportException.php` | Refusal with a stable reason | FR-IMPORT-004 |
+| `Import/WikiImportSkipped.php` | Internal rollback when a page was archived meanwhile | FR-IMPORT-002 |
+| `Event/WikiImportFinishedEvent.php` | `nowo_wiki.import.finished` | FR-IMPORT-001 |
+| `Entity/WikiImportRef.php` | Mapping of an external id to a wiki row | FR-IMPORT-002 |
+| `Resources/config/doctrine-xml/WikiImportRef.orm.xml` | XML mapping of the entity above | FR-IMPORT-002 / FR-ARCH-003 |
+
+## HTML to Markdown fixes (2.16)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Interchange/HtmlToMarkdown/WikiCodeSpanConverter.php` | Inline code as a code span | FR-MD-005 |
+| `Interchange/HtmlToMarkdown/WikiHeadingBreakConverter.php` | Break inside a heading as a space | FR-MD-005 |
+
+## Frontend tests
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Resources/assets/src/logger.test.ts` | Vitest tests of `logger` | FR-TEST-001 |
+| `Resources/assets/src/script-banner.test.ts` | Vitest tests of `script-banner` | FR-TEST-001 |
+| `Resources/assets/src/wiki-comments-list.test.ts` | Vitest tests of `wiki-comments-list` | FR-TEST-001 |
+| `Resources/assets/src/wiki-comments-moderation.test.ts` | Vitest tests of `wiki-comments-moderation` | FR-TEST-001 |
+| `Resources/assets/src/wiki-comments.test.ts` | Vitest tests of `wiki-comments` | FR-TEST-001 |
+| `Resources/assets/src/wiki-css-tokens.test.ts` | Vitest tests of `wiki-css-tokens` | FR-TEST-001 |
+| `Resources/assets/src/wiki-layout.test.ts` | Vitest tests of `wiki-layout` | FR-TEST-001 |
+| `Resources/assets/src/wiki-lazy-dialogs.test.ts` | Vitest tests of `wiki-lazy-dialogs` | FR-TEST-001 |
+| `Resources/assets/src/wiki-new-page.test.ts` | Vitest tests of `wiki-new-page` | FR-TEST-001 |
+| `Resources/assets/src/wiki-plain-tree.test.ts` | Vitest tests of `wiki-plain-tree` | FR-TEST-001 |
+| `Resources/assets/src/wiki-preview.test.ts` | Vitest tests of `wiki-preview` | FR-TEST-001 |
+| `Resources/assets/src/wiki-section-links.test.ts` | Vitest tests of `wiki-section-links` | FR-TEST-001 |
+| `Resources/assets/src/wiki-tree-menu-actions.test.ts` | Vitest tests of `wiki-tree-menu-actions` | FR-TEST-001 |
+| `Resources/assets/src/wiki-tree-menu.test.ts` | Vitest tests of `wiki-tree-menu` | FR-TEST-001 |
+| `Resources/assets/src/wiki-tree-select.test.ts` | Vitest tests of `wiki-tree-select` | FR-TEST-001 |
+| `Resources/assets/src/wiki-tree.test.ts` | Vitest tests of `wiki-tree` | FR-TEST-001 |
+| `Resources/assets/src/wiki.test.ts` | Vitest tests of `wiki` | FR-TEST-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -1070,6 +1124,9 @@ This file proves that **every production source artifact** under `src/` is refer
 | JSON outline import (2.11) | 10 | 10 |
 | Hover preview and tree multi-select (2.12) | 15 | 15 |
 | Embeds on the page view (2.13) | 4 | 4 |
-| **Total production sources** | **730** | **730** |
+| Import port (2.15) | 20 | 20 |
+| HTML to Markdown fixes (2.16) | 2 | 2 |
+| Frontend tests | 17 | 17 |
+| **Total files** | **769** | **769** |
 
-Audit: `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l` must print 730. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).
+Audit: `git ls-files src | wc -l` must print 769. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).
