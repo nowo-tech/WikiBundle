@@ -191,7 +191,7 @@ files. See [UPGRADING](UPGRADING.md#to-1260).
 
 The neutral render (`content_html`) keeps the link either way.
 
-**File previews (1.28, Symfony Beacon spec 212 block B).** `editor.milkdown.file_previews` (default `true`) applies only
+**File previews (1.28, host application spec 212 block B).** `editor.milkdown.file_previews` (default `true`) applies only
 with `file_cards: card`: a `view="preview"` card frames the preview URL the host's Milkdown `FilePreviewResolverInterface`
 gives it, called inside the render's `WikiRenderFrame` (under the API's reach, only for host-reference cards). The frame
 uses Milkdown's `file_preview_sandbox`, `loading="lazy"` and `referrerpolicy="no-referrer"`, the URL must pass the wiki
@@ -412,7 +412,7 @@ from a URL: relative URLs may contain `..`), delete only files recorded for **th
 time, and skip files something else still refers to:
 
 ```php
-// A host listener (Beacon owns the storage of its upload endpoint)
+// A host listener (the host application owns the storage of its upload endpoint)
 #[AsEventListener(WikiEvents::PAGE_FILES_PURGED)]
 public function onFilesPurged(WikiPageFilesPurgedEvent $event): void
 {
@@ -714,7 +714,7 @@ nowo_wiki:
 
 The tab row (*Page* / *Edit* / *History*) is rendered with or without comments. The toggle and the panel appear only
 for viewers with `WikiAction::ViewComments`. **Rights** are default deny: the host's `WikiSpaceAccessPolicyInterface`
-grants `ViewComments`, `Comment`, `ResolveComment` and `ModerateComments` (Beacon maps them to its View, Edit, manage
+grants `ViewComments`, `Comment`, `ResolveComment` and `ModerateComments` (the host application maps them to its View, Edit, manage
 and manage permissions); the 1.x legacy mapping denies them all. Every endpoint also applies the read rule (View on the
 page and every ancestor): an unreadable page answers 404, a missing right 403.
 

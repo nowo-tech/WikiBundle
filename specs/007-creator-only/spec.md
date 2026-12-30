@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/2.7.0-creator-only`
 **Created**: 2026-12-14
 **Status**: Implemented for 2.7.0
-**Input**: Beacon request WK-CREATOR-ONLY (2026-12-14): a restricted wiki can be closed so that only its creator can
+**Input**: host application request WK-CREATOR-ONLY (2026-12-14): a restricted wiki can be closed so that only its creator can
 open it — no manager, administrator or delegated caller can read, change or even see it — with an audit trail of
 every access-affecting change and an operator-only recovery.
 

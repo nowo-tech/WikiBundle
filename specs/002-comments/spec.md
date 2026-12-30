@@ -2,12 +2,12 @@
 
 **Feature Branch**: `002-comments`  
 **Created**: 2026-11-03  
-**Status**: Implemented for 1.16.0 (Beacon contract v1.1 OK'd on 2026-11-03, avatar and search addenda 2026-11-04)  
-**Input**: Owner request via Beacon: page comments and Milkdown 1.6 inline threads in a right-side panel, toggled from
+**Status**: Implemented for 1.16.0 (the host application contract v1.1 OK'd on 2026-11-03, avatar and search addenda 2026-11-04)  
+**Input**: Owner request via the host application: page comments and Milkdown 1.6 inline threads in a right-side panel, toggled from
 the page tabs on the read and edit views.
 
 **Related docs**: [`docs/ROADMAP.md` › Inline and page comments](../../docs/ROADMAP.md#inline-and-page-comments-t064),
-Milkdown 1.6 comments contract (anchor v1, thread component, endpoints), Beacon contract
+Milkdown 1.6 comments contract (anchor v1, thread component, endpoints), the host application contract
 ([`docs/COMMENTS-CONTRACT.md`](../../docs/COMMENTS-CONTRACT.md)).
 
 ---
@@ -66,7 +66,7 @@ exports, AI context and search for users without the view right; trashed pages t
 ## Requirements
 
 - **FR-COMMENT-001** (`comments.enabled`, opt-in, literal boolean): without it no toggle, panel, route or table.
-  The page tab row (FR-COMMENT-002) is present in every case (Beacon B-Q1), the one default change of 1.16. Requires Milkdown ≥ 1.6 and `editor.type: milkdown` (container error otherwise).
+  The page tab row (FR-COMMENT-002) is present in every case (the host application B-Q1), the one default change of 1.16. Requires Milkdown ≥ 1.6 and `editor.type: milkdown` (container error otherwise).
 - **FR-COMMENT-002** Page tabs: `PageHeader::tabs` (`AreaNav`, secondary level) with Page / Edit / History per
   permission, current view active, always rendered. The comments toggle (only with `comments.enabled` and
   `ViewComments`) is the UiKit side-panel toggle as an icon button (`tabler:message-circle`) with `aria-controls` /
@@ -77,10 +77,10 @@ exports, AI context and search for users without the view right; trashed pages t
   full-height drawer; focus in on open and back to the toggle on close, Escape closes, polite live region; works
   without JavaScript through `?comments=1` (page-level comments by plain forms).
 - **FR-COMMENT-004** State: `WikiPanelStateStoreInterface` (a stable public contract; the session in v1,
-  `comments.state_store` for a host store such as Beacon's later DB store), same-origin JSON state endpoint with a
+  `comments.state_store` for a host store such as the host application's later DB store), same-origin JSON state endpoint with a
   CSRF token per space.
 - **FR-COMMENT-005** Rights: `WikiAction::ViewComments` (a separate right), `Comment`, `ResolveComment`,
-  `ModerateComments`, outside `grants()` and denied by the legacy mapping (default deny; Beacon maps them to View,
+  `ModerateComments`, outside `grants()` and denied by the legacy mapping (default deny; the host application maps them to View,
   Edit, manage, manage); authors edit / delete their own comments with
   `Comment`; the 1.13.2 read rule on every request.
 - **FR-COMMENT-006** Endpoints under `page_comments` as in the Milkdown 1.6 contract 6.1 (v1.2 fields), CSRF per page,
@@ -100,9 +100,9 @@ exports, AI context and search for users without the view right; trashed pages t
 - 100 % PHP and TS coverage; phpstan, cs, rector, igor, translation parity in 7 locales.
 - Demo e2e: open / close (mouse, keyboard, Escape), state kept across pages, phone drawer at 375 px, inline and page
   comments, resolve, rights matrix (reader without rights sees nothing), axe light + dark, CSP.
-- Beacon renders the panel with its UiKit theme and no template override (contract OK'd before the PR).
+- The host application renders the panel with its UiKit theme and no template override (contract OK'd before the PR).
 
-## Beacon decisions (contract section 9, 2026-11-03)
+## The host application decisions (contract section 9, 2026-11-03)
 
 B-Q1 the tab row always exists, the toggle only with comments and `ViewComments`; B-Q2 generic UiKit side panel
 (left / right, inline desktop, overlay drawer ≤ 767 px, no focus trap inline); B-Q3 `ViewComments` separate;

@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/2.12.0-preview-multiselect`
 **Created**: 2026-12-16
 **Status**: Implemented for 2.12.0
-**Input**: Beacon request WK-OUTLINE-PARITY (2026-12-15), items 1 and 2: a hover preview of page links and mentions in
+**Input**: host application request WK-OUTLINE-PARITY (2026-12-15), items 1 and 2: a hover preview of page links and mentions in
 the page body, and multi-select in the page tree with bulk Move, Archive, Delete (to the trash) and Export.
 
 **Related docs**: [`docs/USAGE.md`](../../docs/USAGE.md#hover-preview-212),

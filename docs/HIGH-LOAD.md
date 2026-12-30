@@ -1,6 +1,6 @@
 # High load
 
-Since 1.37.0 (Beacon spec 239) the wiki is built for many concurrent requests on long-running workers: FrankenPHP
+Since 1.37.0 (host application spec 239) the wiki is built for many concurrent requests on long-running workers: FrankenPHP
 worker mode with the kernel **not** reset between requests, RoadRunner, Messenger consumers.
 
 ## Table of contents

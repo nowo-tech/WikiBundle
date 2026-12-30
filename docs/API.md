@@ -213,7 +213,7 @@ Write provenance (spec 234, additive fields; see [USAGE](USAGE.md#member-badges-
 
 In the table, `…` stands for `/wikis/{wiki}/pages/{page}`.
 
-**Trash (2.4, Beacon spec 274 block C).** With `trash.enabled` (else the three routes answer 404):
+**Trash (2.4, host application spec 274 block C).** With `trash.enabled` (else the three routes answer 404):
 `POST …/pages/{page}/trash` moves a live page and its sub-pages to the trash as one batch (the UI's *Delete*: role gate
 `canArchive()` and `Delete` on the page; an archived wiki answers `WIKI_002`; at Edit every page of the sub-tree must be
 the token user's own and readable to them, else 403 `TOKEN_001`); `GET /wikis/{wiki}/trash` lists the
