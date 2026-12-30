@@ -23,7 +23,13 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 use function array_diff;
+use function array_filter;
 use function array_values;
+use function count;
+use function preg_match;
+use function preg_match_all;
+use function rawurldecode;
+use function str_repeat;
 
 final class WikiDocumentExporterTest extends TestCase
 {
@@ -383,6 +389,113 @@ final class WikiDocumentExporterTest extends TestCase
         }
     }
 
+    /**
+     * 2.17.0: sibling pages whose titles give one file name have a folder each, with their own text and sub-pages.
+     */
+    public function testPagesWithTheSameTitleAreAllExported(): void
+    {
+        $space = new WikiSpace('docs', 'Docs', WikiSpaceOwnerScope::Team, 'team-1');
+        $pages = [];
+        foreach ([
+            ['notes', 'Notes', null], ['notes-2', 'Notes', null], ['notes-3', 'NOTES', null],
+            ['a', 'A', 'notes'], ['a-2', 'A', 'notes-2'],
+            ['parent-file', 'Notes.md', 'notes'],
+            ['long', str_repeat('é', 140) . ' one', null], ['long-2', str_repeat('é', 140) . ' two', null],
+        ] as [$slug, $title, $parent]) {
+            $page = new WikiPage($space, $slug, $title, $parent !== null ? $pages[$parent] : null);
+            $page->setCurrentRevision(new WikiPageRevision($page, 1, '<p>Text of ' . $slug . '</p>', new TestUser(), 'Text of ' . $slug));
+            $pages[$slug] = $page;
+        }
+        $target = sys_get_temp_dir() . '/wiki-export-' . bin2hex(random_bytes(4));
+
+        try {
+            $report = $this->exporter(array_values($pages))->export($space, $target, WikiInterchangeFormat::Notion);
+
+            self::assertSame(count($pages), $report->pagesExported);
+            self::assertCount(count($pages), $report->pages);
+            $found = [];
+            foreach ($report->pages as $page) {
+                $content = (string) file_get_contents($target . '/' . $page['path']);
+                self::assertSame(1, preg_match('/^wiki_slug: (\S+)$/m', $content, $match));
+                self::assertStringContainsString('Text of ' . $match[1] . "\n", $content . "\n");
+                self::assertSame($page['title'], (new WikiFrontMatterParser())->parse($content)['meta']['title'] ?? null, 'The title is kept, not the file name.');
+                $found[$match[1]] = $page['path'];
+            }
+            self::assertCount(count($pages), $found);
+            self::assertSame(['Notes/Notes.md', 'Notes-1/Notes-1.md', 'NOTES-2/NOTES-2.md'], [$found['notes'], $found['notes-2'], $found['notes-3']]);
+            self::assertSame(['Notes/A/A.md', 'Notes-1/A/A.md'], [$found['a'], $found['a-2']]);
+            self::assertSame('Notes/Notes.md-1/Notes.md-1.md', $found['parent-file']);
+            // 2.17.0: a sub-page names its parent, as in the Outline layout.
+            self::assertStringContainsString("wiki_parent: notes-2\n", (string) file_get_contents($target . '/' . $found['a-2']));
+            self::assertStringContainsString("wiki_parent: ''\n", (string) file_get_contents($target . '/' . $found['notes-2']));
+        } finally {
+            $this->removeTree($target);
+        }
+    }
+
+    public function testLinksAndTheIndexUseTheFinalNames(): void
+    {
+        $space  = new WikiSpace('docs', 'Docs', WikiSpaceOwnerScope::Team, 'team-1');
+        $first  = new WikiPage($space, 'notes', 'Notes');
+        $second = new WikiPage($space, 'notes-2', 'Notes');
+        $child  = new WikiPage($space, 'child', 'Child', $second);
+        $first->setCurrentRevision(new WikiPageRevision($first, 1, '', new TestUser(), 'See [[wiki:' . $second->getId() . ']] and [[wiki:' . $child->getId() . ']]'));
+        $target = sys_get_temp_dir() . '/wiki-export-' . bin2hex(random_bytes(4));
+
+        try {
+            $this->exporter([$first, $second, $child], true)->export($space, $target, WikiInterchangeFormat::Notion);
+
+            $content = (string) file_get_contents($target . '/Notes/Notes.md');
+            self::assertStringContainsString('See [Notes](../Notes-1/Notes-1.md) and [Child](../Notes-1/Child/Child.md)', $content);
+            preg_match_all('/\]\(([^)]+)\)/', $content, $links);
+            foreach ($links[1] as $link) {
+                self::assertFileExists($target . '/Notes/' . rawurldecode($link));
+            }
+            $index = (string) file_get_contents($target . '/README.md');
+            self::assertStringContainsString("- [Notes](Notes/Notes.md)\n- [Notes](Notes-1/Notes-1.md)\n  - [Child](Notes-1/Child/Child.md)\n", $index);
+        } finally {
+            $this->removeTree($target);
+        }
+    }
+
+    /** 2.17.0: a name with a suffix would tell of a page the person may not read. */
+    public function testAPageLeftOutOfTheExportChangesNoName(): void
+    {
+        $space  = new WikiSpace('docs', 'Docs', WikiSpaceOwnerScope::Team, 'team-1');
+        $hidden = new WikiPage($space, 'notes', 'Notes');
+        $page   = new WikiPage($space, 'notes-2', 'Notes');
+        $child  = new WikiPage($space, 'child', 'Child', $hidden);
+        $target = sys_get_temp_dir() . '/wiki-export-' . bin2hex(random_bytes(4));
+
+        try {
+            $this->exporter([$hidden, $page, $child])->export($space, $target, WikiInterchangeFormat::Notion, static fn (array $pages): array => array_values(array_filter($pages, static fn (WikiPage $candidate): bool => $candidate !== $hidden)));
+
+            self::assertSame(['Child', 'Notes', 'README.md'], array_values(array_diff(scandir($target) ?: [], ['.', '..'])));
+            // Nor is the slug of a parent that is not exported written.
+            self::assertStringContainsString("wiki_parent: ''\n", (string) file_get_contents($target . '/Child/Child.md'));
+        } finally {
+            $this->removeTree($target);
+        }
+    }
+
+    /** 2.17.0: a page that cannot be written fails the export; before, it was counted as exported. */
+    public function testAPageThatCannotBeWrittenFailsTheExport(): void
+    {
+        $space  = new WikiSpace('docs', 'Docs', WikiSpaceOwnerScope::Team, 'team-1');
+        $target = sys_get_temp_dir() . '/wiki-export-' . bin2hex(random_bytes(4));
+        mkdir($target . '/intro.md', 0700, true);
+
+        try {
+            $this->exporter([new WikiPage($space, 'intro', 'Intro')])->export($space, $target, WikiInterchangeFormat::Outline);
+            self::fail('The page has no file.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Unable to write an exported page.', $exception->getMessage());
+            self::assertFileDoesNotExist($target . '/README.md');
+        } finally {
+            $this->removeTree($target);
+        }
+    }
+
     public function testRefusesATargetWithAForeignReadmeBeforeWritingPages(): void
     {
         $space          = new WikiSpace('docs', 'Docs', WikiSpaceOwnerScope::Team, 'team-1');
@@ -405,6 +518,15 @@ final class WikiDocumentExporterTest extends TestCase
             self::assertSame("# Mine\n", file_get_contents($target . '/README.md'));
             $this->removeTree($target);
         }
+    }
+
+    /** @param list<WikiPage> $pages */
+    private function exporter(array $pages, bool $dialect = false): WikiDocumentExporter
+    {
+        $repository = $this->createStub(WikiPageRepositoryInterface::class);
+        $repository->method('findActiveBySpace')->willReturn($pages);
+
+        return new WikiDocumentExporter($repository, new WikiPageTreeBuilder(), new WikiMarkdownConverter(dialect: $dialect), new WikiFrontMatterParser());
     }
 
     private function removeTree(string $directory): void

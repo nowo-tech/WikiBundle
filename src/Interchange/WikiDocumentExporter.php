@@ -13,15 +13,16 @@ use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Service\WikiPageTreeBuilder;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Throwable;
 
-use function array_column;
-use function array_push;
 use function dirname;
+use function file_put_contents;
+use function is_dir;
 use function ltrim;
+use function mkdir;
 use function str_replace;
 use function strlen;
-use function strtolower;
 use function substr;
 
 use const DIRECTORY_SEPARATOR;
@@ -70,6 +71,8 @@ final readonly class WikiDocumentExporter
      *                                                                    (1.10; the web export passes the per-page View rule, the CLI exports everything)
      *
      * @throws WikiInterchangeException when an output directory cannot be created
+     * @throws RuntimeException when a page (2.17.0) or the index cannot be written, or the target holds a README.md that
+     *                          is not an export index
      *
      * @return WikiExportReport output path and number of exported pages
      */
@@ -105,8 +108,7 @@ final readonly class WikiDocumentExporter
      */
     private function doExport(WikiSpace $space, string $targetDir, WikiInterchangeFormat $format, ?callable $pageFilter): WikiExportReport
     {
-
-        if (!is_dir($targetDir) && !mkdir($targetDir, 0700, true) && !is_dir($targetDir)) {
+        if (!is_dir($targetDir) && !@mkdir($targetDir, 0700, true) && !is_dir($targetDir)) {
             throw new WikiInterchangeException('Unable to create export directory.');
         }
 
@@ -117,18 +119,19 @@ final readonly class WikiDocumentExporter
         // 1.15.1: refuse before writing any page when the target holds a README.md that is not a wiki export index.
         $this->indexWriter->assertWritable($targetDir);
 
-        $tree    = $this->pageTreeBuilder->build($pages);
-        $report  = new WikiExportReport(outputPath: $targetDir);
-        $renames = $this->reservedNameRenames($tree, $format);
+        $tree   = $this->pageTreeBuilder->build($pages);
+        $report = new WikiExportReport(outputPath: $targetDir);
+        // 2.17.0: the names of all the pages, planned before any write: no two of them share a file.
+        $names = WikiExportNames::plan($tree, $format);
 
-        $exported = $this->markdownConverter->dialect ? $this->exportedPaths($tree, $targetDir, $format, $renames) : [];
+        $exported = $this->markdownConverter->dialect ? $this->exportedPaths($tree, $targetDir, $format, $names) : [];
         if ($format === WikiInterchangeFormat::Notion) {
             foreach ($tree as $node) {
-                $this->exportNotionNode($node, $targetDir, $report, $exported, 0, $renames);
+                $this->exportNotionNode($node, $targetDir, null, $report, $exported, 0, $names);
             }
         } else {
             foreach ($tree as $node) {
-                $this->exportOutlineNode($node, $targetDir, null, $report, $exported, 0, $renames);
+                $this->exportOutlineNode($node, $targetDir, null, $report, $exported, 0, $names);
             }
         }
 
@@ -140,50 +143,26 @@ final readonly class WikiDocumentExporter
     /**
      * @param array{page: WikiPage, children: list<mixed>} $node
      * @param array<string, array{path: string, title: string}> $exported page id => file of the exported pages (1.13)
-     * @param array<string, string> $renames page id => folder name of the root pages renamed away from the index name
+     * @param array<string, string> $names page id => folder and file name ({@see WikiExportNames::plan()})
      */
-    private function exportNotionNode(array $node, string $targetDir, WikiExportReport $report, array $exported, int $depth, array $renames): void
-    {
-        $page   = $node['page'];
-        $name   = $renames[$page->getId()] ?? $this->sanitizeFilesystemName($page->getTitle());
-        $folder = $targetDir . DIRECTORY_SEPARATOR . $name;
-        if (!is_dir($folder) && !mkdir($folder, 0700, true) && !is_dir($folder)) {
-            throw new WikiInterchangeException('Unable to create export folder.');
-        }
-
-        $this->writeMarkdownFile(
-            $folder . DIRECTORY_SEPARATOR . $name . '.md',
-            $page,
-            null,
-            $exported,
-            $report,
-            $depth,
-        );
-
-        /** @var list<array{page: WikiPage, children: list<mixed>}> $children */
-        $children = $node['children'];
-        foreach ($children as $child) {
-            $this->exportNotionNode($child, $folder, $report, $exported, $depth + 1, $renames);
-        }
-    }
-
-    /**
-     * @param array{page: WikiPage, children: list<mixed>} $node
-     * @param array<string, array{path: string, title: string}> $exported page id => file of the exported pages (1.13)
-     * @param array<string, string> $renames page id => file stem of the pages renamed away from the index name
-     */
-    private function exportOutlineNode(
+    private function exportNotionNode(
         array $node,
         string $targetDir,
         ?WikiPage $parent,
         WikiExportReport $report,
         array $exported,
         int $depth,
-        array $renames,
+        array $names,
     ): void {
-        $page = $node['page'];
+        $page   = $node['page'];
+        $name   = $names[$page->getId()];
+        $folder = $targetDir . DIRECTORY_SEPARATOR . $name;
+        if (!is_dir($folder) && !@mkdir($folder, 0700, true) && !is_dir($folder)) {
+            throw new WikiInterchangeException('Unable to create export folder.');
+        }
+
         $this->writeMarkdownFile(
-            $targetDir . DIRECTORY_SEPARATOR . ($renames[$page->getId()] ?? $page->getSlug()) . '.md',
+            $folder . DIRECTORY_SEPARATOR . $name . '.md',
             $page,
             $parent,
             $exported,
@@ -194,7 +173,38 @@ final readonly class WikiDocumentExporter
         /** @var list<array{page: WikiPage, children: list<mixed>}> $children */
         $children = $node['children'];
         foreach ($children as $child) {
-            $this->exportOutlineNode($child, $targetDir, $page, $report, $exported, $depth + 1, $renames);
+            $this->exportNotionNode($child, $folder, $page, $report, $exported, $depth + 1, $names);
+        }
+    }
+
+    /**
+     * @param array{page: WikiPage, children: list<mixed>} $node
+     * @param array<string, array{path: string, title: string}> $exported page id => file of the exported pages (1.13)
+     * @param array<string, string> $names page id => file name without {@code .md} ({@see WikiExportNames::plan()})
+     */
+    private function exportOutlineNode(
+        array $node,
+        string $targetDir,
+        ?WikiPage $parent,
+        WikiExportReport $report,
+        array $exported,
+        int $depth,
+        array $names,
+    ): void {
+        $page = $node['page'];
+        $this->writeMarkdownFile(
+            $targetDir . DIRECTORY_SEPARATOR . $names[$page->getId()] . '.md',
+            $page,
+            $parent,
+            $exported,
+            $report,
+            $depth,
+        );
+
+        /** @var list<array{page: WikiPage, children: list<mixed>}> $children */
+        $children = $node['children'];
+        foreach ($children as $child) {
+            $this->exportOutlineNode($child, $targetDir, $page, $report, $exported, $depth + 1, $names);
         }
     }
 
@@ -221,7 +231,11 @@ final readonly class WikiDocumentExporter
             $meta['wiki_icon'] = $page->getIcon();
         }
         $content = $this->frontMatterParser->serialize($meta, $markdown);
-        file_put_contents($path, $content);
+        // 2.17.0: a page that was not written whole is a failed export, never a page the report counts. No path or title in
+        // the message: the command prints it.
+        if (@file_put_contents($path, $content) !== strlen($content)) {
+            throw new RuntimeException('Unable to write an exported page.');
+        }
 
         ++$report->pagesExported;
         $report->pages[] = [
@@ -235,95 +249,27 @@ final readonly class WikiDocumentExporter
      * File path and title of every exported page, by page id (1.13, the same layout as the node writers).
      *
      * @param list<array{page: WikiPage, children: list<mixed>}> $nodes
-     * @param array<string, string> $renames page id => file stem / folder name renamed away from the index name
+     * @param array<string, string> $names page id => final name ({@see WikiExportNames::plan()})
      *
      * @return array<string, array{path: string, title: string}>
      */
-    private function exportedPaths(array $nodes, string $directory, WikiInterchangeFormat $format, array $renames): array
+    private function exportedPaths(array $nodes, string $directory, WikiInterchangeFormat $format, array $names): array
     {
         $paths = [];
         foreach ($nodes as $node) {
             $page = $node['page'];
-            $name = $renames[$page->getId()] ?? $this->sanitizeFilesystemName($page->getTitle());
+            $name = $names[$page->getId()];
             $dir  = $format === WikiInterchangeFormat::Notion ? $directory . DIRECTORY_SEPARATOR . $name : $directory;
 
             $paths[$page->getId()] = [
-                'path'  => $dir . DIRECTORY_SEPARATOR . ($format === WikiInterchangeFormat::Notion ? $name : ($renames[$page->getId()] ?? $page->getSlug())) . '.md',
+                'path'  => $dir . DIRECTORY_SEPARATOR . $name . '.md',
                 'title' => $page->getTitle(),
             ];
             /** @var list<array{page: WikiPage, children: list<mixed>}> $children */
             $children = $node['children'];
-            $paths += $this->exportedPaths($children, $dir, $format, $renames);
+            $paths += $this->exportedPaths($children, $dir, $format, $names);
         }
 
         return $paths;
-    }
-
-    /**
-     * Renames the export-root entries that would collide with the README.md index on a case-insensitive filesystem
-     * (1.15.1, audit DV-L1/DV-I4): an Outline page with the slug {@code readme} ({@code readme.md}), or a top-level
-     * Notion page titled {@code README.md} (its folder). They get the first free {@code -N} suffix
-     * ({@code readme-1.md}, {@code README.md-1/}); links and the index follow. The slug in the front matter is kept,
-     * so a re-import restores the page as it was.
-     *
-     * @param list<array{page: WikiPage, children: list<mixed>}> $tree
-     *
-     * @return array<string, string> page id => new file stem (Outline) or folder name (Notion)
-     */
-    private function reservedNameRenames(array $tree, WikiInterchangeFormat $format): array
-    {
-        $outline = $format !== WikiInterchangeFormat::Notion;
-        $suffix  = $outline ? '.md' : '';
-        $stems   = [];
-        foreach ($outline ? $this->flattenTree($tree) : array_column($tree, 'page') as $page) {
-            $stems[$page->getId()] = $outline ? $page->getSlug() : $this->sanitizeFilesystemName($page->getTitle());
-        }
-
-        $taken = [];
-        foreach ($stems as $stem) {
-            $taken[strtolower($stem . $suffix)] = true;
-        }
-
-        $renames = [];
-        foreach ($stems as $id => $stem) {
-            if (strtolower($stem . $suffix) !== strtolower(WikiExportIndexWriter::FILENAME)) {
-                continue;
-            }
-
-            $n = 1;
-            while (isset($taken[strtolower($stem . '-' . $n . $suffix)])) {
-                ++$n;
-            }
-            $taken[strtolower($stem . '-' . $n . $suffix)] = true;
-            $renames[$id]                                  = $stem . '-' . $n;
-        }
-
-        return $renames;
-    }
-
-    /**
-     * @param list<array{page: WikiPage, children: list<mixed>}> $nodes
-     *
-     * @return list<WikiPage>
-     */
-    private function flattenTree(array $nodes): array
-    {
-        $pages = [];
-        foreach ($nodes as $node) {
-            $pages[] = $node['page'];
-            /** @var list<array{page: WikiPage, children: list<mixed>}> $children */
-            $children = $node['children'];
-            array_push($pages, ...$this->flattenTree($children));
-        }
-
-        return $pages;
-    }
-
-    private function sanitizeFilesystemName(string $value): string
-    {
-        $sanitized = preg_replace('/[<>:"\/\\\\|?*\\x00-\\x1F]/', '-', $value) ?? $value;
-        $sanitized = trim($sanitized, '. ');
-
-        return $sanitized !== '' ? $sanitized : 'untitled';
     }
 }
