@@ -84,10 +84,11 @@ MD);
         );
 
         self::assertSame(
-            "See [[wiki:0b6f4f0e-3c55-4d0a-9a43-1f7a2c9e8d10#setup]] by @ana_b and mail\\_x@example.com, (@bob_c) :mark[hot \\[1\\]]\n\n"
+            "See [[wiki:0b6f4f0e-3c55-4d0a-9a43-1f7a2c9e8d10#setup]] by @ana_b and mail_x@example.com, (@bob_c) :mark[hot \\[1\\]]\n\n"
             . "::: {align=center}\nCentred\n:::\n\n::: {align=right}\n## Right\n:::\n\nLeft\n\n"
             . '[https://www.youtube.com/embed/x](https://www.youtube.com/embed/x)',
-            $markdown,
+            // html-to-markdown 5.3 no longer escapes the underscore inside a word; earlier versions do.
+            str_replace('mail\\_x@', 'mail_x@', $markdown),
         );
     }
 
