@@ -47,9 +47,9 @@ final readonly class WikiDocumentTreeReader
      */
     public function exportIndex(string $rootDir): ?string
     {
-        $index = $this->normalizeRootDirectory($rootDir) . DIRECTORY_SEPARATOR . WikiExportIndexWriter::FILENAME;
+        $index = self::exportRoot($rootDir) . DIRECTORY_SEPARATOR . WikiExportIndexWriter::FILENAME;
 
-        return $this->isRootIndex($index) ? WikiExportIndexWriter::FILENAME : null;
+        return self::isRootIndex($index) ? WikiExportIndexWriter::FILENAME : null;
     }
 
     /**
@@ -64,7 +64,7 @@ final readonly class WikiDocumentTreeReader
      */
     public function read(string $rootDir, WikiInterchangeFormat $format): array
     {
-        $rootDir = $this->normalizeRootDirectory($rootDir);
+        $rootDir = self::exportRoot($rootDir);
         $nodes   = [];
         $this->walkDirectory($rootDir, $rootDir, null, $format, $nodes);
 
@@ -135,9 +135,19 @@ final readonly class WikiDocumentTreeReader
         }
     }
 
-    private function normalizeRootDirectory(string $rootDir): string
+    /**
+     * The directory the pages of an export start in: the only folder of the root when it looks like the wrapper other
+     * tools put around an export, or the root itself.
+     *
+     * @internal
+     *
+     * @param string $rootDir root directory of the export
+     *
+     * @return string the root or its wrapper folder
+     */
+    public static function exportRoot(string $rootDir): string
     {
-        $markdownAtRoot = $this->markdownFiles($rootDir, true);
+        $markdownAtRoot = self::markdownFiles($rootDir, true);
         $directories    = array_values(array_filter(scandir($rootDir) ?: [], static function (string $entry) use ($rootDir): bool {
             if ($entry === '.' || $entry === '..') {
                 return false;
@@ -146,14 +156,14 @@ final readonly class WikiDocumentTreeReader
             return is_dir($rootDir . DIRECTORY_SEPARATOR . $entry);
         }));
 
-        if ($markdownAtRoot === [] && count($directories) === 1 && $this->isLikelyExportWrapper($directories[0])) {
+        if ($markdownAtRoot === [] && count($directories) === 1 && self::isLikelyExportWrapper($directories[0])) {
             return $rootDir . DIRECTORY_SEPARATOR . $directories[0];
         }
 
         return $rootDir;
     }
 
-    private function isLikelyExportWrapper(string $directoryName): bool
+    private static function isLikelyExportWrapper(string $directoryName): bool
     {
         return preg_match('/^(Export[\s-]|export[\s-]|Notion[\s-]|Part-\d)/', $directoryName) === 1;
     }
@@ -169,7 +179,7 @@ final readonly class WikiDocumentTreeReader
             return $primary !== null ? [$primary] : [];
         }
 
-        $markdownFiles = $this->markdownFiles($directory, $atRoot);
+        $markdownFiles = self::markdownFiles($directory, $atRoot);
         sort($markdownFiles);
 
         return $markdownFiles;
@@ -188,12 +198,12 @@ final readonly class WikiDocumentTreeReader
         $candidates[] = $directory . DIRECTORY_SEPARATOR . 'README.md';
 
         foreach ($candidates as $candidate) {
-            if (is_file($candidate) && (!$atRoot || !$this->isRootIndex($candidate))) {
+            if (is_file($candidate) && (!$atRoot || !self::isRootIndex($candidate))) {
                 return $candidate;
             }
         }
 
-        $markdownFiles = $this->markdownFiles($directory, $atRoot);
+        $markdownFiles = self::markdownFiles($directory, $atRoot);
         if (count($markdownFiles) === 1) {
             return $markdownFiles[0];
         }
@@ -206,7 +216,7 @@ final readonly class WikiDocumentTreeReader
      *
      * @return list<string>
      */
-    private function markdownFiles(string $directory, bool $atRoot): array
+    private static function markdownFiles(string $directory, bool $atRoot): array
     {
         $files = [];
         // 2.17.0: listed, not glob()bed: a folder name may hold the characters of a pattern ("[Draft] Notes").
@@ -217,14 +227,14 @@ final readonly class WikiDocumentTreeReader
             }
         }
 
-        return $atRoot ? array_values(array_filter($files, fn (string $file): bool => !$this->isRootIndex($file))) : $files;
+        return $atRoot ? array_values(array_filter($files, static fn (string $file): bool => !self::isRootIndex($file))) : $files;
     }
 
     /**
      * Only {@code README.md} at the export root that starts with {@see WikiExportIndexWriter::MARKER} is the index:
      * a marker in any other file, or deeper in the tree, is page content (audit DV-I1).
      */
-    private function isRootIndex(string $file): bool
+    private static function isRootIndex(string $file): bool
     {
         return basename($file) === WikiExportIndexWriter::FILENAME && WikiExportIndexWriter::isIndexFile($file);
     }

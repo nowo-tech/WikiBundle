@@ -10,6 +10,13 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
 
+use function basename;
+use function in_array;
+use function rtrim;
+use function str_starts_with;
+use function strcasecmp;
+use function strtolower;
+
 /**
  * Heuristically detects Outline vs Notion export layouts.
  */
@@ -30,7 +37,9 @@ final readonly class WikiFormatDetector
     /**
      * Scores the Markdown files of a directory tree and returns the most likely export format.
      *
-     * Files named after their directory count for Notion, slug/parent front matter for Outline; ties resolve to Outline.
+     * Files named after their directory count for Notion, slug/parent front matter for Outline. A tie resolves to
+     * Notion when every page below the root is named after its directory (2.17.0: the Notion export of this bundle, whose
+     * pages have front matter too), otherwise to Outline.
      *
      * @param string $rootDir root directory of the export
      *
@@ -42,6 +51,10 @@ final readonly class WikiFormatDetector
     {
         $notionScore  = 0;
         $outlineScore = 0;
+        $folderPages  = false;
+        $otherPages   = false;
+        $rootDir      = rtrim($rootDir, '/\\');
+        $indexDirs    = [$rootDir, WikiDocumentTreeReader::exportRoot($rootDir)];
 
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($rootDir, FilesystemIterator::SKIP_DOTS),
@@ -57,6 +70,10 @@ final readonly class WikiFormatDetector
             $fileName = $file->getBasename('.md');
             if (strcasecmp($dirName, $fileName) === 0) {
                 ++$notionScore;
+                $folderPages = $folderPages || $file->getPath() !== $rootDir;
+            } elseif (!str_starts_with($file->getFilename(), '.') && !(in_array($file->getPath(), $indexDirs, true) && $file->getFilename() === WikiExportIndexWriter::FILENAME && WikiExportIndexWriter::isIndexFile($file->getPathname()))) {
+                // Neither a hidden file nor the index of the export: a page.
+                $otherPages = true;
             }
 
             $parsed = $this->frontMatterParser->parse($this->fileReader->read($file->getPathname()));
@@ -66,7 +83,7 @@ final readonly class WikiFormatDetector
             }
         }
 
-        if ($notionScore > $outlineScore) {
+        if ($notionScore > $outlineScore || ($notionScore === $outlineScore && $folderPages && !$otherPages)) {
             return WikiInterchangeFormat::Notion;
         }
 
