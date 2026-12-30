@@ -26,6 +26,7 @@
   - [W-05 — `WikiRouteLoader` uses a one-shot `$loaded` flag (Info)](#w-05--wikirouteloader-uses-a-one-shot-loaded-flag-info)
   - [W-06 — Request memos cleared only by `kernel.reset`; revoked memberships kept granting (Medium, security)](#w-06--request-memos-cleared-only-by-kernelreset-revoked-memberships-kept-granting-medium-security)
   - [Igor findings (2026-11-11)](#igor-findings-2026-11-11)
+  - [1.39 additions (icon picker, emoji, tree menu, previous / next)](#139-additions-icon-picker-emoji-tree-menu-previous--next)
   - [1.51 additions (read ports, page access by id)](#151-additions-read-ports-page-access-by-id)
 - [Usage recommendations in worker mode](#usage-recommendations-in-worker-mode)
 - [Re-audit triggers](#re-audit-triggers)

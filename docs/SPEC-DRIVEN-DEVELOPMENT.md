@@ -39,6 +39,7 @@ Versionable internal wiki for Symfony apps: runbooks, ADRs, and team documentati
 | Opt-in: co-editing (Mercure), page tree moves, trash, history timeline, comments, page files | |
 | Attachments and links to host objects | |
 | CSRF + HTML sanitization on save | |
+| Opt-in: in-process import port for pages of another system (2.15) | |
 
 ## User stories
 
