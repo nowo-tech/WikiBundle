@@ -865,7 +865,7 @@ final class WikiManageControllerTest extends TestCase
             self::assertNull($twig->context['ai_form']);
             self::assertFalse($twig->context['ai_dialog']);
             self::assertInstanceOf(ListPage::class, $twig->context['page']);
-            foreach ($twig->context['page']->actions as $action) {
+            foreach ($twig->context['page']->header->actions as $action) {
                 self::assertNotSame(WikiPageFactory::AI_DIALOG_ID, $action->dialogId);
             }
         }
