@@ -53,6 +53,7 @@ final readonly class WikiFormatDetector
         $outlineScore = 0;
         $folderPages  = false;
         $otherPages   = false;
+        $folders      = [];
         $rootDir      = rtrim($rootDir, '/\\');
         $indexDirs    = [$rootDir, WikiDocumentTreeReader::exportRoot($rootDir)];
 
@@ -71,6 +72,9 @@ final readonly class WikiFormatDetector
             if (strcasecmp($dirName, $fileName) === 0) {
                 ++$notionScore;
                 $folderPages = $folderPages || $file->getPath() !== $rootDir;
+                // x.md and X.md in one folder: the Notion layout reads one page per folder.
+                $otherPages                = $otherPages || isset($folders[$file->getPath()]);
+                $folders[$file->getPath()] = true;
             } elseif (!str_starts_with($file->getFilename(), '.') && !(in_array($file->getPath(), $indexDirs, true) && $file->getFilename() === WikiExportIndexWriter::FILENAME && WikiExportIndexWriter::isIndexFile($file->getPathname()))) {
                 // Neither a hidden file nor the index of the export: a page.
                 $otherPages = true;

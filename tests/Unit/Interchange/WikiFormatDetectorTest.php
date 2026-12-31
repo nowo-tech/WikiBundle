@@ -137,6 +137,7 @@ MD);
         yield 'flat Outline' => [['README.md' => $index, 'guide.md' => $page, 'set-up.md' => $page], WikiInterchangeFormat::Outline];
         yield 'nested Outline' => [['guide.md' => $page, 'guide/guide.md' => $page, 'guide/set-up.md' => $page], WikiInterchangeFormat::Outline];
         yield 'mixed, a tie' => [['Guide/Guide.md' => $page, 'other.md' => 'No front matter'], WikiInterchangeFormat::Outline];
+        yield 'two pages in one folder that differ in case' => [['guide/guide.md' => $page, 'guide/Guide.md' => $page], WikiInterchangeFormat::Outline];
         yield 'an index inside the tree is a page' => [['Guide/Guide.md' => $page, 'Other/README.md' => $index], WikiInterchangeFormat::Outline];
         yield 'nothing but the index' => [['README.md' => $index], WikiInterchangeFormat::Outline];
         yield 'nothing' => [['notes.txt' => 'x'], WikiInterchangeFormat::Outline];
