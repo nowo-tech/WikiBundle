@@ -194,7 +194,13 @@ No configuration, route or schema change, no BC break. Composer: `league/html-to
 - **Check the wikis you imported from an export of this bundle.** Until now some sub-pages came in at the top level (a
   Notion archive read with *Auto-detect*) or were refused (an Outline archive in which a page comes before its parent).
   Both are fixed, also for archives written by 2.16 or earlier. Importing again adds the pages that were refused but does
-  not move a page that exists: move those back under their parent.
+  not move a page that exists: move those back under their parent. A page at the top level no longer follows the access of
+  its former parent.
+- An import by a person now refuses the pages in the folder of a refused document ("Parent … is not available") instead of
+  putting them at the top level. `wiki:import` still does that, and reports the same message for them.
+- *Auto-detect* now reads an archive as Notion when every page is in a folder of its own name, also one of another tool
+  whose front matter has a `slug` and names another `parent` than the folder: choose the format *Outline*
+  (`--format=outline`) to go by its front matter.
 - *Auto-detect* takes a Notion export of this bundle for Outline when Markdown files of another kind were added to it:
   choose the format *Notion* (`--format=notion`) for such an archive written by 2.16 or earlier.
 - In a Notion archive written by 2.16 or earlier whose only top-level page is titled like an export folder (`Export …`,
@@ -206,6 +212,8 @@ No configuration, route or schema change, no BC break. Composer: `league/html-to
   removed.
 - The file name of a page is not an identifier. Names are given among the pages the person who exports may read, so two
   people's exports can name one page differently. `wiki_slug` in the front matter identifies it.
+- The ZIP of an export is built in a directory beside its target (`wiki-archive-<random>.part`), so `wiki:export --zip`
+  needs a directory in which it can create one. A target that is a link is followed, as before.
 - An export that cannot write a page, or add a file to the ZIP, now throws a `RuntimeException`
   (`WikiDocumentExporter::export()`, `WikiArchiveHelper::createZipFromDirectory()`), as a failed index already did.
 
