@@ -105,7 +105,7 @@ final class WikiExportNames
         foreach ($bases as [$page, $base]) {
             $key = self::key($base);
             if (isset($taken[$key])) {
-                $renamed[] = [$page, $base, $key];
+                $renamed[] = [$page, $base];
 
                 continue;
             }
@@ -113,18 +113,26 @@ final class WikiExportNames
             $names[$page->getId()] = $base;
         }
 
-        // Where the search for each base name goes on, so many equal titles do not start again from 1.
+        // Where the search goes on for the names cut to one stem, by the length of the suffix (it decides the cut), so
+        // that many titles with one beginning do not start again from 1.
         $next = [];
-        foreach ($renamed as [$page, $base, $baseKey]) {
-            $n = $next[$baseKey] ?? 1;
+        foreach ($renamed as [$page, $base]) {
+            $n = 1;
             do {
-                $suffix = '-' . $n++;
-                $name   = self::cut($base, self::MAX_NAME_BYTES - strlen($suffix)) . $suffix;
-                $key    = self::key($name);
-            } while (isset($taken[$key]));
-            $next[$baseKey]        = $n;
-            $taken[$key]           = true;
-            $names[$page->getId()] = $name;
+                $suffix  = '-' . $n;
+                $length  = strlen($suffix);
+                $stem    = self::cut($base, self::MAX_NAME_BYTES - $length);
+                $stemKey = self::key($stem);
+                $go      = $next[$length][$stemKey] ?? $n;
+                $free    = $go === $n && !isset($taken[$stemKey . $suffix]);
+                if ($go === $n) {
+                    $next[$length][$stemKey] = ++$n;
+                } else {
+                    $n = $go;
+                }
+            } while (!$free);
+            $taken[$stemKey . $suffix] = true;
+            $names[$page->getId()]     = $stem . $suffix;
         }
     }
 
@@ -133,7 +141,10 @@ final class WikiExportNames
     {
         $name = trim(preg_replace('/[<>:"\/\\\\|?*\\x00-\\x1F]/', '-', $title) ?? $title, '. ');
 
-        return self::cut(self::withoutDeviceName($name !== '' ? $name : 'untitled'), self::MAX_NAME_BYTES);
+        // Cut first: that can leave the name of a device ("CON" and a long run of spaces).
+        $name = self::withoutDeviceName(self::cut($name !== '' ? $name : 'untitled', self::MAX_NAME_BYTES));
+
+        return self::cut($name, self::MAX_NAME_BYTES);
     }
 
     private static function withoutDeviceName(string $name): string

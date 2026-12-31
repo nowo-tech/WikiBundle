@@ -132,6 +132,44 @@ final class WikiExportNamesTest extends TestCase
         self::assertSame(['a' => str_repeat('x', 250), 'b' => str_repeat('y', 248) . '. ta', 'c' => str_repeat('y', 248) . '-1'], $this->names());
     }
 
+    public function testACutThatLeavesTheNameOfADeviceIsTreatedLikeIt(): void
+    {
+        $this->page('a', 'CON' . str_repeat(' ', 250) . 'x');
+        $this->page('b', 'nul' . str_repeat(' ', 250) . 'y');
+
+        self::assertSame(['a' => '_CON', 'b' => '_nul'], $this->names());
+    }
+
+    /** The suffixes of a name do not depend on the ones another beginning took. */
+    public function testEveryBeginningCountsFromOne(): void
+    {
+        $short = str_repeat('x', 249);
+        for ($i = 10; $i < 22; ++$i) {
+            $this->page('a-' . $i, $short . 'yyy' . $i);
+        }
+        $this->page('b-1', $short);
+        $this->page('b-2', $short);
+        $names = $this->names();
+
+        self::assertSame([$short . 'y-9', $short . '-10', $short . '-11'], [$names['a-19'], $names['a-20'], $names['a-21']]);
+        self::assertSame([$short, $short . '-1'], [$names['b-1'], $names['b-2']]);
+    }
+
+    /** Pairs of long titles that differ in their last bytes only: one search for all of them, not one each. */
+    public function testManyLongTitlesWithOneBeginningTakeLittleTime(): void
+    {
+        for ($i = 0; $i < 4000; ++$i) {
+            $title = str_repeat('x', 247) . sprintf('%05d', $i);
+            $this->page(sprintf('a-%05d', $i), $title);
+            $this->page(sprintf('b-%05d', $i), $title);
+        }
+        $start = hrtime(true);
+        $names = $this->names();
+
+        self::assertCount(8000, array_unique($names));
+        self::assertLessThan(4.0, (hrtime(true) - $start) / 1e9);
+    }
+
     public function testASubPageNeverTakesTheFileOfItsParent(): void
     {
         $parent = $this->page('x', 'X');
