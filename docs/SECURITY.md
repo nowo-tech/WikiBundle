@@ -616,7 +616,7 @@ prefix and stateless firewall. Decisions:
 - Nothing secret is committed: demo `.env` files are git-ignored, `.env.example` holds placeholders only, and the demo MySQL is reachable only on the internal Docker network.
 - Export ZIPs have mode `0600`. Since 2.17.0 they are also private while they are written: each one is built in its own `0700` directory (`wiki-archive-<random>.part`) beside its target, whatever the umask, and moved to the target when it is complete. The web writes them to the system temp dir and deletes them after sending. A killed process can leave that directory, closed to other users; an import (temp dir) or the next export beside it removes it once it is an hour old.
 - The working files of an export or import and the copy of an uploaded archive are in `0700` directories of the system temp dir.
-- `wiki:export` without `--zip` creates its directory with mode `0700`, but in a directory that exists the pages get the mode of the process's umask: choose one that only the right people can enter. These modes need a file system that keeps them (not FAT, nor some network mounts).
+- `wiki:export` without `--zip` creates its directory with mode `0700`, but in a directory that exists the pages get the mode of the process's umask: choose one that only the right people can enter. For `--zip`, use a directory that only you can write to. These modes need a file system that keeps them (not FAT, nor some network mounts).
 
 ## Logging
 
