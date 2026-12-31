@@ -300,6 +300,76 @@ final class WikiExportImportRoundTripTest extends TestCase
         self::assertSame($reports['with'], $reports['without']);
     }
 
+    /**
+     * A sub-page goes with the document of its folder: refused, so are the pages under it. The slug of the parent is taken
+     * by a page that may not be read or by an archived one, or its title gives none.
+     */
+    #[DataProvider('failedParents')]
+    public function testThePagesUnderARefusedDocumentAreRefusedToo(string $title, string $slug, ?bool $archived, string $name, string $reason): void
+    {
+        $older = static fn (string $title, string $slug): string => "---\ntitle: '{$title}'\n" . ($slug !== '' ? "wiki_slug: {$slug}\n" : '') . "wiki_parent: ''\n---\nText";
+        $this->files([
+            "{$title}/{$title}.md"             => $older($title, $slug),
+            "{$title}/Budget/Budget.md"        => $older('Budget', 'budget'),
+            "{$title}/Budget/Detail/Detail.md" => $older('Detail', 'detail'),
+            'Other/Other.md'                   => $older('Other', 'other'),
+            'Folder only/Inside/Inside.md'     => $older('Inside', 'inside'),
+        ]);
+        foreach ([true, false] as $dryRun) {
+            $space = $this->space($dryRun ? 'dry' : 'own');
+            $this->taken($space, $slug, $archived);
+            $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Notion, $this->author, true, $dryRun, []);
+            self::assertSame([2, 3], [$report->created, $report->failed]);
+            self::assertSame([
+                $title . ': ' . $reason,
+                $title . '/Budget: Parent "' . $name . '" is not available.',
+                $title . '/Budget/Detail: Parent "budget" is not available.',
+            ], $report->messages);
+        }
+
+        // The command puts the page at the top level, as before, and says so; the pages under it stay there.
+        if ($archived !== false) {
+            $all = $this->space('all');
+            $this->taken($all, $slug, $archived);
+            $report = $this->importer()->import($all, $this->dir, WikiInterchangeFormat::Notion, $this->author);
+            self::assertSame([4, 1], [$report->created, $report->failed]);
+            self::assertSame([$title . ': ' . $reason, $title . '/Budget: Parent "' . $name . '" is not available.'], $report->messages);
+            self::assertSame(['budget' => null, 'detail' => 'budget', 'inside' => null, 'other' => null], $this->parentsOf($all));
+        }
+    }
+
+    /** @return iterable<string, array{string, string, bool|null, string, string}> */
+    public static function failedParents(): iterable
+    {
+        yield 'may not be read' => ['Guide', 'guide', false, 'guide', 'Slug "guide" is not available.'];
+        yield 'archived' => ['Guide', 'guide', true, 'guide', 'Slug "guide" is not available.'];
+        yield 'no slug' => ['Привет', '', null, 'Привет', 'Slug cannot be empty.'];
+    }
+
+    /** The command also names a refused parent that the front matter gives. */
+    public function testTheCommandReportsASubPageWhoseParentWasRefused(): void
+    {
+        $this->files(['a-sub.md' => self::document('a-sub', 'guide'), 'b-lost.md' => self::document('b-lost', 'nowhere'), 'guide.md' => self::document('guide')]);
+        $space = $this->space('all');
+        $this->taken($space, 'guide', true);
+        $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author);
+
+        self::assertSame(['guide: Slug "guide" is not available.', 'a-sub: Parent "guide" is not available.'], $report->messages);
+        self::assertSame(['a-sub' => null, 'b-lost' => null], $this->parentsOf($space));
+    }
+
+    /** A page that has the slug: archived, not archived, or none for null. */
+    private function taken(WikiSpace $space, string $slug, ?bool $archived): void
+    {
+        if ($archived === null) {
+            return;
+        }
+        $page = $this->pages()->create($space, 'Taken', 'Text', $this->author, null, $slug, WikiPageRevision::FORMAT_MARKDOWN);
+        if ($archived) {
+            $this->pages()->archive($page);
+        }
+    }
+
     /** Two documents with one slug are one page: the first one makes it, wherever its parent is. */
     public function testDocumentsWithOneSlugKeepTheirOrder(): void
     {

@@ -240,6 +240,8 @@ final readonly class WikiDocumentImporter
                 $slugMap[$existingPage->getSlug()] = $existingPage;
             }
 
+            /** @var array<string, string> $failed what each failed document is called, by its path and by its slug */
+            $failed = [];
             foreach ($this->parentsFirst($nodes) as $node) {
                 try {
                     $this->importNode(
@@ -249,12 +251,21 @@ final readonly class WikiDocumentImporter
                         $pathMap,
                         $slugMap,
                         $hiddenSlugs,
+                        $failed,
                         $readablePageIds !== null,
                         $updateExisting,
                         $dryRun,
                         $report,
                     );
                 } catch (InvalidArgumentException $exception) {
+                    $slug = $this->requestedSlug($node);
+                    // The page of the root folder ('') is nobody's parent by its path.
+                    if ($node->relativePath !== '') {
+                        $failed['path:' . $node->relativePath] = $slug ?? $node->relativePath;
+                    }
+                    if ($slug !== null) {
+                        $failed['slug:' . $slug] = $slug;
+                    }
                     ++$report->failed;
                     $report->addMessage(sprintf('%s: %s', $node->relativePath ?: 'root', $exception->getMessage()));
                 }
@@ -416,8 +427,10 @@ final readonly class WikiDocumentImporter
      * @param array<string, WikiPage> $pathMap
      * @param array<string, WikiPage> $slugMap
      * @param array<string, true> $hiddenSlugs
-     * @param bool $strictParents a `wiki_parent` that is not imported or readable fails (a user's import) instead of
-     *                            attaching the page at the top level (the CLI)
+     * @param array<string, string> $failed the documents of this import that failed: `path:…` and `slug:…` => name
+     * @param bool $strictParents a `wiki_parent` that is not imported or readable, or a parent document that failed
+     *                            (2.17.0), fails the document too (a user's import) instead of attaching the page at the
+     *                            top level (the CLI, which reports a parent document that failed)
      */
     private function importNode(
         WikiSpace $space,
@@ -426,6 +439,7 @@ final readonly class WikiDocumentImporter
         array &$pathMap,
         array &$slugMap,
         array $hiddenSlugs,
+        array $failed,
         bool $strictParents,
         bool $updateExisting,
         bool $dryRun,
@@ -439,7 +453,8 @@ final readonly class WikiDocumentImporter
         }
         $slug = $this->ensureUniqueSlug($space, $slug, $slugMap, $node->slug !== null);
 
-        $parent = null;
+        $parent        = null;
+        $missingParent = null;
         if ($node->parentRelativePath !== null && $node->parentRelativePath !== '' && isset($pathMap[$node->parentRelativePath])) {
             $parent = $pathMap[$node->parentRelativePath];
         } elseif ($node->parentSlug !== null && isset($slugMap[$node->parentSlug])) {
@@ -447,6 +462,12 @@ final readonly class WikiDocumentImporter
         } elseif ($node->parentSlug !== null && ($strictParents || isset($hiddenSlugs[$node->parentSlug]))) {
             // A hidden parent and (for a user's import) a missing one read the same: no existence oracle.
             throw new WikiInterchangeException(sprintf('Parent "%s" is not available.', $node->parentSlug));
+        } else {
+            // 2.17.0: no parent on purpose, or one whose document failed? A folder without a document is neither.
+            $missingParent = $failed['path:' . $node->parentRelativePath] ?? $failed['slug:' . $node->parentSlug] ?? null;
+            if ($missingParent !== null && $strictParents) {
+                throw new WikiInterchangeException(sprintf('Parent "%s" is not available.', $missingParent));
+            }
         }
 
         [$content, $format] = Configuration::storesMarkdown($this->editorType)
@@ -476,6 +497,10 @@ final readonly class WikiDocumentImporter
             $pathMap[$node->relativePath] = $page;
 
             return;
+        }
+
+        if ($missingParent !== null) {
+            $report->addMessage(sprintf('%s: Parent "%s" is not available.', $node->relativePath ?: 'root', $missingParent));
         }
 
         if ($dryRun) {
