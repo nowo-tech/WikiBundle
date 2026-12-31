@@ -1660,12 +1660,15 @@ final class WikiManageController extends AbstractController
             return $this->rejectImport($request, $space, $form, 'wiki.import.invalid_archive');
         }
 
-        $zipTempPath = sys_get_temp_dir() . '/wiki-upload-' . bin2hex(random_bytes(8)) . '.zip';
-        if (!copy($upload->getPathname(), $zipTempPath)) {
+        // 2.17.0: in a private directory, since copy() gives the file the mode of the umask.
+        $uploadDir   = sys_get_temp_dir() . '/wiki-upload-' . bin2hex(random_bytes(8));
+        $zipTempPath = $uploadDir . '/archive.zip';
+        // @igor-ignore - WikiArchiveHelper implements ResetInterface: its pending removals are cleared at every reset.
+        if (!$this->archiveHelper->createPrivateDirectory($uploadDir) || !copy($upload->getPathname(), $zipTempPath)) {
+            $this->archiveHelper->removeDirectory($uploadDir);
+
             return $this->rejectImport($request, $space, $form, 'wiki.import.invalid_archive');
         }
-        // @igor-ignore - Not shared worker service state.
-        $this->archiveHelper->removeAtShutdown($zipTempPath);
 
         try {
             // 1.21 (audit GV-M1): the host is asked for every Markdown document of the archive; a refusal writes nothing.
@@ -1697,9 +1700,8 @@ final class WikiManageController extends AbstractController
             // 1.41: a refused archive only (audit SH-L1): an ORM error is not reported as a bad archive.
             return $this->rejectImport($request, $space, $form, new TranslatableMessage('wiki.import.failed', ['%reason%' => $exception->getMessage()], WikiPages::DOMAIN));
         } finally {
-            if (is_file($zipTempPath)) {
-                unlink($zipTempPath);
-            }
+            // @igor-ignore - Not shared worker service state.
+            $this->archiveHelper->removeDirectory($uploadDir);
         }
 
         ($this->importEvents ?? $this->accessEvents)?->recordImportReport($space, $user, $format, $report);

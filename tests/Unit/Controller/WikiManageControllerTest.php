@@ -2655,6 +2655,45 @@ MD);
         self::assertCount(1, $this->flashes($container, 'error'));
     }
 
+    /** 2.17.0: the copy of an uploaded archive cannot be read by somebody else, whatever the umask, and goes afterwards. */
+    public function testTheCopyOfAnUploadIsPrivate(): void
+    {
+        $space    = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+        $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+        $resolver->method('listSpacesForUser')->willReturn([$space]);
+        $before = glob(sys_get_temp_dir() . '/wiki-upload-*') ?: [];
+        $copies = [];
+        $pages  = $this->createMock(WikiPageRepositoryInterface::class);
+        $pages->method('findActiveBySpace')->willReturnCallback(static function () use ($before, &$copies): array {
+            clearstatcache();
+            foreach (array_diff(glob(sys_get_temp_dir() . '/wiki-upload-*') ?: [], $before) as $path) {
+                $copies[$path] = fileperms($path) & 0o777;
+            }
+
+            return [];
+        });
+        $controller = $this->controller(spaceAccessResolver: $resolver, pageRepository: $pages);
+        $container  = WikiControllerContainerBuilder::bind($controller, new TestUser('user-1'));
+        $source     = sys_get_temp_dir() . '/wiki-private-' . bin2hex(random_bytes(4)) . '.zip';
+        $zip        = new ZipArchive();
+        $zip->open($source, ZipArchive::CREATE);
+        $zip->addFromString('bad.md', "---\nwiki_slug: not a slug\n---\nText");
+        $zip->close();
+
+        $umask = umask(022);
+        try {
+            $controller->importSpace(Request::create('/import', 'POST', [
+                '_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId()),
+            ], [], ['archive' => new UploadedFile($source, 'archive.zip', 'application/zip', null, true)]), 'eng');
+        } finally {
+            umask($umask);
+            unlink($source);
+        }
+
+        self::assertSame([0o700], array_values($copies));
+        self::assertSame($before, glob(sys_get_temp_dir() . '/wiki-upload-*') ?: []);
+    }
+
     /** 2.17.0: a controller built without $importEvents reports the import to the $accessEvents it was given. */
     public function testImportIsReportedByAControllerBuiltByHand(): void
     {

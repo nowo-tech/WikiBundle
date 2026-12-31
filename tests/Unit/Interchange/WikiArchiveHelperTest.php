@@ -20,6 +20,7 @@ use function ini_get;
 use function sprintf;
 use function strlen;
 
+use const FILE_APPEND;
 use const PHP_BINARY;
 
 final class WikiArchiveHelperTest extends TestCase
@@ -185,6 +186,200 @@ final class WikiArchiveHelperTest extends TestCase
                 }
             }
         } finally {
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /**
+     * 2.17.0: with an open umask, nothing of an archive can be read by somebody else while it is written, nor when its
+     * process is killed. Its own PHP process, looked at from here.
+     */
+    public function testAnArchiveIsPrivateWhileItIsWrittenAndAfterAKill(): void
+    {
+        $base = sys_get_temp_dir() . '/wiki-zip-private-' . bin2hex(random_bytes(4));
+        mkdir($base . '/out', 0755, true);
+        chmod($base, 0755);
+        chmod($base . '/out', 0755);
+        mkdir($base . '/source', 0700);
+        $chunk = random_bytes(1024 * 1024);
+        for ($i = 0; $i < 80; ++$i) {
+            file_put_contents($base . '/source/page.md', $chunk, FILE_APPEND);
+        }
+        file_put_contents($base . '/run.php', sprintf('<?php umask(022); require %s; (new %s())->createZipFromDirectory(%s, %s);', var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true), WikiArchiveHelper::class, var_export($base . '/source', true), var_export($base . '/out/wiki.zip', true)));
+
+        try {
+            $process = proc_open([PHP_BINARY, $base . '/run.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+            self::assertIsResource($process);
+            $written  = 0;
+            $deadline = microtime(true) + 60;
+            while ($written < 1024 * 1024 && microtime(true) < $deadline) {
+                clearstatcache();
+                $written = 0;
+                foreach (self::openToOthers($base . '/out') as $path => $open) {
+                    self::assertFalse($open, $path . ' can be read by others.');
+                    $written += is_file($path) ? (int) @filesize($path) : 0;
+                }
+                usleep(500);
+            }
+            proc_terminate($process, 9);
+            proc_close($process);
+            self::assertGreaterThan(0, $written, 'The archive was seen half-written.');
+
+            $left = array_values(array_diff(scandir($base . '/out') ?: [], ['.', '..']));
+            self::assertCount(1, $left, 'A killed process removes nothing.');
+            self::assertMatchesRegularExpression('/^wiki-archive-[0-9a-f]{16}\.part$/D', $left[0]);
+            self::assertSame(0o700, fileperms($base . '/out/' . $left[0]) & 0o777);
+            foreach (self::openToOthers($base . '/out') as $path => $open) {
+                self::assertFalse($open, $path . ' can be read by others.');
+            }
+
+            // The next export beside it removes it once it is old, and nothing else.
+            file_put_contents($base . '/source/page.md', 'small');
+            mkdir($base . '/out/wiki-archive-mine.part');
+            symlink($base . '/source', $base . '/out/wiki-archive-0123456789abcdef.part');
+            file_put_contents($base . '/out/wiki-export-docs-20261231.zip', 'mine');
+            touch($base . '/out/wiki-archive-mine.part', time() - 3700);
+            touch($base . '/out/wiki-export-docs-20261231.zip', time() - 3700);
+            $this->helper->createZipFromDirectory($base . '/source', $base . '/out/wiki.zip');
+            self::assertDirectoryExists($base . '/out/' . $left[0], 'A recent one may be a live export.');
+            touch($base . '/out/' . $left[0], time() - 3700);
+            clearstatcache();
+            $this->helper->createZipFromDirectory($base . '/source', $base . '/out/wiki.zip');
+            self::assertSame(['wiki-archive-0123456789abcdef.part', 'wiki-archive-mine.part', 'wiki-export-docs-20261231.zip', 'wiki.zip'], array_values(array_diff(scandir($base . '/out') ?: [], ['.', '..'])));
+            self::assertFileExists($base . '/source/page.md');
+            self::assertSame(0o600, fileperms($base . '/out/wiki.zip') & 0o777);
+        } finally {
+            if (is_link($base . '/out/wiki-archive-0123456789abcdef.part')) {
+                unlink($base . '/out/wiki-archive-0123456789abcdef.part');
+            }
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /**
+     * Every path under a directory, and whether another user can read it: its mode lets them, and so do the directories
+     * above it.
+     *
+     * @return array<string, bool>
+     */
+    private static function openToOthers(string $directory): array
+    {
+        $open = [];
+        foreach (@scandir($directory) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $directory . '/' . $entry;
+            $mode = @fileperms($path);
+            if ($mode === false) {
+                continue;
+            }
+            $others      = ($mode & 0o077) !== 0;
+            $open[$path] = $others;
+            if (is_dir($path) && !is_link($path)) {
+                foreach (self::openToOthers($path) as $inner => $innerOpen) {
+                    $open[$inner] = $others && $innerOpen;
+                }
+            }
+        }
+
+        return $open;
+    }
+
+    /** 2.17.0: an archive written into its own source holds the pages only. */
+    public function testAnArchiveInItsOwnSourceDoesNotHoldItself(): void
+    {
+        $base = sys_get_temp_dir() . '/wiki-zip-inside-' . bin2hex(random_bytes(4));
+        mkdir($base . '/sub', 0700, true);
+        file_put_contents($base . '/sub/a.md', 'a');
+
+        try {
+            $this->helper->createZipFromDirectory($base, $base . '/out.zip');
+            $zip = new ZipArchive();
+            self::assertTrue($zip->open($base . '/out.zip'));
+            $names = [];
+            for ($i = 0; $i < $zip->numFiles; ++$i) {
+                $names[] = $zip->getNameIndex($i);
+            }
+            $zip->close();
+            sort($names);
+            self::assertSame(['sub/', 'sub/a.md'], $names);
+        } finally {
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /** A target that is a link stays one: the file it stands for is written, also when that does not exist yet. */
+    public function testATargetThatIsALinkIsFollowed(): void
+    {
+        $base = sys_get_temp_dir() . '/wiki-zip-link-' . bin2hex(random_bytes(4));
+        mkdir($base . '/source', 0700, true);
+        mkdir($base . '/disk');
+        mkdir($base . '/links');
+        file_put_contents($base . '/source/a.md', 'a');
+        file_put_contents($base . '/disk/older.zip', 'older archive');
+        $links = [
+            'latest.zip'   => [$base . '/disk/older.zip', 'older.zip'],
+            'dangling.zip' => [$base . '/disk/new.zip', 'new.zip'],
+            'relative.zip' => ['../disk/relative.zip', 'relative.zip'],
+            'chain.zip'    => ['second', 'end.zip'],
+            'second'       => [$base . '/disk/end.zip', null],
+            'nowhere.zip'  => [$base . '/missing/x.zip', false],
+            'loop.zip'     => ['loop.zip', false],
+        ];
+
+        try {
+            foreach ($links as $link => [$to]) {
+                symlink($to, $base . '/links/' . $link);
+            }
+            foreach ($links as $link => [$to, $file]) {
+                if ($file === null) {
+                    continue;
+                }
+                try {
+                    $this->helper->createZipFromDirectory($base . '/source', $base . '/links/' . $link);
+                    self::assertIsString($file, $link . ' leads nowhere.');
+                    $zip = new ZipArchive();
+                    self::assertTrue($zip->open($base . '/disk/' . $file));
+                    self::assertSame('a', $zip->getFromName('a.md'));
+                    $zip->close();
+                } catch (RuntimeException $exception) {
+                    self::assertFalse($file, $link . ': ' . $exception->getMessage());
+                }
+                self::assertSame($to, readlink($base . '/links/' . $link));
+            }
+            self::assertSame(['end.zip', 'new.zip', 'older.zip', 'relative.zip'], array_values(array_diff(scandir($base . '/disk') ?: [], ['.', '..'])));
+        } finally {
+            foreach (array_keys($links) as $link) {
+                @unlink($base . '/links/' . $link);
+            }
+            $this->helper->removeDirectory($base);
+        }
+    }
+
+    /** 2.17.0: a failed archive is not written first, on a disk that may be full. */
+    public function testAFailedArchiveIsNotWritten(): void
+    {
+        if (!is_readable('/proc/self/io')) {
+            self::markTestSkipped('Needs /proc/self/io.');
+        }
+        $base = sys_get_temp_dir() . '/wiki-zip-io-' . bin2hex(random_bytes(4));
+        mkdir($base . '/source/sub', 0700, true);
+        file_put_contents($base . '/source/page.md', random_bytes(4 * 1024 * 1024));
+        // In a folder: read after the page whatever the order of the directory (the page is added or not reached at all).
+        symlink($base . '/gone', $base . '/source/sub/broken.md');
+        $written = static fn (): int => preg_match('/^wchar: (\d+)$/m', (string) file_get_contents('/proc/self/io'), $match) === 1 ? (int) $match[1] : 0;
+
+        try {
+            $before = $written();
+            try {
+                $this->helper->createZipFromDirectory($base . '/source', $base . '/out.zip');
+                self::fail('The archive misses a file.');
+            } catch (RuntimeException) {
+            }
+            self::assertLessThan(1024 * 1024, $written() - $before);
+        } finally {
+            unlink($base . '/source/sub/broken.md');
             $this->helper->removeDirectory($base);
         }
     }
@@ -740,20 +935,25 @@ final class WikiArchiveHelperTest extends TestCase
         $staleBulkZip = $staleBulk . '.zip';
         $stalePartial = $tmp . '/wiki-archive-' . bin2hex(random_bytes(8)) . '.part';
         $freshBulk    = $tmp . '/wiki-bulk-export-' . bin2hex(random_bytes(8));
+        // What libzip left of one in 2.16 or earlier, and the upload in its directory.
+        $staleLibzip    = $staleExportZip . '.a1b2c3.part';
+        $staleUploadDir = $tmp . '/wiki-upload-' . bin2hex(random_bytes(8));
+        file_put_contents($staleLibzip, 'x');
         file_put_contents($staleBulkZip, 'x');
-        file_put_contents($stalePartial, 'x');
         file_put_contents($staleExportZip, 'x');
         file_put_contents($newlineName, 'x');
-        foreach ([$staleDir . '/sub', $freshDir, $foreignDir, $victim, $staleExport, $staleBulk, $freshBulk] as $dir) {
+        foreach ([$staleDir . '/sub', $freshDir, $foreignDir, $victim, $staleExport, $staleBulk, $freshBulk, $stalePartial, $staleUploadDir] as $dir) {
             mkdir($dir, 0700, true);
         }
         file_put_contents($staleDir . '/sub/page.md', 'x');
         file_put_contents($staleBulk . '/page.md', 'x');
+        file_put_contents($stalePartial . '/archive.zip', 'x');
+        file_put_contents($staleUploadDir . '/archive.zip', 'x');
         file_put_contents($staleUpload, 'x');
         file_put_contents($victim . '/keep.txt', 'x');
         symlink($victim, $staleLink);
         $old = time() - 3700;
-        foreach ([$staleDir, $staleUpload, $foreignDir, $victim, $staleExport, $staleExportZip, $newlineName, $staleBulk, $staleBulkZip, $stalePartial] as $path) {
+        foreach ([$staleDir, $staleUpload, $foreignDir, $victim, $staleExport, $staleExportZip, $newlineName, $staleBulk, $staleBulkZip, $stalePartial, $staleLibzip, $staleUploadDir] as $path) {
             touch($path, $old);
         }
         clearstatcache();
@@ -769,7 +969,9 @@ final class WikiArchiveHelperTest extends TestCase
             self::assertFileDoesNotExist($staleExportZip);
             self::assertDirectoryDoesNotExist($staleBulk);
             self::assertFileDoesNotExist($staleBulkZip);
-            self::assertFileDoesNotExist($stalePartial);
+            self::assertDirectoryDoesNotExist($stalePartial);
+            self::assertFileDoesNotExist($staleLibzip);
+            self::assertDirectoryDoesNotExist($staleUploadDir);
             self::assertDirectoryExists($freshBulk, 'A recent directory may be a live export.');
             self::assertFileExists($newlineName, 'The name must match to its very end.');
             self::assertDirectoryExists($freshDir, 'A recent directory may be a live import.');

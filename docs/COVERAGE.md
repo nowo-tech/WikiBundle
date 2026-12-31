@@ -28,5 +28,6 @@
 | `src/Interchange/WikiArchiveHelper.php` `extractZip()` | `mkdir()` of the extraction dir fails | Fresh random dir under `sys_get_temp_dir()` |
 | `src/Collaboration/DoctrineWikiCollabStateStore.php` `epoch()` | Another request named the log between the read and the lock | Only a concurrent request reaches it; raced in the audit harness |
 | `src/Interchange/WikiArchiveHelper.php` `writeEntry()` | `fwrite()` writes less, or `fclose()` fails | Only on a full or read-only disk |
+| `src/Interchange/WikiArchiveHelper.php` `writeZip()` | `ZipArchive::open()` fails | A new file in the private directory just created for it (2.17.0) |
 | `src/Interchange/WikiArchiveHelper.php` | `ZipArchive::statIndex()` returns `false` | Index comes from `0..numFiles-1` of an opened archive |
 | `src/Interchange/WikiArchiveHelper.php` `removeStaleTempFiles()` | `catch (Throwable)` | Only a concurrent sweep removing the same directory reaches it |

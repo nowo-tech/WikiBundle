@@ -30,7 +30,6 @@ use function fileowner;
 use function fopen;
 use function fread;
 use function fwrite;
-use function glob;
 use function hash;
 use function implode;
 use function in_array;
@@ -43,6 +42,7 @@ use function max;
 use function memory_get_usage;
 use function mkdir;
 use function preg_match;
+use function readlink;
 use function register_shutdown_function;
 use function rename;
 use function sprintf;
@@ -111,8 +111,17 @@ final class WikiArchiveHelper implements ResetInterface
     /** Temp files of an import older than this are leftovers of a killed request: a live one reads them in seconds. */
     private const STALE_TEMP_SECONDS = 3600;
 
-    /** What an import or export leaves in the temp dir when the request dies: extraction, upload copy, export files. */
-    private const TEMP_NAME_PATTERN = '/^wiki-(?:import-[0-9a-f]{16}|upload-[0-9a-f]{16}\.zip|archive-[0-9a-f]{16}\.part|bulk-export-[0-9a-f]{16}(?:\.zip)?|export-[0-9a-f]{16}|export-[a-z0-9-]+-[0-9a-f]{8}\.zip)$/D';
+    /**
+     * What an import or export leaves in the temp dir when the request dies: extraction, upload copy, export files; and
+     * what one of 2.16 or earlier did (the upload as a file, the file libzip writes an archive to: `….zip.a1b2c3.part`).
+     */
+    private const TEMP_NAME_PATTERN = '/^wiki-(?:(?:import|export|bulk-export)-[0-9a-f]{16}|upload-[0-9a-f]{16}(?:\.zip)?|archive-[0-9a-f]{16}\.part|(?:bulk-export-[0-9a-f]{16}|export-[a-z0-9-]+-[0-9a-f]{8})\.zip(?:\.[0-9A-Za-z]{6}\.part)?)$/D';
+
+    /** 2.17.0: the private directory an archive is built in, beside its target ({@see self::createZipFromDirectory()}). */
+    private const ARCHIVE_NAME_PATTERN = '/^wiki-archive-[0-9a-f]{16}\.part$/D';
+
+    /** 2.17.0: links followed from the target of an archive, as many as Linux does. */
+    private const MAX_LINKS = 40;
 
     /** What {@see self::writeEntry()} reads at a time: an entry is never held in memory. */
     private const COPY_CHUNK_BYTES = 65536;
@@ -233,7 +242,7 @@ final class WikiArchiveHelper implements ResetInterface
             // @codeCoverageIgnoreEnd
 
             $this->removeAtShutdown($targetDir);
-            $this->removeStaleTempFiles($targetDir);
+            $this->removeStaleTempFiles($targetDir, self::TEMP_NAME_PATTERN);
 
             try {
                 if ($jsonExport) {
@@ -251,6 +260,27 @@ final class WikiArchiveHelper implements ResetInterface
         }
 
         return $targetDir;
+    }
+
+    /**
+     * 2.17.0: creates a directory only this user can enter, whatever the umask and from its first moment, so that the files
+     * in it need no mode of their own while they are written. Removed when the process ends, like
+     * {@see self::removeAtShutdown()}; the caller removes it before.
+     *
+     * @internal
+     *
+     * @param string $path the new directory, in an existing one
+     *
+     * @return bool false when it cannot be created, or something has its name
+     */
+    public function createPrivateDirectory(string $path): bool
+    {
+        if (!@mkdir($path, 0o700)) {
+            return false;
+        }
+        $this->removeAtShutdown($path);
+
+        return true;
     }
 
     /**
@@ -636,15 +666,18 @@ final class WikiArchiveHelper implements ResetInterface
      * owner's, by exact name, older than {@see self::STALE_TEMP_SECONDS}, never through a link. Best effort: a
      * concurrent sweep may get there first, which must not fail the import.
      *
-     * @param string $ownDir the directory just created for this import, which tells the owner without ext-posix
+     * @param string $ownDir the directory just created for this import or archive: its siblings are looked at, and it
+     *                       tells the owner without ext-posix
+     * @param non-empty-string $names pattern of the names to remove
      */
-    private function removeStaleTempFiles(string $ownDir): void
+    private function removeStaleTempFiles(string $ownDir, string $names): void
     {
         $owner  = fileowner($ownDir);
         $cutoff = time() - self::STALE_TEMP_SECONDS;
 
-        foreach (glob(sys_get_temp_dir() . '/wiki-*') ?: [] as $path) {
-            if (preg_match(self::TEMP_NAME_PATTERN, basename($path)) !== 1 || is_link($path) || @fileowner($path) !== $owner || @filemtime($path) >= $cutoff) {
+        foreach (@scandir(dirname($ownDir)) ?: [] as $entry) {
+            $path = dirname($ownDir) . '/' . $entry;
+            if (preg_match($names, $entry) !== 1 || is_link($path) || @fileowner($path) !== $owner || @filemtime($path) >= $cutoff) {
                 continue;
             }
 
@@ -662,7 +695,9 @@ final class WikiArchiveHelper implements ResetInterface
      * Writes the directory tree into a ZIP archive (overwriting it) readable by the owner only.
      *
      * 2.17.0: all or nothing. The archive is built next to its target and takes its place only once it is complete, so
-     * a failure leaves no partial archive and an older one stays as it was.
+     * a failure leaves no partial archive and an older one stays as it was. It is built in a directory only this user can
+     * enter: libzip gives its file the mode of the umask, which is shared by the whole process and is not changed. Always
+     * beside the target, never on another disk: a directory in which nothing can be created is a failure, as before.
      *
      * @param string $sourceDir directory to archive
      * @param string $zipPath path of the ZIP archive to create
@@ -681,21 +716,25 @@ final class WikiArchiveHelper implements ResetInterface
             throw new RuntimeException('Unable to create ZIP archive.');
         }
 
-        // Next to the target: a rename in one directory replaces it in one step.
-        $partial = dirname($zipPath) . '/wiki-archive-' . bin2hex(random_bytes(8)) . '.part';
-        $this->removeAtShutdown($partial);
+        // On the disk of the target: a rename replaces it in one step.
+        $target  = self::linkTarget($zipPath);
+        $private = dirname($target) . '/wiki-archive-' . bin2hex(random_bytes(8)) . '.part';
+        $partial = $private . '/archive.zip';
+        if (!$this->createPrivateDirectory($private)) {
+            throw new RuntimeException('Unable to create ZIP archive.');
+        }
 
         try {
+            // What a killed export left here: nothing else looks at a directory other than the temp dir.
+            $this->removeStaleTempFiles($private, self::ARCHIVE_NAME_PATTERN);
             $this->writeZip(rtrim($sourceDir, '/\\'), $partial);
             // Exported spaces may be private: owner-only, whatever the umask (the archive sits in the shared temp dir).
             chmod($partial, 0o600);
-            if (!@rename($partial, $zipPath)) {
+            if (!@rename($partial, $target)) {
                 throw new RuntimeException('Unable to create ZIP archive.');
             }
         } finally {
-            if (is_file($partial)) {
-                unlink($partial);
-            }
+            $this->removeDirectory($private);
         }
         // is_file() of a caller may have cached an older archive's stat; later stat calls (fileperms, BinaryFileResponse)
         // must see this one.
@@ -703,17 +742,39 @@ final class WikiArchiveHelper implements ResetInterface
     }
 
     /**
-     * Destroying an open ZipArchive writes what was added so far, so on a failure too it is closed here, before the
-     * caller removes the file.
+     * The file a target that is a link stands for, also when it does not exist yet: the archive takes the place of that
+     * file, not of the link, as ZipArchive does.
+     *
+     * @throws RuntimeException when the links go round
+     */
+    private static function linkTarget(string $path): string
+    {
+        for ($links = 0; is_link($path); ++$links) {
+            $to = (string) readlink($path);
+            if ($links === self::MAX_LINKS || $to === '') {
+                throw new RuntimeException('Unable to create ZIP archive.');
+            }
+            $path = preg_match('#^(?:[A-Za-z]:|[/\\\\])#', $to) === 1 ? $to : dirname($path) . '/' . $to;
+        }
+
+        return $path;
+    }
+
+    /**
+     * Destroying an open ZipArchive writes what was added so far, so on a failure too it is closed here, emptied, before
+     * the caller removes its directory.
      *
      * @throws RuntimeException when the archive cannot be created or an entry cannot be added to it
      */
     private function writeZip(string $sourceDir, string $zipPath): void
     {
         $zip = new ZipArchive();
+        // @codeCoverageIgnoreStart
+        // A new file in the directory just created for it.
         if (@$zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new RuntimeException('Unable to create ZIP archive.');
         }
+        // @codeCoverageIgnoreEnd
 
         try {
             $iterator = new RecursiveIteratorIterator(
@@ -724,6 +785,10 @@ final class WikiArchiveHelper implements ResetInterface
             // SKIP_DOTS: every entry is a real child of $sourceDir, so $relative is never empty.
             /** @var SplFileInfo $file RecursiveDirectoryIterator yields SplFileInfo (default flags) */
             foreach ($iterator as $file) {
+                // An archive written into its own source does not hold the directory it is built in.
+                if ($file->getFilename() === basename(dirname($zipPath))) {
+                    continue;
+                }
                 $path     = $file->getPathname();
                 $relative = ltrim(substr($path, strlen($sourceDir)), '/\\');
 
@@ -732,6 +797,8 @@ final class WikiArchiveHelper implements ResetInterface
                 }
             }
         } catch (Throwable $exception) {
+            // Nothing to write: close() would write what was added so far, on a disk that may be full.
+            $zip->unchangeAll();
             @$zip->close();
 
             throw $exception;
