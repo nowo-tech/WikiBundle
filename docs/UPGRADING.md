@@ -197,7 +197,7 @@ No configuration, route or schema change, no BC break. Composer: `league/html-to
   not move a page that exists: move those back under their parent. A page at the top level no longer follows the access of
   its former parent.
 - An import by a person now refuses the pages in the folder of a refused document ("Parent … is not available") instead of
-  putting them at the top level. `wiki:import` still does that, and reports the same message for them.
+  putting them at the top level. `wiki:import` still does that, and now reports it.
 - *Auto-detect* now reads an archive as Notion when every page is in a folder of its own name, also one of another tool
   whose front matter has a `slug` and names another `parent` than the folder: choose the format *Outline*
   (`--format=outline`) to go by its front matter.

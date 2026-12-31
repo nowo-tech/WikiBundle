@@ -500,7 +500,7 @@ final readonly class WikiDocumentImporter
         }
 
         if ($missingParent !== null) {
-            $report->addMessage(sprintf('%s: Parent "%s" is not available.', $node->relativePath ?: 'root', $missingParent));
+            $report->addMessage(sprintf('%s: Parent "%s" is not available; imported at the top level.', $node->relativePath ?: 'root', $missingParent));
         }
 
         if ($dryRun) {

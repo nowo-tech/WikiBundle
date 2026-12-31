@@ -115,7 +115,8 @@ between pages (`[[wiki:<id>]]`) are the exception: the export writes them as lin
 does not turn them back. In the Notion layout the parent of a document is the page of the folder around its own or, without
 one, the page its `wiki_parent` names. In the Outline layout it is the page `wiki_parent` names; the folders of another
 tool's archive do not always give the right parent there. The parent may come anywhere in the archive (2.17.0). A page
-whose parent document is refused is refused too; `wiki:import` puts it at the top level and reports it. A cycle of parents is cut at its first document, whose parent counts as missing. When
+whose parent document is refused is refused too; `wiki:import` puts it at the top level and
+reports it ("Parent … is not available; imported at the top level."). A cycle of parents is cut at its first document, whose parent counts as missing. When
 a page without `wiki_slug` gets another slug because its own is taken, a `wiki_parent` with the first slug does not find it.
 A page that exists already is never moved. *Auto-detect* picks Notion when more pages are named like their folder than
 have a `wiki_slug`, or when every page is named like its folder.

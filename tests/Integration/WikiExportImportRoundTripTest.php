@@ -333,7 +333,7 @@ final class WikiExportImportRoundTripTest extends TestCase
             $this->taken($all, $slug, $archived);
             $report = $this->importer()->import($all, $this->dir, WikiInterchangeFormat::Notion, $this->author);
             self::assertSame([4, 1], [$report->created, $report->failed]);
-            self::assertSame([$title . ': ' . $reason, $title . '/Budget: Parent "' . $name . '" is not available.'], $report->messages);
+            self::assertSame([$title . ': ' . $reason, $title . '/Budget: Parent "' . $name . '" is not available; imported at the top level.'], $report->messages);
             self::assertSame(['budget' => null, 'detail' => 'budget', 'inside' => null, 'other' => null], $this->parentsOf($all));
         }
     }
@@ -354,7 +354,8 @@ final class WikiExportImportRoundTripTest extends TestCase
         $this->taken($space, 'guide', true);
         $report = $this->importer()->import($space, $this->dir, WikiInterchangeFormat::Outline, $this->author);
 
-        self::assertSame(['guide: Slug "guide" is not available.', 'a-sub: Parent "guide" is not available.'], $report->messages);
+        self::assertSame(['guide: Slug "guide" is not available.', 'a-sub: Parent "guide" is not available; imported at the top level.'], $report->messages);
+        self::assertSame([2, 1], [$report->created, $report->failed]);
         self::assertSame(['a-sub' => null, 'b-lost' => null], $this->parentsOf($space));
     }
 

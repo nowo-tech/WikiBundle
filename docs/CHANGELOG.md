@@ -414,8 +414,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or refused with "Parent … is not available". A document now waits for the parent its `wiki_parent` names; the others
   keep their order.
 - Import: when the document of a page was refused, the pages in its folder came in at the top level. Now they are refused
-  too ("Parent … is not available"), with the pages under them. `wiki:import` still puts them at the top level and reports
-  it with that message.
+  too ("Parent … is not available"), with the pages under them. `wiki:import` still puts them at the top level and now
+  says so ("Parent … is not available; imported at the top level.").
 - Import: documents in a folder whose name has square brackets were left out without a message.
 - The temporary files of a bulk export whose request was killed are removed.
 
