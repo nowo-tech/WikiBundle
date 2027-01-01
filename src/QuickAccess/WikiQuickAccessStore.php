@@ -10,14 +10,17 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
+use Nowo\WikiBundle\Security\WikiPageVisibility;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\ValueObject\Uuid;
 
 use function array_chunk;
+use function array_fill_keys;
 use function array_keys;
 use function array_values;
 use function count;
@@ -45,12 +48,128 @@ final readonly class WikiQuickAccessStore
     /** Rows deleted per statement (erasure, purge). */
     public const DELETE_CHUNK = 500;
 
-    public function __construct(private WikiTransactionRunner $runner)
+    /** 2.18: page ids read per chunk by {@see self::readablePageCandidates()}. */
+    public const PAGE_CHUNK = 500;
+
+    /**
+     * @param WikiTransactionRunner $runner the wiki's runner
+     * @param bool $favouritesTable 2.18: false with a host favourite store (`favourites.store`): the kit's favourites
+     *                              table is then not the kit's to erase or export (the host's personal-data flow is)
+     */
+    public function __construct(private WikiTransactionRunner $runner, private bool $favouritesTable = true)
     {
     }
 
+    /** 2.18: the kit's favourite store on the same runner (`favourites.store: null`). */
+    public function favouriteStore(): DoctrineWikiFavouriteStore
+    {
+        return new DoctrineWikiFavouriteStore($this->runner);
+    }
+
     /**
-     * Stars a page for the person (the caller checked the person's limit).
+     * 2.18 (#601): the live pages of the given ids in the given spaces, with every ancestor loaded, for the read rule of
+     * {@see WikiQuickAccess::readablePages()}: at most {@see self::PAGE_CHUNK} ids. Three queries, no recursive CTE
+     * (MySQL 5.7 is still supported), all with {@see Query::HINT_REFRESH} (a worker's identity map never answers with
+     * a page moved, archived or renamed since it was loaded):
+     *
+     * 1. the pages and their spaces, the page and the space not archived (a space in the trash is left out here too);
+     * 2. `(id, parent_id)` of every page of the spaces of the pages that have a parent (skipped when every page is a root);
+     * 3. the ancestors of those pages that query 1 did not load (skipped when it loaded them all).
+     *
+     * So the walk up to the root ({@see WikiPageVisibility}) never loads a parent on its own. Ids are matched exactly.
+     *
+     * @param list<string> $pageIds
+     * @param list<string> $spaceIds the spaces the viewer may read
+     *
+     * @return array<string, WikiPage> by page id, only the ids asked for
+     */
+    public function readablePageCandidates(array $pageIds, array $spaceIds): array
+    {
+        if ($pageIds === [] || $spaceIds === []) {
+            return [];
+        }
+        /** @var list<WikiPage> $rows */
+        $rows = $this->manager()->createQueryBuilder()
+            ->select('p', 's')
+            ->from(WikiPage::class, 'p')
+            ->join('p.space', 's')
+            ->where('p.id IN (:ids)')
+            ->andWhere('s.id IN (:spaces)')
+            ->andWhere('p.archivedAt IS NULL')
+            ->andWhere('s.archivedAt IS NULL')
+            ->setParameter('ids', $pageIds)
+            ->setParameter('spaces', $spaceIds)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $asked             = array_fill_keys($pageIds, true);
+        $pages             = [];
+        $spacesWithParents = [];
+        foreach ($rows as $page) {
+            // Exact ids (REQ-SEC-006): a row a folding collation matched for a look-alike id is not a page asked for. A
+            // space in the trash is archived too, so the query already left it out.
+            if (isset($asked[$page->getId()])) {
+                $pages[$page->getId()] = $page;
+                if ($page->getParent() instanceof WikiPage) {
+                    $spacesWithParents[$page->getSpace()->getId()] = true;
+                }
+            }
+        }
+        if ($spacesWithParents !== []) {
+            $this->loadAncestors($pages, array_keys($spacesWithParents));
+        }
+
+        return $pages;
+    }
+
+    /**
+     * Queries 2 and 3 of {@see self::readablePageCandidates()}.
+     *
+     * @param array<string, WikiPage> $pages
+     * @param list<string> $spaceIds
+     */
+    private function loadAncestors(array $pages, array $spaceIds): void
+    {
+        /** @var list<array{id: string, parentId: string|null}> $edges */
+        $edges = $this->manager()->createQueryBuilder()
+            ->select('p.id AS id', 'IDENTITY(p.parent) AS parentId')
+            ->from(WikiPage::class, 'p')
+            ->where('IDENTITY(p.space) IN (:spaces)')
+            ->setParameter('spaces', $spaceIds)
+            ->getQuery()
+            ->getArrayResult();
+        $parentOf = [];
+        foreach ($edges as $edge) {
+            $parentOf[(string) $edge['id']] = $edge['parentId'] === null ? null : (string) $edge['parentId'];
+        }
+        $missing = [];
+        foreach ($pages as $id => $page) {
+            // Bounded: a parent cycle in the data stops at a page met before (the read rule then hides it).
+            $seen = [$id => true];
+            for ($node = $parentOf[$id] ?? null; $node !== null && !isset($seen[$node]); $node = $parentOf[$node] ?? null) {
+                $seen[$node] = true;
+                if (!isset($pages[$node])) {
+                    $missing[$node] = true;
+                }
+            }
+        }
+        if ($missing === []) {
+            return;
+        }
+        $this->manager()->createQueryBuilder()
+            ->select('p')
+            ->from(WikiPage::class, 'p')
+            ->where('p.id IN (:ids)')
+            ->setParameter('ids', array_keys($missing))
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
+    /**
+     * Stars a page for the person (the caller checked the person's limit). The row gets no slot (as before 2.18).
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::add()} (the limit is then kept under concurrency)
      */
     public function addFavourite(WikiPage $page, string $userId, ?DateTimeImmutable $now = null): WikiFavouriteResult
     {
@@ -79,6 +198,8 @@ final readonly class WikiQuickAccessStore
 
     /**
      * Removes a page from the person's favourites.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::remove()}
      */
     public function removeFavourite(WikiPage $page, string $userId): WikiFavouriteResult
     {
@@ -97,6 +218,8 @@ final readonly class WikiQuickAccessStore
     /**
      * Removes one of the person's favourites by its id, whatever its page (gone, archived, no longer readable): audit
      * VC-1. Another person's row and an unknown id are left alone, and the caller answers the same either way.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::remove()} (by page id)
      *
      * @return bool whether a row was deleted
      */
@@ -126,7 +249,11 @@ final readonly class WikiQuickAccessStore
         });
     }
 
-    /** Whether the page is one of the person's favourites. */
+    /**
+     * Whether the page is one of the person's favourites (the kit's table).
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::pageIdsOf()}
+     */
     public function isFavourite(WikiPage $page, string $userId): bool
     {
         return $this->rowIds($this->connection(), $this->table(WikiPageFavourite::class), $userId, $page->getId()) !== [];
@@ -134,6 +261,8 @@ final readonly class WikiQuickAccessStore
 
     /**
      * The person's favourites in the given spaces, live pages only, the newest first, at most `$limit` rows read.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::pageIdsOf()} and {@see WikiQuickAccess::readablePages()}
      *
      * @param list<string> $spaceIds the ids of the spaces the person may read
      *
@@ -225,14 +354,15 @@ final readonly class WikiQuickAccessStore
 
     /**
      * Erases every favourite and visit of a person (their right to erasure), from each of the two tables that exists,
-     * whether or not its feature is on now (audit VC-3).
+     * whether or not its feature is on now (audit VC-3). 2.18: with a host favourite store (`favourites.store`) only the
+     * visits: the favourites are the host's.
      *
      * @return int rows deleted
      */
     public function eraseUser(string $userId): int
     {
         $tables = [];
-        foreach ([WikiPageFavourite::class, WikiPageVisit::class] as $class) {
+        foreach ($this->favouritesTable ? [WikiPageFavourite::class, WikiPageVisit::class] : [WikiPageVisit::class] as $class) {
             if ($this->tableExists($class)) {
                 $tables[] = $this->table($class);
             }
@@ -254,7 +384,8 @@ final readonly class WikiQuickAccessStore
     }
 
     /**
-     * Every favourite and visit of a person, for a privacy export (page ids and times only).
+     * Every favourite and visit of a person, for a privacy export (page ids and times only). 2.18: with a host favourite
+     * store (`favourites.store`) `favourites` stays empty: the host exports them.
      *
      * @return array{favourites: list<array<string, string>>, visits: list<array<string, string>>}
      */
@@ -262,7 +393,7 @@ final readonly class WikiQuickAccessStore
     {
         $export = ['favourites' => [], 'visits' => []];
         foreach ([WikiPageFavourite::class => ['favourites', 'created_at'], WikiPageVisit::class => ['visits', 'visited_at']] as $class => [$key, $time]) {
-            if (!$this->tableExists($class)) {
+            if (($class === WikiPageFavourite::class && !$this->favouritesTable) || !$this->tableExists($class)) {
                 continue;
             }
             /** @var list<array{user_id: string, page_id: string, at: string}> $rows */

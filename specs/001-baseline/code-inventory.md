@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-12-30 (after 2.16.0; audit: `git ls-files src | wc -l` → 771)
+**Last audited**: 2027-01-01 (2.18.0; audit: `git ls-files src | wc -l` → 780)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` are out of scope; the Vitest files `*.test.ts` under `src/` are listed under [Frontend tests](#frontend-tests). Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -1045,6 +1045,20 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Interchange/HtmlToMarkdown/WikiCodeSpanConverter.php` | Inline code as a code span | FR-MD-005 |
 | `Interchange/HtmlToMarkdown/WikiHeadingBreakConverter.php` | Break inside a heading as a space | FR-MD-005 |
 
+## Favourite store, readable pages and import mappings (2.18)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `QuickAccess/WikiFavouriteStoreInterface.php` | Favourite store port (`favourites.store`) | FR-QA-002 |
+| `QuickAccess/FavouriteAddResult.php` | Outcome of a store add | FR-QA-002 |
+| `QuickAccess/DoctrineWikiFavouriteStore.php` | Default store: a slot per favourite, unique `(user_id, slot)` | FR-QA-002 |
+| `QuickAccess/WikiReadablePageLink.php` | A page the viewer may open, for host id lists | FR-QA-003 |
+| `Import/WikiImportRefsInterface.php` | Import mappings port: reads and forget | FR-IMPORT-005 |
+| `Import/WikiImportRefs.php` | Its implementation | FR-IMPORT-005 |
+| `Import/Model/WikiImportRefRecord.php` | One page mapping | FR-IMPORT-005 |
+| `Import/Model/WikiImportRefSummary.php` | Mapping counts of one space | FR-IMPORT-005 |
+| `Import/Model/WikiImportRefCursor.php` | Keyset cursor of `pageRefs()` | FR-IMPORT-005 |
+
 ## Frontend tests
 
 | Source file | Spec section | Requirement IDs |
@@ -1128,7 +1142,8 @@ This file proves that **every production source artifact** under `src/` is refer
 | Embeds on the page view (2.13) | 4 | 4 |
 | Import port (2.15) | 20 | 20 |
 | HTML to Markdown fixes (2.16) | 2 | 2 |
+| Favourite store, readable pages and import mappings (2.18) | 9 | 9 |
 | Frontend tests | 17 | 17 |
-| **Total files** | **771** | **771** |
+| **Total files** | **780** | **780** |
 
-Audit: `git ls-files src | wc -l` must print 771. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).
+Audit: `git ls-files src | wc -l` must print 780. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).

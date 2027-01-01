@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.18.0] - 2027-01-01](#2180---2027-01-01)
+  - [Added (2.18.0, Unreleased)](#added-2180-unreleased)
+  - [Changed (2.18.0, Unreleased)](#changed-2180-unreleased)
+  - [Deprecated (2.18.0, Unreleased)](#deprecated-2180-unreleased)
+  - [Fixed (2.18.0, Unreleased)](#fixed-2180-unreleased)
 - [[2.17.0] - 2027-01-01](#2170---2027-01-01)
   - [Added (Unreleased)](#added-unreleased)
   - [Changed (Unreleased)](#changed-unreleased)
@@ -378,6 +383,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+## [2.18.0] - 2027-01-01
+
+### Added (2.18.0, Unreleased)
+
+- **Host favourite store** (#601): `favourites.store` names a service implementing
+  `QuickAccess\WikiFavouriteStoreInterface` (`add()` with a limit, `remove()`, `pageIdsOf()`, `countOf()`;
+  `FavouriteAddResult`). The toggle, the section, `favourites.max` and the JSON answers are unchanged; the limit passed
+  is `favourites.max` plus the person's hidden favourites (at most 1000). With a host store the kit's favourites table
+  leaves the schema, the exact-key declaration, the space purge and the wiki's erasure / export.
+- `QuickAccess\DoctrineWikiFavouriteStore`, the default store: a `slot` per favourite with a unique key
+  `(user_id, slot)` keeps `favourites.max` under concurrency with a plain read and at most 3 inserts (no locking read;
+  PostgreSQL-safe).
+- `WikiQuickAccess::readablePages($user, $pageIds)`: the pages of a host's id list the person may open now, as
+  `QuickAccess\WikiReadablePageLink` (id, title, URL, space id and title, icon), in input order; duplicates and every
+  excluded id dropped silently. One query per 500 ids for top-level pages, at most three otherwise, whatever the depth.
+- `WikiQuickAccess::favouriteLinks()`: the sidebar's favourites as links, in the store's order.
+- **Import mappings port** (#599): `Import\WikiImportRefsInterface` (public, with `import_api.enabled`) — `pageRefs()`
+  (keyset paging), `summary()` (pages, edited, unknown; pages in the trash left out) and `forget()` (page mappings and
+  the file mappings of those pages, one unit, checked with the import policy and the creator-only rule, fails closed).
+  Models `WikiImportRefRecord`, `WikiImportRefSummary`, `WikiImportRefCursor`.
+- `WikiImportRef::getImportRevisionId()`: the revision an import created or updated is recorded
+  (`import_revision_id`), so `editedSinceImport` tells an edit in the wiki apart (null for mappings before 2.18).
+
+### Changed (2.18.0, Unreleased)
+
+- Schema: `<prefix>_page_favourites.slot` with the unique index `wiki_page_favourite_slot`, and
+  `<prefix>_import_refs.import_revision_id` with the index `wiki_import_ref_page`. See [UPGRADING](UPGRADING.md#to-2180) (migration, slot backfill per platform).
+- `routes.favourite_remove`: `{favouriteId}` is the page id (route name and path unchanged); the sidebar's remove item
+  sends the page id. The kit's store still accepts a 2.17 row id until 2.19.
+- `WikiReadableSpaces::forUser()`: the viewer's readable spaces without a tenant bound (used by `readablePages()`).
+
+### Deprecated (2.18.0, Unreleased)
+
+- `WikiQuickAccess::favourites()` (use `favouriteLinks()`); the favourite methods of `WikiQuickAccessStore`;
+  `DoctrineWikiFavouriteStore::removeByRowId()` (2.17 row ids; removed in 2.19).
+
+### Fixed (2.18.0, Unreleased)
+
+- Two concurrent adds of one person could pass `favourites.max` by one (CONCURRENCY residual risk since 1.45): closed
+  by the slot key once the pre-2.18 rows are backfilled.
+- REQ-TEST-010: the last docblock `@dataProvider` uses the attribute.
 
 ## [2.17.0] - 2027-01-01
 

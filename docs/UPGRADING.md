@@ -3,6 +3,11 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.18.0](#to-2180)
+  - [Favourites: slots and the remove route](#favourites-slots-and-the-remove-route)
+  - [Host favourite store (opt-in)](#host-favourite-store-opt-in)
+  - [Import mappings (only with `import_api.enabled`)](#import-mappings-only-with-import_apienabled)
+  - [Readable page links](#readable-page-links)
 - [To 2.17.0](#to-2170)
   - [Exports and imports](#exports-and-imports)
   - [Import events](#import-events)
@@ -184,6 +189,130 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.18.0
+
+From **2.17.0**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+```
+
+No BC break in the public API. Two new columns and two new indexes (below), one new option (`favourites.store`), one
+route parameter that changes meaning, and deprecations:
+
+- `WikiQuickAccess::favourites()` (entities) is deprecated: use `favouriteLinks()` (`WikiReadablePageLink` values). With
+  a host store it answers `[]`.
+- `WikiQuickAccessStore::addFavourite()`, `removeFavourite()`, `removeFavouriteById()`, `isFavourite()` and
+  `favourites()` are deprecated (the kit uses `WikiFavouriteStoreInterface`); `DoctrineWikiFavouriteStore::removeByRowId()`
+  exists for the 2.17 row ids and is removed in 2.19.
+
+### Favourites: slots and the remove route
+
+- **Schema** (only with `favourites.enabled`): `<prefix>_page_favourites` gains `slot` (nullable `SMALLINT`) and the
+  unique index `wiki_page_favourite_slot (user_id, slot)`. It keeps `favourites.max` under concurrency
+  ([CONCURRENCY › Favourites (2.18)](CONCURRENCY.md#favourites-218)).
+- **Backfill the slots** after the migration. A pre-2.18 row (`slot` NULL) still counts toward `favourites.max`, but it
+  holds no slot, so until the backfill two concurrent adds can still pass the limit by one.
+- **`{favouriteId}` of `routes.favourite_remove` is now the page id** (the route name and path are unchanged; the
+  sidebar sends the page id). The kit's store still accepts a 2.17 row id until 2.19, so a page rendered before the
+  upgrade keeps working. A host template or script that posts row ids to that route should post page ids.
+
+Schema, with the default prefix (replace `wiki` with your `table_prefix`; or `doctrine:migrations:diff`):
+
+```sql
+-- MySQL 5.7+ / MariaDB / PostgreSQL / SQLite
+ALTER TABLE wiki_page_favourites ADD slot SMALLINT DEFAULT NULL;
+CREATE UNIQUE INDEX wiki_page_favourite_slot ON wiki_page_favourites (user_id, slot);
+```
+
+Backfill: number each person's favourites 1, 2, 3, … by `created_at`, then `id` (the oldest first). Run it before the
+2.18 code serves requests (every slot is NULL then). If 2.18 has already stored favourites, run
+`UPDATE wiki_page_favourites SET slot = NULL;` first, in the same maintenance window.
+
+MySQL 8.0+, MariaDB 10.2+:
+
+```sql
+UPDATE wiki_page_favourites f
+JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, id) AS n FROM wiki_page_favourites) r ON r.id = f.id
+SET f.slot = r.n;
+```
+
+MySQL 5.7 (no window functions; single-table `UPDATE` assignments run left to right, in the `ORDER BY` order):
+
+```sql
+SET @wiki_user := NULL, @wiki_slot := 0;
+UPDATE wiki_page_favourites
+SET slot = IF(@wiki_user = user_id, @wiki_slot := @wiki_slot + 1, @wiki_slot := 1), user_id = (@wiki_user := user_id)
+ORDER BY user_id, created_at, id;
+```
+
+PostgreSQL:
+
+```sql
+UPDATE wiki_page_favourites f SET slot = r.n
+FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, id) AS n FROM wiki_page_favourites) r
+WHERE r.id = f.id;
+```
+
+SQLite:
+
+```sql
+UPDATE wiki_page_favourites SET slot = (
+    SELECT COUNT(*) FROM wiki_page_favourites o
+    WHERE o.user_id = wiki_page_favourites.user_id
+      AND (o.created_at < wiki_page_favourites.created_at OR (o.created_at = wiki_page_favourites.created_at AND o.id <= wiki_page_favourites.id))
+);
+```
+
+The database groups `user_id` with the column's collation, as the unique index does, so the numbering never collides
+with the index.
+
+### Host favourite store (opt-in)
+
+To keep the favourites in your own store (`favourites.store`, see
+[CONFIGURATION › Host favourite store](CONFIGURATION.md#host-favourite-store-218)):
+
+1. Implement `Nowo\WikiBundle\QuickAccess\WikiFavouriteStoreInterface` (it must keep the `limit` it is given under
+   concurrency, compare ids exactly and be stateless).
+2. **Copy the rows first.** With `store` set, `<prefix>_page_favourites` leaves the generated schema: a
+   `doctrine:migrations:diff` then contains `DROP TABLE wiki_page_favourites`. Copy before that migration runs, e.g.
+   into a bookmarks table of your own:
+
+   ```sql
+   INSERT INTO app_bookmarks (user_id, target_type, target_id, created_at)
+   SELECT user_id, 'wiki_page', page_id, created_at FROM wiki_page_favourites;
+   ```
+
+   Keep the order your `pageIdsOf()` answers (the kit's: `created_at` newest first, then `id`). Move the migration's
+   `DROP TABLE` to a later release if you want a way back.
+3. Set `favourites.store` to your service id. The toggle, the section, the limit and the JSON answers are unchanged.
+4. Your store's personal-data flow now covers favourites: the wiki's erasure and export (`wiki:comments:erase-user`,
+   `WikiCommentService::exportAuthorData()`) no longer do. The exact-key column declaration and the space purge leave
+   the table out too: a page deleted for good leaves its id in your store, where `pageIdsOf()` returns it and the kit
+   skips it; clean those ids up on `nowo_wiki.trash.purged` / `nowo_wiki.space.purged` or from your store's own job.
+
+### Import mappings (only with `import_api.enabled`)
+
+- **Schema:** `<prefix>_import_refs` gains `import_revision_id` (nullable `VARCHAR(36)`, no foreign key) and the index
+  `wiki_import_ref_page (space_id, source, kind, page_id)`.
+- **New port** `Nowo\WikiBundle\Import\WikiImportRefsInterface` (public): `pageRefs()`, `summary()`, `forget()`
+  ([USAGE › Import mappings](USAGE.md#import-mappings-218)). Mappings written before 2.18 have no recorded revision:
+  `editedSinceImport` is `null` for them until the next import of the page. No backfill is needed (or possible: which
+  revision an old import wrote is not recorded).
+- **The reads are not access-checked**: authorise the person in your code before calling `pageRefs()` / `summary()`.
+  `forget()` asks your import policy, as the other writes of the port do.
+
+```sql
+-- MySQL 5.7+ / MariaDB / PostgreSQL / SQLite
+ALTER TABLE wiki_import_refs ADD import_revision_id VARCHAR(36) DEFAULT NULL;
+CREATE INDEX wiki_import_ref_page ON wiki_import_refs (space_id, source, kind, page_id);
+```
+
+### Readable page links
+
+`WikiQuickAccess::readablePages($user, $pageIds)` is new ([USAGE › Readable page links](USAGE.md#readable-page-links-218)).
+It needs no schema change; the host authorises nothing extra (it applies the page view's rule itself).
 
 ## To 2.17.0
 

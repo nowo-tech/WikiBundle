@@ -1674,6 +1674,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         enabled?: bool|Param, // Default: false
  *         max?: int|Param, // Favourites one person may keep; adding one more is refused with a message. // Default: 100
  *         shown?: int|Param, // Favourites listed in the sidebar section (the most recent first). // Default: 10
+ *         store?: scalar|Param|null, // 2.18: service id of a QuickAccess\WikiFavouriteStoreInterface that keeps the favourites (a host table). Null: the kit's <table_prefix>_page_favourites table. With a host store that table is left out of the schema, the exact-key declaration and the space purge, and the person's erasure and export of favourites are the host's. // Default: null
  *     },
  *     recents?: array{ // 1.45: the pages a person opened last, in a "Recently viewed" section above the page tree. Per person, bounded (keep), filtered again for that person on every request. Off: no section, nothing recorded, no table in the schema.
  *         enabled?: bool|Param, // Default: false
@@ -1732,6 +1733,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     },
  *     creator_only?: array{ // 2.7: creator-only spaces. The bundle records who created a space (WikiNewSpace::$creatorId) and its creator may turn the space creator-only (WikiSpaceAccessModeInterface): then nobody else - managers, organisation / project / instance administrators, API, MCP or console callers acting as someone else - may read, change or even see it, on every surface of the bundle; the host enforces it on its own surfaces (WikiSpaceCreatorOnlyPolicyInterface, the NOWO_WIKI_SPACE_VISIBLE voter; a viewer counts as the creator only with the same id and a class user_class or accepted_user_classes accepts). Turning the option off again makes every creator-only space visible to whoever the host lets in. Recovery only through wiki:space:recover-owner. Off: no column (wiki_spaces.creator_id, creator_only) in the schema and no space can be creator-only.
  *         enabled?: bool|Param, // Default: false
+ *     },
+ *     import_api?: array{ // 2.15: the programmatic import port (Import\WikiImportInterface) for a host job that brings pages of another system (ClickUp Docs, ...) into a space: idempotent upserts by external id (the <table_prefix>_import_refs table), parents that may arrive after their children, files through the attachments, no page events (no notifications), one nowo_wiki.import.finished event per finish(). Off: no service and no table in the schema.
+ *         enabled?: bool|Param, // Literal boolean: the table is part of the schema only when on. // Default: false
+ *         policy?: scalar|Param|null, // Service id of an Import\WikiImportPolicyInterface that decides who may import into which space. Null: nobody may (deny by default). // Default: null
  *     },
  *     sanitizer?: array{ // 1.11: extra HTML allowed in page bodies (e.g. the <details> / <summary> or data-* attributes of a Markdown dialect). script, style, iframe, forms, embeds, style= and on* handlers are always refused.
  *         extra_allowed_elements?: array<list<scalar|Param|null>>,
@@ -1989,6 +1994,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         enabled?: bool|Param, // false: the nowo_wiki route loader registers no route. // Default: true
  *         space_index?: bool|Param, // 1.21: false = the tenant-less space index (routes.index, /tools/wiki) is not registered (no route, so 404), for hosts whose spaces live under their own pages (tenant_paths). Its breadcrumb link disappears with it. // Default: true
  *         import_export?: "page"|"dialog"|Param, // 1.21: where the space home offers import and export. page (default) = the Outline / Notion exports in the header and the import card on the page; dialog = one "Import & export" header action that opens a dialog with both. // Default: "page"
+ *         import_export_dialog?: array{ // 2.14.0 (WK-IMPORT-HOST): the Import & export dialog of the space home (web_ui.import_export: dialog; its content template is web_ui.templates.import_export_form).
+ *             actions_order?: "primary_first"|"cancel_first"|Param, // 2.14.0: order of the buttons of the dialog footer. primary_first (default, the UiKit form actions) = Import, then Cancel. cancel_first = Cancel, then Import last. The DOM order is the visual and the focus order. The template gets it as actions_order. // Default: "primary_first"
+ *             register_modal?: bool|Param, // 2.14.0: true (default) = the space page registers _import_export_dialog.html.twig in nowo_ui_modals. false = it does not: the host draws its own dialog (and its "Import & export" action opens the import route as before). // Default: true
+ *         },
  *         assets?: array{ // 1.21: the bundle's own wiki.css / wiki.js tags in nowo_ui_styles / nowo_ui_scripts. false (or styles: false / scripts: false) for hosts that bundle the sources themselves (Vite, AssetMapper): the block then prints nothing of the bundle (styles: false also leaves out the UiKit stylesheet the scaffold adds, scripts: false the UiKit / rich-content scripts the page adds).
  *             styles?: bool|Param, // Default: true
  *             scripts?: bool|Param, // Default: true
@@ -2043,6 +2052,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             trash?: scalar|Param|null, // Default: null
  *             page_version?: scalar|Param|null, // Default: null
  *             trash_purge?: scalar|Param|null, // Default: null
+ *             import_export_form?: scalar|Param|null, // 2.14.0: the content of the Import & export dialog (the GET fragment, the 422 answer and the body of the full page); null = @NowoWikiBundle/manage/_import_export_form.html.twig. Gets import_form, export_links, bundle, dialog (true in the dialog, false on the page), actions_order and, on the page, space_href. // Default: null
  *         },
  *         tab_icons?: array{ // 1.18: icon of each page tab (Page / Edit / History), so the tab row follows the host tab style (text, icon and text, icon only). A UiKit icon name, [prefix:]name in lowercase letters, digits and single hyphens (tabler:* renders with the ux_icon or tabler-icons set); null or "" = no icon on that tab.
  *             page?: scalar|Param|null, // Default: "tabler:file-text"

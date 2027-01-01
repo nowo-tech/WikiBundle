@@ -101,6 +101,8 @@ use Nowo\WikiBundle\Import\DenyingWikiImportPolicy;
 use Nowo\WikiBundle\Import\WikiImporter;
 use Nowo\WikiBundle\Import\WikiImportInterface;
 use Nowo\WikiBundle\Import\WikiImportPolicyInterface;
+use Nowo\WikiBundle\Import\WikiImportRefs;
+use Nowo\WikiBundle\Import\WikiImportRefsInterface;
 use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiDocumentExporter;
@@ -176,6 +178,8 @@ use Nowo\WikiBundle\Query\WikiPageQuery;
 use Nowo\WikiBundle\Query\WikiPageQueryInterface;
 use Nowo\WikiBundle\Query\WikiSpaceQuery;
 use Nowo\WikiBundle\Query\WikiSpaceQueryInterface;
+use Nowo\WikiBundle\QuickAccess\DoctrineWikiFavouriteStore;
+use Nowo\WikiBundle\QuickAccess\WikiFavouriteStoreInterface;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccessErasureListener;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccessStore;
@@ -375,6 +379,9 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if (!$config['favourites']['enabled']) {
             unset($config['routes']['page_favourite'], $config['routes']['favourite_remove']);
         }
+        // 2.18 (#601): a host favourite store keeps the favourites; the kit's table is then not part of the schema.
+        $config['favourites']['store'] = is_string($config['favourites']['store'] ?? null) && $config['favourites']['store'] !== '' ? $config['favourites']['store'] : null;
+        $kitFavourites                 = $config['favourites']['enabled'] && $config['favourites']['store'] === null;
         // 1.14 (T065): the trash; its table and routes exist only when it is on.
         $config['trash']['enabled'] = $this->literalBool($config['trash']['enabled'], 'trash.enabled');
         if (!$config['trash']['enabled']) {
@@ -633,7 +640,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$commentsEnabled', $config['comments']['enabled'])
             ->setArgument('$userReference', $database['user_reference'])
             ->setArgument('$quickAccessTablePrefix', $prefix)
-            ->setArgument('$favouritesEnabled', $config['favourites']['enabled'])
+            ->setArgument('$favouritesEnabled', $kitFavourites)
             ->setArgument('$recentsEnabled', $config['recents']['enabled'])
             ->setArgument('$backlinksEnabled', $config['backlinks']['enabled'])
             ->setArgument('$publishedSpacesEnabled', $config['published_spaces']['enabled'])
@@ -657,7 +664,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$quickAccessTablePrefix', $prefix)
             ->setArgument('$userIds', $database['user_reference'] === WikiMetadataListener::USER_REFERENCE_ID)
             ->setArgument('$comments', $config['comments']['enabled'])
-            ->setArgument('$favourites', $config['favourites']['enabled'])
+            ->setArgument('$favourites', $kitFavourites)
+            ->setArgument('$favouritesHostStore', $config['favourites']['enabled'] && $config['favourites']['store'] !== null)
             ->setArgument('$recents', $config['recents']['enabled'])
             ->setArgument('$backlinks', $config['backlinks']['enabled'])
             ->setArgument('$creatorOnly', $config['creator_only']['enabled'])
@@ -1153,14 +1161,17 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
      */
     private function registerQuickAccess(ContainerBuilder $container, array $config): void
     {
-        /** @var array{enabled: bool, max: int, shown: int} $favourites */
+        /** @var array{enabled: bool, max: int, shown: int, store: string|null} $favourites */
         $favourites = $config['favourites'];
         /** @var array{enabled: bool, keep: int, shown: int, retention_days: int} $recents */
         $recents = $config['recents'];
         $runner  = new Reference(WikiTransactionRunner::class);
         // Always (audit VC-3): the store, the erasure command and listener, the purge command; they act on the tables
-        // that exist, whether or not their feature is on now.
-        $container->setDefinition(WikiQuickAccessStore::class, (new Definition(WikiQuickAccessStore::class))->setArgument('$runner', $runner));
+        // that exist, whether or not their feature is on now. 2.18: with a host favourite store, the favourites are the
+        // host's (erasure and export skip the kit's table).
+        $container->setDefinition(WikiQuickAccessStore::class, (new Definition(WikiQuickAccessStore::class))
+            ->setArgument('$runner', $runner)
+            ->setArgument('$favouritesTable', $favourites['store'] === null));
         $container->setDefinition(WikiQuickAccessEraseUserCommand::class, (new Definition(WikiQuickAccessEraseUserCommand::class))
             ->setArgument('$store', new Reference(WikiQuickAccessStore::class))
             ->addTag('console.command'));
@@ -1180,12 +1191,25 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if (!$favourites['enabled'] && !$recents['enabled']) {
             return;
         }
+        // 2.18 (#601): the favourite store, the kit's table by default, else the host's service.
+        $favouriteStore = null;
+        if ($favourites['enabled']) {
+            if ($favourites['store'] === null) {
+                $container->setDefinition(DoctrineWikiFavouriteStore::class, (new Definition(DoctrineWikiFavouriteStore::class))->setArgument('$runner', $runner));
+            }
+            $container->setAlias(WikiFavouriteStoreInterface::class, $favourites['store'] ?? DoctrineWikiFavouriteStore::class);
+            $favouriteStore = new Reference(WikiFavouriteStoreInterface::class);
+        }
         $container->setDefinition(WikiQuickAccess::class, (new Definition(WikiQuickAccess::class))
             ->setArguments([
-                '$store'      => new Reference(WikiQuickAccessStore::class),
-                '$favourites' => $favourites,
-                '$recents'    => $recents,
-                '$logger'     => new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                '$store'          => new Reference(WikiQuickAccessStore::class),
+                '$favourites'     => ['enabled' => $favourites['enabled'], 'max' => $favourites['max'], 'shown' => $favourites['shown']],
+                '$recents'        => $recents,
+                '$logger'         => new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                '$favouriteStore' => $favouriteStore,
+                '$readableSpaces' => new Reference(WikiReadableSpaces::class),
+                '$urls'           => new Reference(WikiImportUrls::class),
+                '$hostStore'      => $favourites['store'] !== null,
             ])
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
     }
@@ -1553,7 +1577,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $history = $config['history'];
         /** @var array{enabled: bool} $comments */
         $comments = $config['comments'];
-        /** @var array{enabled: bool} $favourites */
+        /** @var array{enabled: bool, store: string|null} $favourites */
         $favourites = $config['favourites'];
         /** @var array{enabled: bool} $recents */
         $recents = $config['recents'];
@@ -1570,7 +1594,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 'trash'            => $trash['enabled'],
                 'history_timeline' => $history['timeline'],
                 'collaboration'    => $collaboration['enabled'],
-                'favourites'       => $favourites['enabled'],
+                'favourites'       => $favourites['enabled'] && $favourites['store'] === null,
                 'recents'          => $recents['enabled'],
                 'backlinks'        => $backlinks['enabled'],
                 'api_idempotency'  => ($metadata['$apiIdempotencyEnabled'] ?? false) === true,
@@ -1614,7 +1638,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
 
     /**
      * 2.15 (`import_api`, Beacon spec 325): the import port (public alias of {@see WikiImportInterface}) and the host's
-     * policy (`import_api.policy`, else {@see DenyingWikiImportPolicy}). Off: nothing is registered (and the mapping
+     * policy (`import_api.policy`, else {@see DenyingWikiImportPolicy}); 2.18 (#599) the mapping reads and forget()
+     * (public alias of {@see WikiImportRefsInterface}). Off: nothing is registered (and the mapping
      * table is left out of the schema by the metadata listener while it does not exist yet). The page tree's depth
      * limit (`tree.max_depth`) applies to imported placements, the tree switch or not.
      *
@@ -1660,6 +1685,18 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ])
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setAlias(WikiImportInterface::class, WikiImporter::class)->setPublic(true);
+        /** @var array{enabled: bool} $trash */
+        $trash = $config['trash'];
+        // 2.18 (#599): the reads and forget() of the import mappings (public alias).
+        $container->setDefinition(WikiImportRefs::class, (new Definition(WikiImportRefs::class))
+            ->setArguments([
+                '$enabled'      => true,
+                '$policy'       => new Reference(WikiImportPolicyInterface::class),
+                '$runner'       => new Reference(WikiTransactionRunner::class),
+                '$creatorOnly'  => new Reference(WikiSpaceCreatorOnlyPolicyInterface::class),
+                '$trashEnabled' => $trash['enabled'],
+            ]));
+        $container->setAlias(WikiImportRefsInterface::class, WikiImportRefs::class)->setPublic(true);
     }
 
     /**

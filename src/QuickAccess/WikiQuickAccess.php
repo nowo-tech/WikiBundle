@@ -10,11 +10,25 @@ use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
+use Nowo\WikiBundle\Enum\WikiAction;
+use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
+use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
+use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessCheckerInterface;
+use Nowo\WikiBundle\Security\WikiPageVisibility;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Throwable;
 
+use function array_chunk;
+use function array_fill_keys;
+use function array_keys;
+use function array_map;
 use function count;
+use function in_array;
+use function max;
+use function min;
+
+use const PHP_INT_MAX;
 
 /**
  * 1.45: favourites (`favourites.enabled`) and recently viewed pages (`recents.enabled`) of the person viewing the wiki.
@@ -32,16 +46,30 @@ final readonly class WikiQuickAccess
     /** Favourite rows read at most to count the readable ones against `favourites.max`. */
     public const MAX_FAVOURITE_SCAN = 1000;
 
+    /** 2.18: hidden favourites (stored, not readable now) added at most to `favourites.max` for the store's limit. */
+    public const MAX_HIDDEN = 1000;
+
+    private WikiFavouriteStoreInterface $favouriteStore;
+
     /**
      * @param array{enabled: bool, max: int, shown: int} $favourites `favourites` options
      * @param array{enabled: bool, keep: int, shown: int, retention_days: int} $recents `recents` options
+     * @param WikiFavouriteStoreInterface|null $favouriteStore 2.18: `favourites.store` (null: the kit's {@see DoctrineWikiFavouriteStore})
+     * @param WikiReadableSpaces|null $readableSpaces 2.18: the viewer's spaces for {@see self::readablePages()} (null: it lists nothing)
+     * @param WikiImportUrls|null $urls 2.18: the `page_view` URLs of the links (null: no link can be built)
+     * @param bool $hostStore 2.18: `favourites.store` names a host service (the deprecated {@see self::favourites()} then lists nothing)
      */
     public function __construct(
         private WikiQuickAccessStore $store,
         private array $favourites,
         private array $recents,
         private ?LoggerInterface $logger = null,
+        ?WikiFavouriteStoreInterface $favouriteStore = null,
+        private ?WikiReadableSpaces $readableSpaces = null,
+        private ?WikiImportUrls $urls = null,
+        private bool $hostStore = false,
     ) {
+        $this->favouriteStore = $favouriteStore ?? $store->favouriteStore();
     }
 
     public function favouritesEnabled(): bool
@@ -55,14 +83,62 @@ final readonly class WikiQuickAccess
     }
 
     /**
+     * 2.18 (#601): the viewer's favourites they may still read in this view's tenant, in the store's order (the kit's
+     * store: the newest first), at most `favourites.shown`: the sidebar's Favourites section.
+     *
+     * @return list<WikiReadablePageLink>
+     */
+    public function favouriteLinks(WikiViewerScope $scope): array
+    {
+        $userId = $scope->userId();
+        if (!$this->favourites['enabled'] || $userId === null) {
+            return [];
+        }
+
+        return $this->links($scope, $this->favouriteStore->pageIdsOf($userId, self::MAX_FAVOURITE_SCAN), $this->favourites['shown']);
+    }
+
+    /**
+     * 2.18 (#601): the pages of `$pageIds` the user may read now, in the order given, each once; an id that is unknown,
+     * gone or not readable is dropped silently (the answer says nothing about it). For a host that keeps page ids of its
+     * own (a favourites or bookmarks table, `favourites.store`) and shows them as wiki links.
+     *
+     * The page view's read rule: the role gate ({@see WikiAccessCheckerInterface::canList()}); the page's space among
+     * the spaces of the tenant / team resolver with {@see WikiAction::View} on it, not archived and not in the trash;
+     * {@see WikiAction::View} on the page and on every ancestor ({@see WikiPageVisibility}); the page not archived and
+     * not in the trash. Not bounded to one tenant (the sidebar's {@see self::favouriteLinks()} is).
+     *
+     * The space checker ({@see WikiSpaceAccessCheckerInterface}) is called once per listed space and once per page and
+     * ancestor walked (a decision is reused within the call only: a checker that is expensive per call should memoise
+     * per request, for example behind a `ResetInterface`). Queries: per chunk of 500 ids, one for pages that are all
+     * roots, else at most three ({@see WikiQuickAccessStore::readablePageCandidates()}), plus what the resolver and the
+     * checker read. Nothing is kept between calls (worker mode).
+     *
+     * @param object $user the viewer (a {@see UserInterface}; anything else reads nothing)
+     * @param list<string> $pageIds wiki page ids
+     *
+     * @return list<WikiReadablePageLink>
+     */
+    public function readablePages(object $user, array $pageIds): array
+    {
+        if (!$user instanceof UserInterface || !$this->readableSpaces instanceof WikiReadableSpaces || $pageIds === []) {
+            return [];
+        }
+
+        return $this->links($this->readableSpaces->forUser($user), $pageIds, PHP_INT_MAX);
+    }
+
+    /**
      * The viewer's favourites they may still read in this view's tenant, the newest first, at most `favourites.shown`.
+     *
+     * @deprecated since 2.18: use {@see self::favouriteLinks()}; with a host store (`favourites.store`) this lists nothing
      *
      * @return list<WikiPageFavourite>
      */
     public function favourites(WikiViewerScope $scope): array
     {
         $userId = $scope->userId();
-        if (!$this->favourites['enabled'] || $userId === null) {
+        if (!$this->favourites['enabled'] || $userId === null || $this->hostStore) {
             return [];
         }
 
@@ -97,7 +173,7 @@ final readonly class WikiQuickAccess
     {
         $userId = WikiViewerScope::idOf($viewer);
 
-        return $this->favourites['enabled'] && $userId !== null && $this->store->isFavourite($page, $userId);
+        return $this->favourites['enabled'] && $userId !== null && in_array($page->getId(), $this->favouriteStore->pageIdsOf($userId, $this->favourites['max'] + self::MAX_FAVOURITE_SCAN), true);
     }
 
     /** Whether the viewer can keep favourites at all (favourites on, a user with a valid id). */
@@ -107,10 +183,11 @@ final readonly class WikiQuickAccess
     }
 
     /**
-     * Adds the page to, or removes it from, the viewer's favourites. The caller has checked that the viewer may read
-     * the page. Only the favourites the viewer can still read in this tenant count toward `favourites.max` (audit
-     * VC-1): hidden ones never block an add, and the refusal says nothing about them. Lock conflicts propagate (the route
-     * answers 409 + CONFLICT_001 / CONFLICT_002).
+     * Adds the page to, or removes it from, the viewer's favourites, through the favourite store. The caller has checked
+     * that the viewer may read the page. Only the favourites the viewer can still read in this tenant count toward
+     * `favourites.max` (audit VC-1): the store is given `favourites.max` plus the viewer's hidden favourites (stored,
+     * not readable now; at most {@see self::MAX_HIDDEN}) as its limit, so hidden ones never block an add, and the
+     * refusal says nothing about them. Lock conflicts propagate (the route answers 409 + CONFLICT_001 / CONFLICT_002).
      */
     public function setFavourite(WikiViewerScope $scope, WikiPage $page, bool $favourite): WikiFavouriteResult
     {
@@ -120,30 +197,35 @@ final readonly class WikiQuickAccess
         }
         if (!$favourite) {
             // @igor-ignore - a write to the database through a stateless service (rows, not service state); nothing is kept between requests.
-            return $this->store->removeFavourite($page, $userId);
+            return $this->favouriteStore->remove($userId, $page->getId()) ? WikiFavouriteResult::Removed : WikiFavouriteResult::Unchanged;
         }
-        if ($this->store->isFavourite($page, $userId)) {
+        $ids = $this->favouriteStore->pageIdsOf($userId, self::MAX_FAVOURITE_SCAN);
+        if (in_array($page->getId(), $ids, true)) {
             return WikiFavouriteResult::Unchanged;
         }
-        $visible = $this->readable($scope, $this->store->favourites($userId, $scope->spaceIds(), self::MAX_FAVOURITE_SCAN), $this->favourites['max']);
-        if (count($visible) >= $this->favourites['max']) {
-            return WikiFavouriteResult::LimitReached;
-        }
+        $readable = count($this->readableIn($scope, $ids, PHP_INT_MAX));
+        $hidden   = min(self::MAX_HIDDEN, max(0, $this->favouriteStore->countOf($userId) - $readable));
 
         // @igor-ignore - a write to the database through a stateless service (rows, not service state); nothing is kept between requests.
-        return $this->store->addFavourite($page, $userId);
+        return $this->favouriteStore->add($userId, $page->getId(), $this->favourites['max'] + $hidden)->toResult();
     }
 
     /**
-     * Removes one of the viewer's favourites by its id, whatever its page (audit VC-1). The same outcome whether the
-     * row existed, belonged to someone else or never existed, so the call reveals nothing.
+     * Removes one of the viewer's favourites, whatever its page (gone, archived, trashed, moved under a hidden page or in
+     * another tenant: audit VC-1). 2.18: `$id` is the page id (the sidebar's remove item); the kit's store also takes the
+     * favourite's 2.17 row id, for one minor. The same outcome whether the favourite existed, belonged to someone else
+     * or never existed, so the call reveals nothing.
      */
-    public function removeFavouriteById(UserInterface $viewer, string $favouriteId): void
+    public function removeFavouriteById(UserInterface $viewer, string $id): void
     {
         $userId = WikiViewerScope::idOf($viewer);
-        if ($this->favourites['enabled'] && $userId !== null) {
+        if (!$this->favourites['enabled'] || $userId === null) {
+            return;
+        }
+        // @igor-ignore - a write to the database through a stateless service (rows, not service state); nothing is kept between requests.
+        if (!$this->favouriteStore->remove($userId, $id) && $this->favouriteStore instanceof DoctrineWikiFavouriteStore) {
             // @igor-ignore - a write to the database through a stateless service (rows, not service state); nothing is kept between requests.
-            $this->store->removeFavouriteById($favouriteId, $userId);
+            $this->favouriteStore->removeByRowId($userId, $id);
         }
     }
 
@@ -172,6 +254,60 @@ final readonly class WikiQuickAccess
         } catch (Throwable $failure) {
             $this->logger?->error('Wiki: a page visit was not recorded.', ['bundle' => 'nowo_wiki', 'exception_class' => $failure::class]);
         }
+    }
+
+    /**
+     * The readable pages of `$pageIds` in the scope as links, in the order given, each once, at most `$max`.
+     *
+     * @param list<string> $pageIds
+     *
+     * @return list<WikiReadablePageLink>
+     */
+    private function links(WikiViewerScope $scope, array $pageIds, int $max): array
+    {
+        $urls = $this->urls;
+        if (!$urls instanceof WikiImportUrls) {
+            return [];
+        }
+        $links = [];
+        foreach ($this->readableIn($scope, $pageIds, $max) as $page) {
+            $space = $page->getSpace();
+            $url   = $urls->pageUrl($space, $page->getSlug());
+            if ($url !== null) {
+                $links[] = new WikiReadablePageLink($page->getId(), $page->getTitle(), $url, $space->getId(), $space->getName(), $page->getIcon());
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * The pages of `$pageIds` the scope's viewer may read (the scope's spaces, live page, View on the page and every
+     * ancestor), in the order given, each once, at most `$max`; read in chunks of {@see WikiQuickAccessStore::PAGE_CHUNK}.
+     *
+     * @param list<string> $pageIds
+     *
+     * @return list<WikiPage>
+     */
+    private function readableIn(WikiViewerScope $scope, array $pageIds, int $max): array
+    {
+        $spaceIds = $scope->spaceIds();
+        $readable = [];
+        foreach (array_chunk(array_keys(array_fill_keys($pageIds, true)), WikiQuickAccessStore::PAGE_CHUNK) as $chunk) {
+            $chunk = array_map(strval(...), $chunk);
+            $pages = $this->store->readablePageCandidates($chunk, $spaceIds);
+            foreach ($chunk as $id) {
+                $page = $pages[$id] ?? null;
+                if ($page instanceof WikiPage && $scope->canRead($page)) {
+                    $readable[] = $page;
+                    if (count($readable) >= $max) {
+                        return $readable;
+                    }
+                }
+            }
+        }
+
+        return $readable;
     }
 
     /**

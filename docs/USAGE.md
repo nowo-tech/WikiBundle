@@ -10,6 +10,7 @@
   - [Rules](#rules)
   - [Errors](#errors)
   - [The policy](#the-policy)
+  - [Import mappings (2.18)](#import-mappings-218)
 - [Symfony AI](#symfony-ai)
 - [Search](#search)
 - [SearchKit provider (1.44)](#searchkit-provider-144)
@@ -56,6 +57,7 @@
   - [Co-editing (1.13)](#co-editing-113)
   - [Conversion report (1.13)](#conversion-report-113)
 - [Favourites, recents and backlinks (1.45)](#favourites-recents-and-backlinks-145)
+  - [Readable page links (2.18)](#readable-page-links-218)
   - [Rendered diff (1.45)](#rendered-diff-145)
 - [Comments (1.16)](#comments-116)
   - [Endpoints](#endpoints)
@@ -331,6 +333,47 @@ final readonly class WikiImportPolicy implements WikiImportPolicyInterface
 
 It is asked on every call of a session, never remembered. Keep it stateless: the bundle runs in FrankenPHP worker mode
 without a kernel reset.
+
+### Import mappings (2.18)
+
+`Nowo\WikiBundle\Import\WikiImportRefsInterface` (public service, with `import_api.enabled`) reads and forgets the
+mappings the port keeps, so a host can show what a source brought in and let a person re-import a page from scratch:
+
+```php
+use Nowo\WikiBundle\Import\Model\WikiImportRefCursor;
+use Nowo\WikiBundle\Import\WikiImportRefsInterface;
+
+// The host authorises first: the reads ask no policy.
+$cursor = null;
+do {
+    $records = $refs->pageRefs([$spaceId], 'clickup', limit: 100, cursor: $cursor);   // keyset: space, page, mapping
+    foreach ($records as $record) {
+        // $record->externalId, ->pageId, ->title, ->archived (also a page in the trash), ->trashed,
+        // ->editedSinceImport: true (a revision after the imported one), false, null (imported before 2.18)
+    }
+    $cursor = $records === [] ? null : WikiImportRefCursor::after($records[\count($records) - 1]);
+} while ($cursor !== null && \count($records) === 100);
+
+$summary = $refs->summary([$spaceId], 'clickup')[$spaceId] ?? null;   // pages, edited, unknown (pages in the trash left out)
+
+$forgotten = $refs->forget($spaceId, 'clickup', [$pageId], $actorRef);   // mappings deleted
+```
+
+- **`pageRefs()`** lists the page mappings of the given spaces and source (optionally only the given page ids), at most
+  `WikiImportRefsInterface::MAX_LIMIT` (500) per call, in keyset order. Ids are compared exactly. Pages in the trash
+  are listed and flagged; `summary()` leaves them out.
+- **`editedSinceImport`** compares the page's current revision with the revision the import wrote or updated (the new
+  column `import_revision_id`): a revision pruned by `wiki:history:thin` is still a difference (`true`). Mappings of
+  imports before 2.18 have no recorded revision: `null` (counted as `unknown`); the next import of the page records it.
+- **`forget()`** deletes the page mappings of the given pages and the file mappings of those pages, in one unit (chunks
+  of 500, no locking read); the pages and their attachments stay. The next import of those external ids creates new
+  pages. It checks the switch, the source, the space (exact id) and, like every write of the port, the creator-only
+  rule and your policy (`mayImport($actor, …)`; `null` actor = your console job). It fails closed with
+  `import_disabled`, `invalid_source`, `space_not_found` or `import_forbidden`, deleting nothing; a lock conflict
+  answers `conflict` (call again).
+- **The reads are not access-checked** (as the rest of the port's host side): they answer mapping data for any space
+  id. The host must authorise before calling them (e.g. only the space's managers), and must not expose them as they
+  are on an unauthenticated route.
 
 ## Symfony AI
 
@@ -2423,8 +2466,10 @@ table, so run your migrations after turning one on (DDL in [UPGRADING](UPGRADING
   refused with a message. JSON clients (`Accept: application/json`) get `{"favourite": true, "result": "added"}`
   (`removed`, `unchanged`) or `422 {"error": "limit_reached"}`. Only the favourites the person can still read in this
   tenant count toward the limit. `POST {favourite_remove}` (`/tools/wiki/favourites/{favouriteId}/remove`, CSRF token id
-  `wiki_favourite_remove`) removes one by its id whatever its page (`{"result": "done"}` either way); the sidebar
-  rows carry the id in `data-wiki-favourite-id`.
+  `wiki_favourite_remove`) removes one whatever its page (`{"result": "done"}` either way); the sidebar rows carry the
+  id in `data-wiki-favourite-id`. 2.18: that id is the **page id** (the kit's store still accepts a 2.17 row id until
+  2.19). The favourites may live in a host store (`favourites.store`, see
+  [CONFIGURATION](CONFIGURATION.md#host-favourite-store-218)).
 - **Recently viewed** (`recents.enabled`): every page view records the visit (never a `HEAD` request or a browser
   prefetch); the sidebar lists the pages opened last (the current page left out). At most `recents.keep` visits are kept
   per person, none older than `recents.retention_days` (90); schedule `bin/console wiki:recents:purge` (daily) for
@@ -2456,6 +2501,36 @@ answers `409` with `X-Conflict-Code: CONFLICT_001` and `Retry-After` (nothing wa
 `{"error": "conflict", "code": "CONFLICT_001"}`), or `CONFLICT_002` without `Retry-After` when an earlier write of the
 same request was already committed. A visit or an index write that meets a lock conflict is logged and skipped: the
 page is shown, and the index catches up on the page's next save or a rebuild. See [HIGH-LOAD](HIGH-LOAD.md).
+
+### Readable page links (2.18)
+
+`WikiQuickAccess` answers the host's own lists of page ids (bookmarks, a dashboard, a "pinned" module) with the pages
+the person may open now, by the page view's rule:
+
+```php
+use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
+
+$links = $quickAccess->readablePages($user, $pageIds);   // list<WikiReadablePageLink>, in the order of $pageIds
+foreach ($links as $link) {
+    // $link->id, ->title, ->url (the page view route), ->spaceId, ->spaceTitle, ->icon (null when none)
+}
+
+$favourites = $quickAccess->favouriteLinks($scope);   // the sidebar's favourites (WikiViewerScope), as links
+```
+
+- **The rule:** the role gate `list`; a space the viewer may list (your space access resolver) and `View`, not
+  archived and not in the trash; `View` on the page and on every ancestor; the page not archived and not in the trash.
+  Any other id (unknown, malformed, a duplicate after its first occurrence, a page of a space the viewer cannot read)
+  is dropped silently, so the answer never tells which ids exist. It is **not** bounded to one tenant (unlike the
+  sidebar lists): every space the resolver lists for the person.
+- **Cost:** per chunk of 500 ids, one query when every page is a top-level page, otherwise at most three (the pages with their
+  spaces; `(id, parent_id)` of the spaces concerned; the missing ancestors), whatever the depth. No recursive CTE
+  (MySQL 5.7 is still supported). Every read uses `HINT_REFRESH`, so a kept-alive worker never answers from pages it
+  loaded in an earlier request. Your space access checker is called once per listed space and once per page and
+  ancestor (decisions are not cached across calls): keep it cheap and stateless.
+- Anything but a Symfony `UserInterface`, an empty list, or no router: `[]`.
+- `favourites()` (a list of `WikiPageFavourite` entities) is deprecated since 2.18; with a host store it answers `[]`.
+  Use `favouriteLinks()`.
 
 ### Rendered diff (1.45)
 

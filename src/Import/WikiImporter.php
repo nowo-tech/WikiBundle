@@ -296,6 +296,11 @@ final readonly class WikiImporter implements WikiImportInterface
             }
             $ref ??= new WikiImportRef($space, $session->source, WikiImportRef::KIND_PAGE, $page->externalId, $wiki, $session->sessionKey, WikiImportPageResult::CREATED);
             $ref->repoint($wiki);
+            // 2.18 (#599): the revision the import wrote, to tell later whether the page was edited in the wiki.
+            $current = $wiki->getCurrentRevision();
+            if ($current instanceof WikiPageRevision) {
+                $ref->recordImportRevision($current->getId());
+            }
             $pending = !$parentPage instanceof WikiPage && $page->parentExternalId !== null;
 
             return $this->record($ref, $session, $page, $wiki, WikiImportPageResult::CREATED, $pending, $ignored, [$hash]);
@@ -328,6 +333,9 @@ final readonly class WikiImporter implements WikiImportInterface
         if ($write) {
             $revision = $this->pages->saveImported($existing, $page->title, $content, $format, $author, $provenance, $page->updatedAt);
             $outcome  = $revision instanceof WikiPageRevision ? WikiImportPageResult::UPDATED : WikiImportPageResult::UNCHANGED;
+            if ($revision instanceof WikiPageRevision) {
+                $ref->recordImportRevision($revision->getId());
+            }
         }
 
         // Audit ZQS-L2: the page moves only when the SOURCE placement changed (or it still waits for its parent), so a

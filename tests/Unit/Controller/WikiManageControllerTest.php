@@ -42,6 +42,7 @@ use Nowo\WikiBundle\Event\WikiSpaceAccessChangedEvent;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
+use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
 use Nowo\WikiBundle\Interchange\Json\WikiJsonExportImporter;
 use Nowo\WikiBundle\Interchange\Json\WikiJsonExportReader;
 use Nowo\WikiBundle\Interchange\Json\WikiProseMirrorMarkdownWriter;
@@ -1012,7 +1013,9 @@ final class WikiManageControllerTest extends TestCase
         $checker = CallbackSpaceAccessChecker::allowing(...WikiAction::cases());
         $roles   = $this->createConfiguredStub(WikiAccessCheckerInterface::class, ['canAccess' => true, 'canList' => true, 'canEdit' => true, 'canViewHistory' => true, 'canArchive' => false, 'canCreate' => false]);
         $spaces  = new WikiReadableSpaces($roles, $resolver, $checker, new WikiTenantPathsLinkTenantResolver());
-        $quick   = new WikiQuickAccess(new WikiQuickAccessStore($runner), ['enabled' => true, 'max' => 10, 'shown' => 5], ['enabled' => true, 'keep' => 10, 'shown' => 5, 'retention_days' => 90]);
+        $router  = $this->createStub(UrlGeneratorInterface::class);
+        $router->method('generate')->willReturnCallback(static fn (string $name): string => '/generated/' . $name);
+        $quick = new WikiQuickAccess(new WikiQuickAccessStore($runner), ['enabled' => true, 'max' => 10, 'shown' => 5], ['enabled' => true, 'keep' => 10, 'shown' => 5, 'retention_days' => 90], urls: new WikiImportUrls($router, $this->routes));
         $quick->setFavourite($spaces->forView($user, $space), $other, true);
         $this->routes['page_favourite'] = ['path' => '/fav', 'name' => 'nowo_wiki_page_favourite'];
         $twig                           = $this->capturingTwig();

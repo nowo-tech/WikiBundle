@@ -39,8 +39,9 @@ use Throwable;
  * `422 {"error": "limit_reached"}` (JSON). A lock conflict answers 409 + `X-Conflict-Code` (CONFLICT_001 with
  * `Retry-After`, CONFLICT_002 without; {@see WikiConflictAnswer}). HTML forms are redirected back to the page; JSON
  * requests get `{"favourite": bool, "result": "added" | "removed" | "unchanged"}`. Only the favourites the person can
- * still read in this tenant count toward the limit (audit VC-1). {@see self::remove()} removes one by its id, whatever its
- * page. Without favourites every call is 404.
+ * still read in this tenant count toward the limit (audit VC-1). {@see self::remove()} removes one whatever its page
+ * (2.18: by page id). Without favourites every call is 404. 2.18 (#601): every read and write goes through the favourite
+ * store (`favourites.store`); the answers and JSON are unchanged.
  */
 final class WikiFavouriteController extends AbstractController
 {
@@ -120,13 +121,15 @@ final class WikiFavouriteController extends AbstractController
         return $this->redirectToRoute($this->routes['page_view']['name'] ?? 'nowo_wiki_page_view', ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()]);
     }
 
-    /** CSRF token id of the remove-by-id form (one id for every favourite, so the token says nothing about a row). */
+    /** CSRF token id of the remove form (one id for every favourite, so the token says nothing about a page). */
     public const REMOVE_TOKEN_ID = 'wiki_favourite_remove';
 
     /**
-     * Removes one of the person's favourites by its id, whatever its page: gone, archived, trashed, moved under a hidden
-     * page or in another tenant (audit VC-1). The answer is the same whether the row existed, belonged to someone else or
-     * never existed: JSON `{"result": "done"}`, otherwise a redirect to the wiki index (204 without one).
+     * Removes one of the person's favourites, whatever its page: gone, archived, trashed, moved under a hidden page or in
+     * another tenant (audit VC-1). 2.18 (#601): `{favouriteId}` is the favourite's page id (the route's name and path
+     * are unchanged); with the kit's store a 2.17 favourite row id is still accepted, for one minor. The answer is the
+     * same whether the favourite existed, belonged to someone else or never existed: JSON `{"result": "done"}`,
+     * otherwise a redirect to the wiki index (204 without one).
      *
      * @throws NotFoundHttpException without favourites
      * @throws AccessDeniedHttpException without a user or with an invalid CSRF token

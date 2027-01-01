@@ -16,7 +16,6 @@ use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\DependencyInjection\Configuration;
 use Nowo\WikiBundle\Dto\WikiPageFormData;
 use Nowo\WikiBundle\Entity\WikiPage;
-use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -52,6 +51,7 @@ use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
+use Nowo\WikiBundle\QuickAccess\WikiReadablePageLink;
 use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
 use Nowo\WikiBundle\QuickAccess\WikiViewerScope;
 use Nowo\WikiBundle\Repository\WikiPageChildrenFinderInterface;
@@ -2498,9 +2498,10 @@ final class WikiManageController extends AbstractController
 
     /**
      * 1.45: the sidebar's Favourites and Recently viewed sections of the viewer ({@see WikiQuickAccess}: filtered for the
-     * view's scope before they are cut), each item `{id, title, icon, href, space, current}` (`id`: the favourite's id,
-     * for its removal; null for a recent); null when both features are off. The links are the router's: with
-     * `tenant_paths` they are each tenant's own routes.
+     * view's scope before they are cut), each item `{id, title, icon, href, space, current}` (`id`: 2.18 the page id of
+     * a favourite, for its removal through `favourite_remove`; null for a recent); null when both features are off. The
+     * links are the router's: with `tenant_paths` they are each tenant's own routes. 2.18 (#601): the favourites come
+     * from the favourite store (`favourites.store`) through {@see WikiQuickAccess::favouriteLinks()}.
      *
      * @return array{favourites: list<array{id: string|null, title: string, icon: string|null, href: string, space: string, current: bool}>|null, recents: list<array{id: string|null, title: string, icon: string|null, href: string, space: string, current: bool}>|null}|null
      */
@@ -2510,8 +2511,8 @@ final class WikiManageController extends AbstractController
         if (!$quick instanceof WikiQuickAccess || !$scope instanceof WikiViewerScope || !isset($this->routes['page_view'])) {
             return null;
         }
-        $items = fn (array $rows, bool $favourites): array => array_values(array_map(fn (WikiPageFavourite|WikiPageVisit $row): array => [
-            'id'      => $favourites ? $row->getId() : null,
+        $items = fn (array $rows): array => array_values(array_map(fn (WikiPageVisit $row): array => [
+            'id'      => null,
             'title'   => $row->getPage()->getTitle(),
             'icon'    => $row->getPage()->getIcon(),
             'href'    => $this->generateUrl($this->routes['page_view']['name'], ['spaceSlug' => $row->getPage()->getSpace()->getSlug(), 'pageSlug' => $row->getPage()->getSlug()]),
@@ -2519,9 +2520,18 @@ final class WikiManageController extends AbstractController
             'current' => $current instanceof WikiPage && $row->getPage()->getId() === $current->getId(),
         ], $rows));
 
+        $favourites = $quick->favouritesEnabled() ? array_map(static fn (WikiReadablePageLink $link): array => [
+            'id'      => $link->id,
+            'title'   => $link->title,
+            'icon'    => $link->icon,
+            'href'    => $link->url,
+            'space'   => $link->spaceTitle,
+            'current' => $current instanceof WikiPage && $link->id === $current->getId(),
+        ], $quick->favouriteLinks($scope)) : null;
+
         return [
-            'favourites' => $quick->favouritesEnabled() ? $items($quick->favourites($scope), true) : null,
-            'recents'    => $quick->recentsEnabled() ? $items($quick->recents($scope, $current), false) : null,
+            'favourites' => $favourites,
+            'recents'    => $quick->recentsEnabled() ? $items($quick->recents($scope, $current)) : null,
         ];
     }
 

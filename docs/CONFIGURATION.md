@@ -70,6 +70,7 @@ Root key: `nowo_wiki`.
 - [Page files (1.20)](#page-files-120)
 - [History timeline (1.15)](#history-timeline-115)
 - [Favourites, recents and backlinks (1.45)](#favourites-recents-and-backlinks-145)
+  - [Host favourite store (2.18)](#host-favourite-store-218)
 - [Published spaces (2.3)](#published-spaces-23)
 - [Hover preview and tree multi-select (2.12)](#hover-preview-and-tree-multi-select-212)
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
@@ -489,6 +490,7 @@ nowo_wiki:
         enabled: true     # literal boolean; off = no action, no section, no route, no table
         max: 100          # favourites one person may keep (1–500); one more is refused with a message
         shown: 10         # listed in the sidebar section (1–100), newest first
+        store: ~          # 2.18: service id of your WikiFavouriteStoreInterface; ~ = the kit's table
     recents:
         enabled: true     # literal boolean; off = nothing recorded, no section, no table
         keep: 20          # visits kept per person (1–200); each visit deletes the older ones
@@ -505,6 +507,7 @@ nowo_wiki:
 | `favourites.enabled` | `false` | *Add to favourites* / *Remove from favourites* in the page actions (POST + CSRF) and a **Favourites** section above the page tree (page view, edit form, space home). Table `<prefix>_page_favourites` |
 | `favourites.max` | 100 | Favourites per person |
 | `favourites.shown` | 10 | Rows of the sidebar section |
+| `favourites.store` | `null` | 2.18: the service id of a host store (`QuickAccess\WikiFavouriteStoreInterface`) that keeps the favourites instead of the kit's table. See [Host favourite store](#host-favourite-store-218) |
 | `recents.enabled` | `false` | A **Recently viewed** section above the page tree; every page view records the visit. Table `<prefix>_page_visits` |
 | `recents.keep` | 20 | Visits kept per person (the bound of the table) |
 | `recents.shown` | 8 | Rows of the sidebar section |
@@ -513,7 +516,7 @@ nowo_wiki:
 | `backlinks.limit` | 20 | Linking pages listed |
 | `backlinks.candidates` | 200 | Index rows read per page view to find them (the bound of the per-viewer scan) |
 | `routes.page_favourite` | `…/pages/{pageSlug}/favourite` | The favourite toggle (POST; registered only with `favourites.enabled`) |
-| `routes.favourite_remove` | `/tools/wiki/favourites/{favouriteId}/remove` | Removes one of the person's favourites by its id, whatever its page (POST + CSRF token id `wiki_favourite_remove`; the same answer whether the row exists or not; registered only with `favourites.enabled`) |
+| `routes.favourite_remove` | `/tools/wiki/favourites/{favouriteId}/remove` | Removes one of the person's favourites, whatever its page (POST + CSRF token id `wiki_favourite_remove`; the same answer whether it exists or not; registered only with `favourites.enabled`). 2.18: `{favouriteId}` is the **page id**; the kit's store still accepts a 2.17 row id until 2.19 |
 
 **Who sees what.** Favourites and visits belong to one person: the user's `getId()` as a string, when it is a valid
 stored id (`WikiStoredUserRef::isValid()`: 1 to 128 printable characters; any other user gets no button and no list).
@@ -547,6 +550,33 @@ erases them with the person's comments and actor labels; `WikiCommentService::ex
 Both are always available and act on every table of the two that exists, whatever the switches say now. The backlink
 index holds no personal data. Since 2.0.1 the same command also exports (`collab_seed_claims`) and clears the person's
 co-editing seed claims (see [Collaboration](#collaboration-113)).
+
+### Host favourite store (2.18)
+
+```yaml
+nowo_wiki:
+    favourites:
+        enabled: true
+        store: App\Wiki\BookmarkFavouriteStore   # implements Nowo\WikiBundle\QuickAccess\WikiFavouriteStoreInterface
+```
+
+With `store` set, the favourites are the host's (e.g. a bookmarks table shared with other modules): the kit calls
+`add(userId, pageId, limit)`, `remove(userId, pageId)`, `pageIdsOf(userId, limit)` and `countOf(userId)`, and nothing
+else. The toggle, the sidebar section, the `max` refusal (422), 404 / 409 and the JSON answers are unchanged.
+
+- **`limit`** is `favourites.max` plus the person's favourites the viewer cannot read now (at most 1000 of them), so a
+  hidden favourite never blocks an add, as with the kit's table. The store must keep the limit under concurrency
+  itself: at most `limit` favourites for the person after any number of concurrent `add()` calls (the kit's own store
+  does it with a unique slot per person, see [CONCURRENCY](CONCURRENCY.md#favourites-218)).
+- **`pageIdsOf()`** gives the order of the sidebar section (the kit's store: newest first). The kit filters the ids
+  through the page view's read rule before it lists or counts them; ids of deleted pages are skipped.
+- **Ids are compared exactly**, as the kit does (REQ-SEC-006): `Alice` and `alice` are two people.
+- **The kit's table leaves the schema**: `<prefix>_page_favourites` is no longer in the generated schema, the
+  exact-key column declaration (`WikiExactKeyColumns`) or the space purge, and a schema diff **drops it**. Copy the
+  rows to your store first ([UPGRADING › To 2.18.0](UPGRADING.md#to-2180)).
+- **Personal data is the host's**: the wiki's erasure and export (`wiki:comments:erase-user`, `exportAuthorData()`)
+  no longer cover favourites; your store's own personal-data flow does. Recent visits stay the kit's.
+- The service must be stateless (FrankenPHP worker mode) and is called on every page view with the section on.
 
 ## Published spaces (2.3)
 

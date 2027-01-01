@@ -217,6 +217,9 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 - **FR-IMPORT-004** (2.15): imported content is untrusted input: the Markdown takes the same normalisation and sanitising path as a saved page, values are validated (`WikiImportRules`), files obey the attachment rules, and every refusal is a `WikiImportException` with a stable reason.
 - **FR-MD-005** (2.16): HTML to Markdown keeps inline code as a CommonMark code span (`WikiCodeSpanConverter`) and writes a line break inside a heading as a space (`WikiHeadingBreakConverter`), with `league/commonmark` `^2.12.1` and `league/html-to-markdown` `^5.2.10`.
 - **FR-SCHEMA-001** (2.16): `database.user_reference: id` on DBAL 3 names the column type in the column comment, so schema diffs are stable; the comment thread index is `(resolved_at, page_id)` so that the page foreign key is enforced on MySQL 9.7.
+- **FR-QA-002** (2.18, #601): favourites go through `QuickAccess\WikiFavouriteStoreInterface` (`favourites.store`, a host service id, or `DoctrineWikiFavouriteStore` by default). The limit passed is `favourites.max` plus the person's hidden favourites (at most 1000). The default store gives each favourite a slot under a unique `(user_id, slot)` key, with a plain read and at most 3 inserts (no locking read). With a host store the kit's table leaves the schema, `WikiExactKeyColumns`, the purge and the erasure / export. `favourite_remove` takes the page id (a 2.17 row id still accepted by the kit's store until 2.19).
+- **FR-QA-003** (2.18): `WikiQuickAccess::readablePages()` answers a host's page ids with `WikiReadablePageLink` values by the page view's rule (role gate; listed, viewable, live space; `View` on the page and every ancestor; live page), in input order, duplicates and exclusions dropped silently, in 1 query (roots) or at most 3 per chunk of 500 ids, with `HINT_REFRESH`; `favouriteLinks()` lists the favourites the same way.
+- **FR-IMPORT-005** (2.18, #599): `WikiImportRef` records the revision an import created or updated (`import_revision_id`); `Import\WikiImportRefsInterface` pages the mappings (keyset), summarises them (pages, edited, unknown; trash left out) and forgets the page and file mappings of given pages in one unit, checked with the policy and the creator-only rule and failing closed; the reads are policy-free and the host authorises before calling.
 - **FR-TEST-001**: the Vitest files `*.test.ts` beside the TypeScript sources in `src/Resources/assets/src/` cover the browser behaviour; they are listed in the inventory and are not runtime code.
 
 ---
@@ -231,7 +234,7 @@ As an integrator, I decide the plan limits, navigation, page parts and assets wi
 
 ## Success Criteria
 
-- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (771/771 mapped, audited 2026-12-30 after 2.16.0; the co-located Vitest files `*.test.ts` map to FR-TEST-001).
+- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (780/780 mapped, audited 2027-01-01 for 2.18.0; the co-located Vitest files `*.test.ts` map to FR-TEST-001).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.

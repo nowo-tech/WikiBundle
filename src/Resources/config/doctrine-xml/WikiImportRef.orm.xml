@@ -6,6 +6,7 @@
     <entity name="Nowo\WikiBundle\Entity\WikiImportRef" table="wiki_import_refs">
         <indexes>
             <index name="wiki_import_ref_session" columns="space_id,source,session_key"/>
+            <index name="wiki_import_ref_page" columns="space_id,source,kind,page_id"/>
         </indexes>
         <unique-constraints>
             <unique-constraint name="wiki_import_ref_unique" columns="space_id,source,kind,external_id"/>
@@ -23,6 +24,7 @@
         <field name="sourceUpdatedAt" type="datetime_immutable" column="source_updated_at" nullable="true"/>
         <field name="meta" type="json" nullable="true"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
+        <field name="importRevisionId" type="string" column="import_revision_id" length="36" nullable="true"/>
         <field name="source" type="string" length="32"/>
         <field name="kind" type="string" length="8"/>
         <field name="externalId" type="string" column="external_id" length="191"/>

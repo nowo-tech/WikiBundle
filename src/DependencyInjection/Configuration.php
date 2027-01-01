@@ -426,6 +426,7 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('max')->info('Favourites one person may keep; adding one more is refused with a message.')->min(1)->max(500)->defaultValue(100)->end()
                         ->integerNode('shown')->info('Favourites listed in the sidebar section (the most recent first).')->min(1)->max(100)->defaultValue(10)->end()
+                        ->scalarNode('store')->defaultNull()->info('2.18: service id of a QuickAccess\\WikiFavouriteStoreInterface that keeps the favourites (a host table). Null: the kit\'s <table_prefix>_page_favourites table. With a host store that table is left out of the schema, the exact-key declaration and the space purge, and the person\'s erasure and export of favourites are the host\'s.')->end()
                     ->end()
                 ->end()
             ->end();

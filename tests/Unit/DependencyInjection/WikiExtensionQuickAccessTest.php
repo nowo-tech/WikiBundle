@@ -16,19 +16,25 @@ use Nowo\WikiBundle\Command\WikiQuickAccessEraseUserCommand;
 use Nowo\WikiBundle\Command\WikiRecentsPurgeCommand;
 use Nowo\WikiBundle\Comment\WikiCommentService;
 use Nowo\WikiBundle\DependencyInjection\WikiExtension;
+use Nowo\WikiBundle\Doctrine\WikiExactKeyColumns;
 use Nowo\WikiBundle\Doctrine\WikiMetadataListener;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
+use Nowo\WikiBundle\Interchange\Json\WikiImportUrls;
 use Nowo\WikiBundle\LinkPicker\WikiLinkTenantResolverInterface;
 use Nowo\WikiBundle\LinkPicker\WikiTenantPathsLinkTenantResolver;
+use Nowo\WikiBundle\QuickAccess\DoctrineWikiFavouriteStore;
+use Nowo\WikiBundle\QuickAccess\WikiFavouriteStoreInterface;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccessErasureListener;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccessStore;
 use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
+use Nowo\WikiBundle\Space\WikiSpacePurger;
 use Nowo\WikiBundle\Transaction\WikiConflictAnswer;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * 1.45: `favourites`, `recents`, `backlinks` and `history.rendered_diff` — nothing registered (no route, no table in
@@ -82,10 +88,48 @@ final class WikiExtensionQuickAccessTest extends TestCase
         self::assertTrue($container->getDefinition(WikiMetadataListener::class)->getArgument('$favouritesEnabled'));
         self::assertFalse($container->hasDefinition(WikiBacklinks::class));
 
+        // 2.18 (#601): the kit's favourite store by default, with the readable-page links.
+        self::assertSame(DoctrineWikiFavouriteStore::class, (string) $container->getAlias(WikiFavouriteStoreInterface::class));
+        self::assertTrue($container->hasDefinition(DoctrineWikiFavouriteStore::class));
+        self::assertEquals(new Reference(WikiFavouriteStoreInterface::class), $quick->getArgument('$favouriteStore'));
+        self::assertEquals(new Reference(WikiReadableSpaces::class), $quick->getArgument('$readableSpaces'));
+        self::assertEquals(new Reference(WikiImportUrls::class), $quick->getArgument('$urls'));
+        self::assertFalse($quick->getArgument('$hostStore'));
+        self::assertTrue($container->getDefinition(WikiQuickAccessStore::class)->getArgument('$favouritesTable'));
+        self::assertTrue($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favourites'));
+        self::assertFalse($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favouritesHostStore'));
+        self::assertTrue($container->getDefinition(WikiSpacePurger::class)->getArgument('$tables')['favourites']);
+
         // Recents alone: the service without the route.
         $recents = $this->load(['recents' => ['enabled' => true]]);
         self::assertTrue($recents->hasDefinition(WikiQuickAccess::class));
         self::assertArrayNotHasKey('page_favourite', (array) $recents->getParameter('nowo_wiki.routes'));
+        self::assertNull($recents->getDefinition(WikiQuickAccess::class)->getArgument('$favouriteStore'));
+        self::assertFalse($recents->hasAlias(WikiFavouriteStoreInterface::class));
+    }
+
+    /** 2.18 (#601): a host favourite store keeps the favourites; the kit's table leaves the schema, the exact-key declaration and the purge. */
+    public function testAHostFavouriteStore(): void
+    {
+        $container = $this->load(['favourites' => ['enabled' => true, 'store' => 'app.bookmarks'], 'recents' => ['enabled' => true]]);
+
+        self::assertSame('app.bookmarks', (string) $container->getAlias(WikiFavouriteStoreInterface::class));
+        self::assertFalse($container->hasDefinition(DoctrineWikiFavouriteStore::class));
+        $quick = $container->getDefinition(WikiQuickAccess::class);
+        self::assertTrue($quick->getArgument('$hostStore'));
+        self::assertSame(['enabled' => true, 'max' => 100, 'shown' => 10], $quick->getArgument('$favourites'));
+        self::assertFalse($container->getDefinition(WikiMetadataListener::class)->getArgument('$favouritesEnabled'));
+        self::assertTrue($container->getDefinition(WikiMetadataListener::class)->getArgument('$recentsEnabled'));
+        self::assertFalse($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favourites'));
+        self::assertTrue($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favouritesHostStore'));
+        self::assertFalse($container->getDefinition(WikiSpacePurger::class)->getArgument('$tables')['favourites']);
+        // Erasure and export: the host's own personal-data flow.
+        self::assertFalse($container->getDefinition(WikiQuickAccessStore::class)->getArgument('$favouritesTable'));
+        // The route and its path are unchanged.
+        self::assertSame('/tools/wiki/favourites/{favouriteId}/remove', ((array) $container->getParameter('nowo_wiki.routes'))['favourite_remove']['path']);
+
+        // An empty service id is the kit's store.
+        self::assertSame(DoctrineWikiFavouriteStore::class, (string) $this->load(['favourites' => ['enabled' => true, 'store' => '']])->getAlias(WikiFavouriteStoreInterface::class));
     }
 
     public function testBacklinksWireTheIndexListenerFinderAndCommand(): void
