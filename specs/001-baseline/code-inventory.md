@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/wiki-bundle`  
-**Last audited**: 2026-12-30 (2.16.0; audit: `git ls-files src | wc -l` → 769)
+**Last audited**: 2026-12-30 (after 2.16.0; audit: `git ls-files src | wc -l` → 771)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` are out of scope; the Vitest files `*.test.ts` under `src/` are listed under [Frontend tests](#frontend-tests). Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -155,6 +155,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Interchange/WikiDocumentImporter.php` | Import/export interchange | FR-IX-001 |
 | `Interchange/WikiDocumentNode.php` | Import/export interchange | FR-IX-001 |
 | `Interchange/WikiDocumentTreeReader.php` | Import/export interchange | FR-IX-001 |
+| `Interchange/WikiExportNames.php` | One file name per exported page, whatever the titles of its siblings (2.17.0) | FR-IX-001 |
 | `Interchange/WikiFormatDetector.php` | Import/export interchange | FR-IX-001 |
 | `Interchange/WikiInterchangeException.php` | 1.41: the import / export refusal (an `InvalidArgumentException`, audit SH-L1 rule) | FR-IX-001 |
 | `Interchange/WikiFrontMatterParser.php` | Import/export interchange | FR-IX-001 |
@@ -933,6 +934,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Space/WikiSpaceAccessModeInterface.php` | Port of the mode change (framework-free) | FR-CREATOR-001 |
 | `Space/WikiSpaceAccessEvents.php` | Dispatches `nowo_wiki.space.access_changed` for host-reported grants and recovery | FR-CREATOR-001 |
 | `Space/WikiSpaceAccessEventsInterface.php` | Port: report an access change to the same listeners | FR-CREATOR-001 |
+| `Space/WikiSpaceImportEventsInterface.php` | Port: a host reports an import it ran itself (2.17.0) | FR-CREATOR-001 |
 | `Space/WikiSpaceAccessChangeSubscriber.php` | Turns rename, archive, trash, restore, delete and publication into access-change events | FR-CREATOR-001 |
 | `Event/WikiSpaceAccessChange.php` | Kind of access change (enum) | FR-CREATOR-001 |
 | `Event/WikiSpaceAccessChangedEvent.php` | Event after the change committed | FR-CREATOR-001 |
@@ -1079,7 +1081,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | Security | 15 | 15 |
 | AI | 7 | 7 |
 | Routing | 3 | 3 |
-| Persistence integration | 11 | 11 |
+| Persistence integration | 12 | 12 |
 | Support utilities | 2 | 2 |
 | Frontend TypeScript | 4 | 4 |
 | Symfony config | 1 | 1 |
@@ -1119,7 +1121,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | 2.0 removals (REQ-ARCH-001) | 1 | 1 |
 | Co-editing seed claims (2.0.1) | 4 | 4 |
 | Space trash, comment levels and date formatter (2.4 to 2.8) | 17 | 17 |
-| Creator-only spaces (2.7) | 14 | 14 |
+| Creator-only spaces (2.7) | 15 | 15 |
 | Client API v1 (2.10) | 25 | 25 |
 | JSON outline import (2.11) | 10 | 10 |
 | Hover preview and tree multi-select (2.12) | 15 | 15 |
@@ -1127,6 +1129,6 @@ This file proves that **every production source artifact** under `src/` is refer
 | Import port (2.15) | 20 | 20 |
 | HTML to Markdown fixes (2.16) | 2 | 2 |
 | Frontend tests | 17 | 17 |
-| **Total files** | **769** | **769** |
+| **Total files** | **771** | **771** |
 
-Audit: `git ls-files src | wc -l` must print 769. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).
+Audit: `git ls-files src | wc -l` must print 771. Every path in the tables exists, once, and every `FR-*` above is defined in [`spec.md`](spec.md).

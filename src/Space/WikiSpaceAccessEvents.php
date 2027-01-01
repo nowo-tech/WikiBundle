@@ -6,7 +6,9 @@ namespace Nowo\WikiBundle\Space;
 
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Nowo\WikiBundle\Dto\WikiImportReport;
 use Nowo\WikiBundle\Entity\WikiSpace;
+use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiSpaceAccessChange;
 use Nowo\WikiBundle\Event\WikiSpaceAccessChangedEvent;
@@ -29,12 +31,12 @@ use function strlen;
 
 /**
  * 2.7 (WK-CREATOR-ONLY): builds, logs and dispatches {@see WikiSpaceAccessChangedEvent}: the host's grant changes
- * ({@see WikiSpaceAccessEventsInterface}), and the bundle's own changes (creator-only mode, owner recovery, import and
+ * ({@see WikiSpaceAccessEventsInterface}), the imports ({@see WikiSpaceImportEventsInterface}) and the bundle's own changes (creator-only mode, owner recovery, import and
  * export here; rename, archive, trash, restore, delete and publication through {@see WikiSpaceAccessChangeSubscriber}).
  * Each change is logged on the `nowo_wiki` channel with ids only (never a name); an owner recovery as a warning.
  * Stateless (worker mode).
  */
-final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInterface
+final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInterface, WikiSpaceImportEventsInterface
 {
     /** Audit ZJO-4: the most values per side of a host grant change. */
     public const MAX_GRANT_VALUES = 32;
@@ -67,16 +69,29 @@ final readonly class WikiSpaceAccessEvents implements WikiSpaceAccessEventsInter
         $this->record($change, WikiSnapshots::space($space), $actor, $before, $after);
     }
 
+    public function recordImportReport(WikiSpace $space, ?object $actor, WikiInterchangeFormat $format, WikiImportReport $report): void
+    {
+        $this->record(WikiSpaceAccessChange::Imported, WikiSnapshots::space($space), $this->ref($actor), [], [
+            'format'  => $format->value,
+            'created' => $report->created,
+            'updated' => $report->updated,
+            'skipped' => $report->skipped,
+            'failed'  => $report->failed,
+        ]);
+    }
+
     /**
      * The import of an archive into the space (after it committed).
      *
      * @param object|null $actor the person (a security user or a reference); null for a trusted call
      *
+     * @deprecated since 2.17.0, use {@see WikiSpaceImportEventsInterface::recordImportReport()}
+     *
      * @internal the bundle's import paths
      */
-    public function recordImport(WikiSpace $space, ?object $actor, string $format, int $created, int $updated, int $skipped): void
+    public function recordImport(WikiSpace $space, ?object $actor, string $format, int $created, int $updated, int $skipped, int $failed = 0): void
     {
-        $this->record(WikiSpaceAccessChange::Imported, WikiSnapshots::space($space), $this->ref($actor), [], ['format' => $format, 'created' => $created, 'updated' => $updated, 'skipped' => $skipped]);
+        $this->record(WikiSpaceAccessChange::Imported, WikiSnapshots::space($space), $this->ref($actor), [], ['format' => $format, 'created' => $created, 'updated' => $updated, 'skipped' => $skipped, 'failed' => $failed]);
     }
 
     /**

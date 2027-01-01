@@ -78,6 +78,28 @@ MD);
         }
     }
 
+    /** 2.17.0: the characters of a pattern in a folder name (also of the source itself) are only characters. */
+    public function testReadsFoldersNamedWithSquareBrackets(): void
+    {
+        $root = sys_get_temp_dir() . '/wiki-[tree]-' . bin2hex(random_bytes(4));
+        mkdir($root . '/[Draft] Notes/Child {a,b}?', 0777, true);
+        file_put_contents($root . '/intro.md', 'Intro');
+        file_put_contents($root . '/.hidden.md', 'Hidden');
+        file_put_contents($root . '/notes.txt', 'Text');
+        file_put_contents($root . '/[Draft] Notes/[Draft] Notes.md', 'Draft');
+        file_put_contents($root . '/[Draft] Notes/Child {a,b}?/other.md', 'Child');
+
+        try {
+            $reader = new WikiDocumentTreeReader(new WikiFrontMatterParser());
+            $paths  = static fn (WikiInterchangeFormat $format): array => array_map(static fn (WikiDocumentNode $node): string => $node->relativePath, $reader->read($root, $format));
+            self::assertSame(['intro', '[Draft] Notes/[Draft] Notes', '[Draft] Notes/Child {a,b}?/other'], $paths(WikiInterchangeFormat::Outline));
+            // The document of a Notion folder that is not named like it is the only one there.
+            self::assertSame(['', '[Draft] Notes', '[Draft] Notes/Child {a,b}?'], $paths(WikiInterchangeFormat::Notion));
+        } finally {
+            (new WikiArchiveHelper())->removeDirectory($root);
+        }
+    }
+
     public function testSkipsOnlyTheRootExportIndexInOutlineAndNotionTrees(): void
     {
         // 1.15.1: re-importing a wiki export must not turn its README.md index into a page (nor, for Notion, into

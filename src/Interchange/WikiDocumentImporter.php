@@ -25,8 +25,11 @@ use Psr\Log\NullLogger;
 use Throwable;
 
 use function array_key_exists;
+use function array_pop;
+use function array_reverse;
 use function count;
 use function is_string;
+use function min;
 use function sprintf;
 
 /**
@@ -237,7 +240,9 @@ final readonly class WikiDocumentImporter
                 $slugMap[$existingPage->getSlug()] = $existingPage;
             }
 
-            foreach ($nodes as $node) {
+            /** @var array<string, string> $failed what each failed document is called, by its path and by its slug */
+            $failed = [];
+            foreach ($this->parentsFirst($nodes) as $node) {
                 try {
                     $this->importNode(
                         $space,
@@ -246,12 +251,21 @@ final readonly class WikiDocumentImporter
                         $pathMap,
                         $slugMap,
                         $hiddenSlugs,
+                        $failed,
                         $readablePageIds !== null,
                         $updateExisting,
                         $dryRun,
                         $report,
                     );
                 } catch (InvalidArgumentException $exception) {
+                    $slug = $this->requestedSlug($node);
+                    // The page of the root folder ('') is nobody's parent by its path.
+                    if ($node->relativePath !== '') {
+                        $failed['path:' . $node->relativePath] = $slug ?? $node->relativePath;
+                    }
+                    if ($slug !== null) {
+                        $failed['slug:' . $slug] = $slug;
+                    }
                     ++$report->failed;
                     $report->addMessage(sprintf('%s: %s', $node->relativePath ?: 'root', $exception->getMessage()));
                 }
@@ -321,11 +335,102 @@ final readonly class WikiDocumentImporter
     }
 
     /**
+     * 2.17.0: puts a document whose parent comes later in the same import right after it; the others keep their order.
+     *
+     * Only the documents decide the order, never the pages of the space. The parent of a document is the one
+     * {@see self::importNode()} looks for: the page of its folder or, without one, its `wiki_parent`. Documents with one
+     * slug are one page and keep their order: the later ones follow the first, and a sub-page follows them all. In a
+     * cycle of parents the first document keeps its place, so its parent is missing, as before.
+     *
+     * @param list<WikiDocumentNode> $nodes
+     *
+     * @return list<WikiDocumentNode>
+     */
+    private function parentsFirst(array $nodes): array
+    {
+        /** @var array<int, int> $after the document each document has to follow */
+        $after  = [];
+        $byPath = [];
+        $bySlug = [];
+        foreach ($nodes as $i => $node) {
+            $byPath[$node->relativePath] = $i;
+            $slug                        = $this->requestedSlug($node);
+            if ($slug === null) {
+                continue;
+            }
+            if (isset($bySlug[$slug])) {
+                $after[$i] = $bySlug[$slug];
+            }
+            $bySlug[$slug] = $i;
+        }
+        foreach ($nodes as $i => $node) {
+            if (isset($after[$i])) {
+                continue;
+            }
+            $parent = (string) $node->parentRelativePath !== '' ? $byPath[$node->parentRelativePath] ?? null : null;
+            $parent ??= $node->parentSlug !== null ? $bySlug[$node->parentSlug] ?? null : null;
+            if ($parent !== null) {
+                $after[$i] = $parent;
+            }
+        }
+
+        /** @var array<int, int> $seen the walk that met each document */
+        $seen = [];
+        foreach ($nodes as $start => $_) {
+            for ($i = $start; $i !== null && !isset($seen[$i]); $i = $after[$i] ?? null) {
+                $seen[$i] = $start;
+            }
+            if ($i === null || $seen[$i] !== $start) {
+                continue;
+            }
+            // This walk came back to $i: a cycle. Its first document waits for nobody.
+            $first = $i;
+            for ($next = $after[$i]; $next !== $i; $next = $after[$next]) {
+                $first = min($first, $next);
+            }
+            unset($after[$first]);
+        }
+
+        $ordered = [];
+        $done    = [];
+        $waiting = [];
+        foreach ($nodes as $i => $_) {
+            if (isset($after[$i]) && !isset($done[$after[$i]])) {
+                $waiting[$after[$i]][] = $i;
+
+                continue;
+            }
+            for ($stack = [$i]; $stack !== [];) {
+                $next        = array_pop($stack);
+                $done[$next] = true;
+                $ordered[]   = $nodes[$next];
+                foreach (array_reverse($waiting[$next] ?? []) as $child) {
+                    $stack[] = $child;
+                }
+            }
+        }
+
+        return $ordered;
+    }
+
+    /** The slug the import asks for a document, or null when its title gives none (the document is refused later). */
+    private function requestedSlug(WikiDocumentNode $node): ?string
+    {
+        try {
+            return $node->slug ?? $this->slugger->slugify($node->title ?? 'Untitled');
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    /**
      * @param array<string, WikiPage> $pathMap
      * @param array<string, WikiPage> $slugMap
      * @param array<string, true> $hiddenSlugs
-     * @param bool $strictParents a `wiki_parent` that is not imported or readable fails (a user's import) instead of
-     *                            attaching the page at the top level (the CLI)
+     * @param array<string, string> $failed the documents of this import that failed: `path:…` and `slug:…` => name
+     * @param bool $strictParents a `wiki_parent` that is not imported or readable, or a parent document that failed
+     *                            (2.17.0), fails the document too (a user's import) instead of attaching the page at the
+     *                            top level (the CLI, which reports a parent document that failed)
      */
     private function importNode(
         WikiSpace $space,
@@ -334,6 +439,7 @@ final readonly class WikiDocumentImporter
         array &$pathMap,
         array &$slugMap,
         array $hiddenSlugs,
+        array $failed,
         bool $strictParents,
         bool $updateExisting,
         bool $dryRun,
@@ -347,7 +453,8 @@ final readonly class WikiDocumentImporter
         }
         $slug = $this->ensureUniqueSlug($space, $slug, $slugMap, $node->slug !== null);
 
-        $parent = null;
+        $parent        = null;
+        $missingParent = null;
         if ($node->parentRelativePath !== null && $node->parentRelativePath !== '' && isset($pathMap[$node->parentRelativePath])) {
             $parent = $pathMap[$node->parentRelativePath];
         } elseif ($node->parentSlug !== null && isset($slugMap[$node->parentSlug])) {
@@ -355,6 +462,12 @@ final readonly class WikiDocumentImporter
         } elseif ($node->parentSlug !== null && ($strictParents || isset($hiddenSlugs[$node->parentSlug]))) {
             // A hidden parent and (for a user's import) a missing one read the same: no existence oracle.
             throw new WikiInterchangeException(sprintf('Parent "%s" is not available.', $node->parentSlug));
+        } else {
+            // 2.17.0: no parent on purpose, or one whose document failed? A folder without a document is neither.
+            $missingParent = $failed['path:' . $node->parentRelativePath] ?? $failed['slug:' . $node->parentSlug] ?? null;
+            if ($missingParent !== null && $strictParents) {
+                throw new WikiInterchangeException(sprintf('Parent "%s" is not available.', $missingParent));
+            }
         }
 
         [$content, $format] = Configuration::storesMarkdown($this->editorType)
@@ -384,6 +497,10 @@ final readonly class WikiDocumentImporter
             $pathMap[$node->relativePath] = $page;
 
             return;
+        }
+
+        if ($missingParent !== null) {
+            $report->addMessage(sprintf('%s: Parent "%s" is not available; imported at the top level.', $node->relativePath ?: 'root', $missingParent));
         }
 
         if ($dryRun) {

@@ -244,6 +244,7 @@ use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEventsInterface;
 use Nowo\WikiBundle\Space\WikiSpaceAccessMode;
 use Nowo\WikiBundle\Space\WikiSpaceAccessModeInterface;
+use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Space\WikiSpacePurger;
@@ -1701,6 +1702,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
         $container->setAlias(WikiSpaceAccessEventsInterface::class, WikiSpaceAccessEvents::class)->setPublic(true);
+        // 2.17.0: the imports, from the wiki, `wiki:import` and a host application that runs the importer itself.
+        $container->setAlias(WikiSpaceImportEventsInterface::class, WikiSpaceAccessEvents::class)->setPublic(true);
         $container->setDefinition(WikiSpaceAccessChangeSubscriber::class, (new Definition(WikiSpaceAccessChangeSubscriber::class))
             ->setArgument('$events', new Reference(WikiSpaceAccessEvents::class))
             ->addTag('kernel.event_subscriber'));

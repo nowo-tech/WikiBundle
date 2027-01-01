@@ -38,6 +38,7 @@ use Nowo\WikiBundle\Enum\WikiInterchangeFormat;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Event\WikiEvents;
 use Nowo\WikiBundle\Event\WikiQuotaCheckEvent;
+use Nowo\WikiBundle\Event\WikiSpaceAccessChangedEvent;
 use Nowo\WikiBundle\History\WikiAuthorLabel;
 use Nowo\WikiBundle\History\WikiHistoryTimeline;
 use Nowo\WikiBundle\History\WikiRenderedRevisionDiff;
@@ -71,6 +72,7 @@ use Nowo\WikiBundle\Repository\WikiCommentRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiPageRevisionRepositoryInterface;
 use Nowo\WikiBundle\Repository\WikiRevisionLabelRepositoryInterface;
+use Nowo\WikiBundle\Repository\WikiSpaceRepositoryInterface;
 use Nowo\WikiBundle\Routing\WikiTenantPaths;
 use Nowo\WikiBundle\Search\WikiSearchScopeListener;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
@@ -82,6 +84,7 @@ use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Service\WikiRevisionDiffService;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiUnknownFormatException;
+use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Tests\Stub\CallbackSpaceAccessChecker;
 use Nowo\WikiBundle\Tests\Stub\TestUser;
 use Nowo\WikiBundle\Tests\Support\EpochInMemoryCollabStateStore;
@@ -862,7 +865,7 @@ final class WikiManageControllerTest extends TestCase
             self::assertNull($twig->context['ai_form']);
             self::assertFalse($twig->context['ai_dialog']);
             self::assertInstanceOf(ListPage::class, $twig->context['page']);
-            foreach ($twig->context['page']->actions as $action) {
+            foreach ($twig->context['page']->header->actions as $action) {
                 self::assertNotSame(WikiPageFactory::AI_DIALOG_ID, $action->dialogId);
             }
         }
@@ -2652,6 +2655,78 @@ MD);
         self::assertCount(1, $this->flashes($container, 'error'));
     }
 
+    /** 2.17.0: the copy of an uploaded archive cannot be read by somebody else, whatever the umask, and goes afterwards. */
+    public function testTheCopyOfAnUploadIsPrivate(): void
+    {
+        $space    = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+        $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+        $resolver->method('listSpacesForUser')->willReturn([$space]);
+        $before = glob(sys_get_temp_dir() . '/wiki-upload-*') ?: [];
+        $copies = [];
+        $pages  = $this->createMock(WikiPageRepositoryInterface::class);
+        $pages->method('findActiveBySpace')->willReturnCallback(static function () use ($before, &$copies): array {
+            clearstatcache();
+            foreach (array_diff(glob(sys_get_temp_dir() . '/wiki-upload-*') ?: [], $before) as $path) {
+                $copies[$path] = fileperms($path) & 0o777;
+            }
+
+            return [];
+        });
+        $controller = $this->controller(spaceAccessResolver: $resolver, pageRepository: $pages);
+        $container  = WikiControllerContainerBuilder::bind($controller, new TestUser('user-1'));
+        $source     = sys_get_temp_dir() . '/wiki-private-' . bin2hex(random_bytes(4)) . '.zip';
+        $zip        = new ZipArchive();
+        $zip->open($source, ZipArchive::CREATE);
+        $zip->addFromString('bad.md', "---\nwiki_slug: not a slug\n---\nText");
+        $zip->close();
+
+        $umask = umask(022);
+        try {
+            $controller->importSpace(Request::create('/import', 'POST', [
+                '_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId()),
+            ], [], ['archive' => new UploadedFile($source, 'archive.zip', 'application/zip', null, true)]), 'eng');
+        } finally {
+            umask($umask);
+            unlink($source);
+        }
+
+        self::assertSame([0o700], array_values($copies));
+        self::assertSame($before, glob(sys_get_temp_dir() . '/wiki-upload-*') ?: []);
+    }
+
+    /** 2.17.0: a controller built without $importEvents reports the import to the $accessEvents it was given. */
+    public function testImportIsReportedByAControllerBuiltByHand(): void
+    {
+        $space    = new WikiSpace('eng', 'Engineering', WikiSpaceOwnerScope::User, 'user-1');
+        $resolver = $this->createMock(WikiSpaceAccessResolverInterface::class);
+        $resolver->method('listSpacesForUser')->willReturn([$space]);
+        $announced  = [];
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(WikiEvents::SPACE_ACCESS_CHANGED, static function (WikiSpaceAccessChangedEvent $event) use (&$announced): void {
+            $announced[] = $event->after;
+        });
+
+        $controller = $this->controller(spaceAccessResolver: $resolver, accessEvents: new WikiSpaceAccessEvents($this->createStub(WikiSpaceRepositoryInterface::class), $dispatcher));
+        $container  = WikiControllerContainerBuilder::bind($controller, new TestUser('user-1'));
+        $zipPath    = sys_get_temp_dir() . '/wiki-upload-' . bin2hex(random_bytes(4)) . '.zip';
+        $zip        = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE);
+        $zip->addFromString('bad.md', "---\nwiki_slug: not a slug\n---\nText");
+        $zip->close();
+
+        try {
+            $controller->importSpace(Request::create('/import', 'POST', [
+                '_token' => WikiControllerContainerBuilder::csrfToken($container, 'wiki_import_' . $space->getId()),
+            ], [], ['archive' => new UploadedFile($zipPath, 'archive.zip', 'application/zip', null, true)]), 'eng');
+        } finally {
+            if (is_file($zipPath)) {
+                unlink($zipPath);
+            }
+        }
+
+        self::assertSame([['format' => 'auto', 'created' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 1]], $announced);
+    }
+
     public function testImportSpaceImportsZipArchive(): void
     {
         $user  = new TestUser('user-1');
@@ -3222,6 +3297,7 @@ MD);
         ?WikiPageFactory $pageFactory = null,
         ?array $templates = null,
         string $importExportActionsOrder = 'primary_first',
+        ?WikiSpaceAccessEvents $accessEvents = null,
     ): WikiManageController {
         $accessChecker ??= $this->createConfiguredMock(WikiAccessCheckerInterface::class, [
             'canAccess'      => true,
@@ -3279,6 +3355,7 @@ MD);
             backlinks: $backlinks,
             renderedDiff: $renderedDiff,
             readableSpaces: $readableSpaces,
+            accessEvents: $accessEvents,
             importExportActionsOrder: $importExportActionsOrder,
         );
     }
