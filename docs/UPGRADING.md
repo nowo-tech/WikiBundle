@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.17.0](#to-2170)
   - [Exports and imports](#exports-and-imports)
   - [Import events](#import-events)
 - [To 2.16.0](#to-2160)
@@ -183,6 +184,14 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.17.0
+
+From **2.16.0**:
+
+```bash
+composer update nowo-tech/wiki-bundle
+```
 
 No configuration, route or schema change, no BC break. Composer: `league/html-to-markdown` `^5.2.11`.
 
