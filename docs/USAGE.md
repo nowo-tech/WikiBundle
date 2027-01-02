@@ -374,6 +374,11 @@ $forgotten = $refs->forget($spaceId, 'clickup', [$pageId], $actorRef);   // mapp
 - **The reads are not access-checked** (as the rest of the port's host side): they answer mapping data for any space
   id. The host must authorise before calling them (e.g. only the space's managers), and must not expose them as they
   are on an unauthenticated route.
+- **No page ACL either:** `pageRefs()` lists, and `summary()` counts, pages the person may not view (`View` refused on
+  the page or an ancestor, a creator-only space), titles included. Either pass the records' page ids through
+  `WikiQuickAccess::readablePages()` and show only those, or offer these reads to people with Manage on the space only.
+- A page of `pageRefs()` is filled up to its limit even when a folding collation returns look-alike rows that the
+  exact comparison drops (it reads on, at most `WikiImportRefs::READ_ROUNDS` queries).
 
 ## Symfony AI
 
@@ -2523,8 +2528,9 @@ $favourites = $quickAccess->favouriteLinks($scope);   // the sidebar's favourite
   Any other id (unknown, malformed, a duplicate after its first occurrence, a page of a space the viewer cannot read)
   is dropped silently, so the answer never tells which ids exist. It is **not** bounded to one tenant (unlike the
   sidebar lists): every space the resolver lists for the person.
-- **Cost:** per chunk of 500 ids, one query when every page is a top-level page, otherwise at most three (the pages with their
-  spaces; `(id, parent_id)` of the spaces concerned; the missing ancestors), whatever the depth. No recursive CTE
+- **Cost:** per chunk of 500 ids, one query for the pages with their spaces, then one query per level of ancestors not
+  loaded yet (by parent id, at most 50 levels): one query when every page is a top-level page, `1 + depth` otherwise.
+  Only the pages and their ancestors are read, never a whole space's tree. No recursive CTE
   (MySQL 5.7 is still supported). Every read uses `HINT_REFRESH`, so a kept-alive worker never answers from pages it
   loaded in an earlier request. Your space access checker is called once per listed space and once per page and
   ancestor (decisions are not cached across calls): keep it cheap and stateless.

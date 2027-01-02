@@ -176,25 +176,76 @@ final class WikiFavouriteStoreTest extends TestCase
      * Audit VC-2 (simulated on SQLite with a case-folding column, as a PAD SPACE or folding collation on a server): a
      * look-alike person's rows never count and their slots are avoided, so the insert never collides with them.
      */
+    /**
+     * A folding collation (simulated on SQLite with NOCASE, both real unique keys kept): a look-alike person's slots are
+     * avoided, and (audit ZVV-L2) a look-alike row of the same page answers AlreadyFavourite (2.17: Unchanged) with no
+     * insert, never a lock conflict (a row a concurrent request writes between the read and the insert makes the insert
+     * fail and the read again answers the same).
+     */
     public function testALookAlikePersonsSlotsAreAvoided(): void
     {
         if (WikiTestDatabase::isServer()) {
             self::markTestSkipped('SQLite simulation of a folding collation.');
         }
-        $connection = $this->em->getConnection();
-        $connection->executeStatement('DROP TABLE wiki_page_favourites');
-        $connection->executeStatement('CREATE TABLE wiki_page_favourites (id VARCHAR(36) NOT NULL PRIMARY KEY, page_id VARCHAR(36) NOT NULL, user_id VARCHAR(128) NOT NULL COLLATE NOCASE, slot SMALLINT DEFAULT NULL, created_at DATETIME NOT NULL)');
-        $connection->executeStatement('CREATE UNIQUE INDEX wiki_page_favourite_slot ON wiki_page_favourites (user_id, slot)');
+        $this->foldingTable();
         [$a, $b] = [$this->page('a'), $this->page('b')];
 
         self::assertSame(FavouriteAddResult::Added, $this->store->add('alice', $a, 1));
-        self::assertSame(FavouriteAddResult::Added, $this->store->add('Alice', $a, 1));
-        self::assertSame(FavouriteAddResult::Added, $this->store->add('Alice', $b, 2));
-        self::assertSame(2, $this->store->countOf('Alice'));
+        $start = count($this->sql->sql());
+        self::assertSame(FavouriteAddResult::AlreadyFavourite, $this->store->add('Alice', $a, 1));
+        self::assertSame(0, $this->inserts($start));
+        self::assertSame(WikiFavouriteResult::Unchanged, FavouriteAddResult::AlreadyFavourite->toResult());
+        self::assertSame(FavouriteAddResult::Added, $this->store->add('Alice', $b, 1));
+        self::assertSame(1, $this->store->countOf('Alice'));
         self::assertSame(1, $this->store->countOf('alice'));
         self::assertSame([$a], $this->store->pageIdsOf('alice', 10));
-        self::assertTrue($this->store->remove('Alice', $a));
+        self::assertSame([$b], $this->store->pageIdsOf('Alice', 10));
+        self::assertFalse($this->store->remove('Alice', $a));
+        self::assertTrue($this->store->remove('Alice', $b));
         self::assertSame([$a], $this->store->pageIdsOf('alice', 10));
+
+        self::assertTrue($this->em->isOpen());
+    }
+
+    /**
+     * Audit ZVV-L3: look-alike rows newer than the person's own (folding collation) never cut the list short: the read
+     * goes on past them to the limit, in at most READ_ROUNDS queries.
+     */
+    public function testTheListFillsItsLimitPastLookAlikeRows(): void
+    {
+        if (WikiTestDatabase::isServer()) {
+            self::markTestSkipped('SQLite simulation of a folding collation.');
+        }
+        $this->foldingTable();
+        $connection = $this->em->getConnection();
+        $own        = [];
+        foreach (['2026-01-01 10:00:00', '2026-01-02 10:00:00'] as $i => $at) {
+            $own[] = $page = $this->page('own-' . $i);
+            $connection->insert('wiki_page_favourites', ['id' => 'own-' . $i, 'page_id' => $page, 'user_id' => 'alice', 'slot' => $i + 1, 'created_at' => $at]);
+        }
+        for ($i = 0; $i < 9; ++$i) {
+            $connection->insert('wiki_page_favourites', ['id' => sprintf('look-%02d', $i), 'page_id' => $this->page('look-' . $i), 'user_id' => 'ALICE', 'slot' => 100 + $i, 'created_at' => sprintf('2026-02-%02d 10:00:00', $i + 1)]);
+        }
+
+        // Limit 1: rows 1-2 (look-alikes), 3-6 (look-alikes), 7-14 (three look-alikes, then the person's newest).
+        $start = count($this->sql->sql());
+        self::assertSame([$own[1]], $this->store->pageIdsOf('alice', 1));
+        self::assertSame(3, $this->selects($start));
+        $start = count($this->sql->sql());
+        self::assertSame([$own[1], $own[0]], $this->store->pageIdsOf('alice', 2));
+        self::assertSame(2, $this->selects($start));
+        // The rows run out: what there is, after one short query.
+        $start = count($this->sql->sql());
+        self::assertSame([$own[1], $own[0]], $this->store->pageIdsOf('alice', 6));
+        self::assertSame(1, $this->selects($start));
+
+        // Bounded: behind 2 + 4 + 8 + 16 = 30 look-alike rows the person's row is not reached.
+        for ($i = 9; $i < 30; ++$i) {
+            $connection->insert('wiki_page_favourites', ['id' => sprintf('look-%02d', $i), 'page_id' => $this->page('look-' . $i), 'user_id' => 'ALICE', 'slot' => 100 + $i, 'created_at' => sprintf('2026-03-%02d 10:00:00', $i - 8)]);
+        }
+        $start = count($this->sql->sql());
+        self::assertSame([], $this->store->pageIdsOf('alice', 1));
+        self::assertSame(DoctrineWikiFavouriteStore::READ_ROUNDS, $this->selects($start));
     }
 
     /** A unique violation on every insert (simulated on SQLite): at most MAX_ATTEMPTS inserts, then a lock conflict. */
@@ -219,6 +270,38 @@ final class WikiFavouriteStoreTest extends TestCase
         }
         self::assertSame(DoctrineWikiFavouriteStore::MAX_ATTEMPTS, $inserts);
         self::assertTrue($this->em->isOpen());
+    }
+
+    /** The favourites table with a case-folding `user_id` (SQLite NOCASE) and both real unique keys. */
+    private function foldingTable(): void
+    {
+        $connection = $this->em->getConnection();
+        $connection->executeStatement('DROP TABLE wiki_page_favourites');
+        $connection->executeStatement('CREATE TABLE wiki_page_favourites (id VARCHAR(36) NOT NULL PRIMARY KEY, page_id VARCHAR(36) NOT NULL, user_id VARCHAR(128) NOT NULL COLLATE NOCASE, slot SMALLINT DEFAULT NULL, created_at DATETIME NOT NULL)');
+        $connection->executeStatement('CREATE UNIQUE INDEX wiki_page_favourite_unique ON wiki_page_favourites (user_id, page_id)');
+        $connection->executeStatement('CREATE UNIQUE INDEX wiki_page_favourite_slot ON wiki_page_favourites (user_id, slot)');
+    }
+
+    /** The favourite inserts logged since `$start`. */
+    private function inserts(int $start): int
+    {
+        $inserts = 0;
+        foreach (array_slice($this->sql->sql(), $start) as $line) {
+            $inserts += str_contains($line, 'INSERT INTO wiki_page_favourites') ? 1 : 0;
+        }
+
+        return $inserts;
+    }
+
+    /** The favourite reads logged since `$start`. */
+    private function selects(int $start): int
+    {
+        $selects = 0;
+        foreach (array_slice($this->sql->sql(), $start) as $line) {
+            $selects += str_contains($line, 'SELECT') && str_contains($line, 'FROM wiki_page_favourites') ? 1 : 0;
+        }
+
+        return $selects;
     }
 
     private function page(string $slug): string
