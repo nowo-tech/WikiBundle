@@ -16,6 +16,7 @@ use function file_put_contents;
 use function ini_get;
 use function ini_set;
 use function json_encode;
+use function max;
 use function memory_get_usage;
 use function mkdir;
 use function str_repeat;
@@ -146,7 +147,8 @@ final class WikiJsonExportReaderTest extends TestCase
         self::assertGreaterThan(64 * strlen($dense), WikiArchiveHelper::estimateDecodedBytes($dense));
 
         $limit = ini_get('memory_limit');
-        ini_set('memory_limit', (string) (memory_get_usage() + 10 * strlen($dense) + 16777216));
+        // PHP refuses a limit under the memory it holds (a long run keeps freed chunks): never below that.
+        ini_set('memory_limit', (string) max(memory_get_usage() + 10 * strlen($dense) + 16777216, memory_get_usage(true) + 1048576));
 
         try {
             $this->reader()->read($this->dir);

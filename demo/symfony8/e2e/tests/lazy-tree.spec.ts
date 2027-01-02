@@ -12,6 +12,13 @@ const item = (page: Page, name: string) => tree(page).getByRole('treeitem', { na
 
 test.describe.configure({ mode: 'serial' });
 
+/** The labels of Architecture's loaded children, in their order. */
+async function children(page: Page): Promise<string[]> {
+  const owns = await item(page, 'Architecture').getAttribute('aria-owns');
+
+  return tree(page).locator(`#${owns} > li > .nowo-ui-tree__row > [role="treeitem"] [data-nowo-ui-tree-label]`).allInnerTexts();
+}
+
 test.describe('Lazy page tree', () => {
   test('a closed branch is loaded on its first expand, from the keyboard', async ({ page }) => {
     await page.goto(home);
@@ -30,11 +37,14 @@ test.describe('Lazy page tree', () => {
     await expect(item(page, 'Backend')).toBeVisible();
     // Frontend has a readable child: it is a lazy parent in its turn.
     await expect(item(page, 'Frontend')).toHaveAttribute('aria-expanded', 'false');
-    // Arrow keys move along the loaded rows (Backend, then Frontend).
+    // Arrow keys move along the loaded rows, in their saved order (other specs may have reordered them).
+    const [first, second] = await children(page);
     await page.keyboard.press('ArrowDown');
-    await expect(item(page, 'Backend')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(item(page, 'Frontend')).toBeFocused();
+    await expect(item(page, first)).toBeFocused();
+    if (first !== 'Frontend') {
+      await page.keyboard.press('ArrowDown');
+      await expect(item(page, second)).toBeFocused();
+    }
     await page.keyboard.press('ArrowRight');
     await expect(item(page, 'Tiptap Editor')).toBeVisible();
 
@@ -91,19 +101,19 @@ test.describe('Lazy page tree', () => {
     await item(page, 'Architecture').focus();
     await page.keyboard.press('ArrowRight');
     await expect(item(page, 'Frontend')).toBeVisible();
-    await item(page, 'Frontend').focus();
+    const [first, second] = await children(page);
+    await item(page, first).focus();
     await page.keyboard.press('Alt+ArrowDown');
-    await expect(page.locator('[data-nowo-ui-tree-live]')).toHaveText('“Frontend” moved under “Architecture”, position 2 of 2.');
+    await expect(page.locator('[data-nowo-ui-tree-live]')).toHaveText(`“${first}” moved under “Architecture”, position 2 of 2.`);
 
     await page.reload();
     await item(page, 'Architecture').focus();
     await page.keyboard.press('ArrowRight');
-    await expect(item(page, 'Backend')).toBeVisible();
-    const labels = await tree(page).locator(`#${await item(page, 'Architecture').getAttribute('aria-owns')} > li > .nowo-ui-tree__row > [role="treeitem"] [data-nowo-ui-tree-label]`).allInnerTexts();
-    expect(labels.slice(0, 2)).toEqual(['Backend', 'Frontend']);
-    await item(page, 'Frontend').focus();
+    await expect(item(page, first)).toBeVisible();
+    expect(await children(page)).toEqual([second, first]);
+    await item(page, first).focus();
     await page.keyboard.press('Alt+ArrowUp');
-    await expect(page.locator('[data-nowo-ui-tree-live]')).toHaveText('“Frontend” moved under “Architecture”, position 1 of 2.');
+    await expect(page.locator('[data-nowo-ui-tree-live]')).toHaveText(`“${first}” moved under “Architecture”, position 1 of 2.`);
   });
 
   test('the tree menu works on a loaded row', async ({ page }) => {
@@ -121,7 +131,8 @@ test.describe('Lazy page tree without JavaScript', () => {
 
   test('every page is reached through the pages’ own child lists', async ({ page }) => {
     await page.goto(home);
-    await page.locator('[data-wiki-sidebar]').getByRole('link', { name: 'Architecture', exact: true }).click();
+    // The server-rendered row is a plain link with the treeitem role (no recents or favourites link is relied on).
+    await item(page, 'Architecture').click();
     await expect(page).toHaveURL(/\/pages\/architecture$/);
     await page.getByRole('main').getByRole('link', { name: 'Frontend', exact: true }).first().click();
     await expect(page).toHaveURL(/\/pages\/frontend$/);
