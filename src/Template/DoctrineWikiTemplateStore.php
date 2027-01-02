@@ -289,7 +289,6 @@ final readonly class DoctrineWikiTemplateStore
         });
     }
 
-    /** The table's name (`<prefix>_page_templates`). */
     /**
      * Audit ZWC-7: the slugs of the space's pages that are `$base` or start with `$base-`, in one read (archived pages
      * included: their slugs are taken too). Matched exactly in PHP (a folding collation never answers for another slug).
@@ -332,6 +331,7 @@ final readonly class DoctrineWikiTemplateStore
         return !$this->onlyIfTableExists || $this->connection()->createSchemaManager()->tablesExist([$this->table()]);
     }
 
+    /** The table's name (`<prefix>_page_templates`). */
     public function table(): string
     {
         return $this->runner->manager()->getClassMetadata(WikiPageTemplate::class)->getTableName();

@@ -351,7 +351,7 @@ nowo_wiki:
 |-----|---------|---------|
 | `tree.lazy` | `false` | The sidebar renders the open part only (the current path, its siblings, the open branches, at most `pagination.max_tree_pages` rows); UiKit (>= 2.89) loads the other rows from `tree/children` |
 | `tree.lazy_max_pages` | 10000 | Pages of the skeleton read; past it the "more pages" notice shows and the rest is treated as absent |
-| `tree.lazy_probe_max` | 1000 | A rendered row gets a disclosure when one of its probed children is readable; a parent past the probe gets none (its page lists its children) |
+| `tree.lazy_probe_max` | 1000 | A rendered row gets a disclosure when one of its probed children is readable; a parent past the probe gets none (its page lists its children). Also the rows read past the render cap: when more than this many hidden rows come first, the sidebar can be incomplete without a notice (fail-closed); raise it for spaces with many restricted pages |
 | `tree.children_rate_limiter` | null | **Required with `tree.lazy`** (the container build fails without it, like `tree.bulk_rate_limiter`): 429 with `Retry-After` past it (UiKit shows its Retry row), e.g. `framework.rate_limiter.wiki_tree_children: {policy: sliding_window, limit: 120, interval: "1 minute"}` |
 | `routes.space_tree_children` | `…/spaces/{spaceSlug}/tree/children` | GET, `?parent=<page id>`, `Accept: application/json`, same origin |
 

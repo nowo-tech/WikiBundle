@@ -401,6 +401,7 @@ services:
             $pageIconField: '%nowo_wiki.page_icon.form_field%'
             $iconPicker: '%nowo_wiki.icon_picker%'
             $pageIcons: '@?Nowo\WikiBundle\Service\WikiPageIconService'
+            $conflicts: '@Nowo\WikiBundle\Transaction\WikiConflictAnswer'
 
     # 2.12.0: the bulk actions of the page tree (404 without tree.multi_select: the service is then null).
     Nowo\WikiBundle\Controller\WikiTreeBulkController:

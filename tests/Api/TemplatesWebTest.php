@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\Tests\Api;
 
+use Closure;
 use Nowo\TransactionContract\TransientStorageFailure;
+use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageTemplate;
 use Nowo\WikiBundle\Enum\WikiAction;
 use Nowo\WikiBundle\Tests\Api\App\ApiTestHost;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
+use Nowo\WikiBundle\Transaction\WikiConflictAnswer;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Form;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -251,6 +254,40 @@ final class TemplatesWebTest extends ApiTestCase
         $this->client->getCookieJar()->clear();
         $this->client->request('GET', '/tools/wiki/spaces/eng/templates');
         self::assertNotSame(200, $this->client->getResponse()->getStatusCode());
+    }
+
+    public function testTemplateConflictsFollowTheHostPolicy(): void
+    {
+        // Audit ZWC-v-1: the host's conflict policy (here 503 and Retry-After 7) shapes the template conflict answers.
+        $this->client->disableReboot();
+        self::getContainer()->set(WikiConflictAnswer::class, new WikiConflictAnswer(new ConflictResponsePolicy(503, 7)));
+        $this->signIn($this->ana);
+        $this->page($this->eng, 'Retro', 'x');
+        $failing = static function (): Closure {
+            $checks = 0;
+
+            return static function () use (&$checks): bool {
+                if (++$checks < 2) {
+                    return false;
+                }
+
+                throw new TransientStorageFailure();
+            };
+        };
+
+        $crawler                   = $this->client->request('GET', '/tools/wiki/spaces/eng/templates?new=1');
+        ApiTestHost::$raceOnManage = $failing();
+        $this->client->submit($this->form($crawler), $this->fields($crawler, ['title' => 'Flaky', 'bodyMarkdown' => 'x']));
+        self::assertSame(503, $this->client->getResponse()->getStatusCode());
+        self::assertSame('7', $this->client->getResponse()->headers->get('Retry-After'));
+        self::assertSame('CONFLICT_001', $this->client->getResponse()->headers->get('X-Conflict-Code'));
+
+        $view                      = $this->client->request('GET', '/tools/wiki/spaces/eng/pages/retro');
+        $form                      = $view->filterXPath('//form[contains(@action, "/pages/retro/save-as-template")]')->form();
+        ApiTestHost::$raceOnManage = $failing();
+        $this->client->submit($form);
+        self::assertSame(503, $this->client->getResponse()->getStatusCode());
+        self::assertSame('7', $this->client->getResponse()->headers->get('Retry-After'));
     }
 
     private function template(string $purpose): WikiPageTemplate

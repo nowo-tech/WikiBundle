@@ -88,6 +88,7 @@ final class WikiTemplateController extends AbstractController
         private readonly bool $pageIconField = false,
         private readonly array $iconPicker = [],
         private readonly ?WikiPageIconService $pageIcons = null,
+        private readonly ?WikiConflictAnswer $conflicts = null,
     ) {
     }
 
@@ -216,7 +217,7 @@ final class WikiTemplateController extends AbstractController
             throw new NotFoundHttpException('Page not found.');
         } catch (TransientStorageFailure $failure) {
             // A lock conflict: 409 + X-Conflict-Code (Retry-After for CONFLICT_001), as every template write (ZWC-4).
-            return (new WikiConflictAnswer())->answer($request, $failure) ?? throw $failure;
+            return ($this->conflicts ?? new WikiConflictAnswer())->answer($request, $failure) ?? throw $failure;
         } catch (WikiTemplateInvalidException|WikiTemplateLimitException|WikiTemplatePurposeTakenException $exception) {
             $this->flash('error', $this->refusal($exception));
 
@@ -298,7 +299,7 @@ final class WikiTemplateController extends AbstractController
     {
         $status   = $exception instanceof WikiTemplateInvalidException || $exception instanceof WikiTemplateLimitException ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_CONFLICT;
         $response = $this->renderForm($space, $summary, $form, $this->refusal($exception), $status);
-        $conflict = $exception instanceof TransientStorageFailure ? (new WikiConflictAnswer())->answer($request, $exception) : null;
+        $conflict = $exception instanceof TransientStorageFailure ? ($this->conflicts ?? new WikiConflictAnswer())->answer($request, $exception) : null;
         if ($conflict instanceof Response) {
             $response->setStatusCode($conflict->getStatusCode());
             foreach (['Retry-After', 'X-Conflict-Code', 'Cache-Control'] as $name) {

@@ -284,7 +284,8 @@ CREATE INDEX IDX_8A096FCB23575340 ON wiki_page_templates (space_id);
 - **Readable rows fill the cap:** the sidebar keeps at most `pagination.max_tree_pages` readable rows; rows the
   person may not read do not use it up (up to `tree.lazy_probe_max` rows are read past it), and the "more pages"
   notice shows when a readable row is left out. `tree/children` checks the parent and its ancestors before it reads
-  the children.
+  the children. When more than `tree.lazy_probe_max` hidden rows come first, the sidebar can be incomplete without a
+  notice (fail-closed); raise `tree.lazy_probe_max` for spaces with many restricted pages.
 - **`web_ui.children`:** with `tree.lazy` on, the page view lists its children even when `web_ui.children` is `never`
   (a browser without JavaScript reaches the folded pages through them). Keep it in mind if a host template hides that
   list.
