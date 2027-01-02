@@ -43,8 +43,8 @@ use function str_starts_with;
  * 2.18 (#601): {@see WikiQuickAccess::readablePages()} on SQLite and — through WIKI_TEST_DATABASE_URL — MySQL, MariaDB
  * and PostgreSQL: the page view's read rule (role gate; a listed, viewable, live space; View on the page and every
  * ancestor; a live page), each exclusion dropped silently, the input order, duplicates, the null icon, the query plan
- * (one query for roots, three for pages under parents, whatever their depth and number) and a long-lived worker: the
- * same services called twice with access and rows changed in between.
+ * (one query for roots, then one per ancestor level whatever the number of pages, never a whole space's tree: audit
+ * ZVV-L5) and a long-lived worker: the same services called twice with access and rows changed in between.
  */
 final class WikiReadablePagesTest extends TestCase
 {
@@ -146,7 +146,7 @@ final class WikiReadablePagesTest extends TestCase
         yield '500 ids at depth 10' => [500, 10];
     }
 
-    /** One query for roots, three for pages with parents, whatever their number (one chunk) and depth. */
+    /** One query for roots, then one per ancestor level, whatever the number of pages (one chunk); never the space's tree. */
     #[DataProvider('plans')]
     public function testTheQueryPlan(int $count, int $depth): void
     {
@@ -157,6 +157,10 @@ final class WikiReadablePagesTest extends TestCase
         $ids = [];
         for ($i = 0; $i < $count; ++$i) {
             $ids[] = $this->page($this->eng, 'leaf-' . $i, $parent, flush: false)->getId();
+        }
+        // Pages of the same space outside the branch: never read.
+        for ($i = 0; $i < 20; ++$i) {
+            $this->page($this->eng, 'elsewhere-' . $i, $this->page($this->eng, 'elsewhere-parent-' . $i, flush: false), flush: false);
         }
         $this->em->flush();
         $this->em->clear();
@@ -171,7 +175,10 @@ final class WikiReadablePagesTest extends TestCase
 
         self::assertCount($count, $links);
         $queries = array_values(array_filter(array_slice($this->sql->sql(), $start), static fn (string $sql): bool => str_starts_with($sql, 'SELECT')));
-        self::assertCount($depth === 0 ? 1 : 3, $queries);
+        self::assertCount(1 + $depth, $queries);
+        foreach ($queries as $sql) {
+            self::assertStringNotContainsString('space_id IN', $sql);
+        }
         // The space checker: once per listed space, once per page and ancestor walked (decisions reused in the call).
         self::assertSame(2 + $count + $depth, $this->checks);
     }
@@ -189,7 +196,7 @@ final class WikiReadablePagesTest extends TestCase
 
         self::assertSame(['child', 'parent'], $this->slugs($quick->readablePages(new TestUser('u-1'), [$child->getId(), $parent->getId()])));
         $queries = array_values(array_filter(array_slice($this->sql->sql(), $start), static fn (string $sql): bool => str_starts_with($sql, 'SELECT')));
-        self::assertCount(2, $queries);
+        self::assertCount(1, $queries);
 
         // The store's candidates leave out a page whose space went to the trash, even if the caller passes its id.
         $trashed = $this->space('trashed-space', listed: false, trashed: true);
@@ -197,6 +204,40 @@ final class WikiReadablePagesTest extends TestCase
         $store   = new WikiQuickAccessStore(new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0));
         self::assertSame([], $store->readablePageCandidates([$inTrash->getId()], [$trashed->getId()]));
         self::assertSame([], $store->readablePageCandidates([], [$trashed->getId()]));
+    }
+
+    /**
+     * Audit ZVV-L5: branches of different depths share the level queries; past MAX_ANCESTOR_LEVELS the read rule walks
+     * on (one query per parent, the same checks), and a parent cycle in the data ends the levels (hidden).
+     */
+    public function testTheAncestorLevelsAreCappedAndCyclesEnd(): void
+    {
+        $levels = WikiQuickAccessStore::MAX_ANCESTOR_LEVELS + 2;
+        $parent = null;
+        for ($level = 1; $level <= $levels; ++$level) {
+            $parent = $this->page($this->eng, 'deep-' . $level, $parent, flush: false);
+        }
+        $deep    = $this->page($this->eng, 'deep-leaf', $parent, flush: false);
+        $shallow = $this->page($this->eng, 'shallow-leaf', $this->page($this->eng, 'shallow-parent', flush: false), flush: false);
+        $cycleA  = $this->page($this->eng, 'cycle-a', flush: false);
+        $cycleB  = $this->page($this->eng, 'cycle-b', $cycleA, flush: false);
+        $this->em->flush();
+        $this->em->getConnection()->executeStatement('UPDATE wiki_pages SET parent_id = ? WHERE id = ?', [$cycleB->getId(), $cycleA->getId()]);
+        $this->em->clear();
+        $this->eng    = $this->em->find(WikiSpace::class, $this->eng->getId()) ?? $this->eng;
+        $this->listed = [$this->eng, $this->ops];
+        $quick        = $this->quick();
+        $start        = count($this->sql->sql());
+        $this->checks = 0;
+
+        $links = $quick->readablePages(new TestUser('u-1'), [$deep->getId(), $shallow->getId(), $cycleB->getId()]);
+
+        self::assertSame(['deep-leaf', 'shallow-leaf'], $this->slugs($links));
+        $queries = array_values(array_filter(array_slice($this->sql->sql(), $start), static fn (string $sql): bool => str_starts_with($sql, 'SELECT')));
+        // The pages, MAX_ANCESTOR_LEVELS levels, then the two top levels loaded by the walk itself.
+        self::assertCount(1 + WikiQuickAccessStore::MAX_ANCESTOR_LEVELS + 2, $queries);
+        // Every page and ancestor checked once (the cycle: cycle-b, then cycle-a; cycle-b met again ends the walk).
+        self::assertSame(2 + (1 + $levels) + 2 + 2, $this->checks);
     }
 
     /** A long-lived worker: the same services twice, with access and rows changed between the calls. */

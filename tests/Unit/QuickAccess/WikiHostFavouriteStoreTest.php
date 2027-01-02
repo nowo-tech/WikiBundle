@@ -48,8 +48,9 @@ use function json_decode;
 /**
  * 2.18 (#601): a host favourite store (`favourites.store`): the kit hands it add() with `favourites.max` plus the
  * viewer's hidden favourites as the limit and remove() by page id, lists the section in the store's order through the
- * read rule, keeps the toggle's answers and JSON, never touches its own table (the deprecated list is empty), and the
- * schema of that configuration has no favourites table.
+ * read rule, keeps the toggle's answers and JSON, never writes its own table (the deprecated list is empty), still
+ * erases and exports the rows left in it (audit ZVV-M1), and the schema of that configuration keeps that table only
+ * while it exists (audit ZVV-L1).
  */
 final class WikiHostFavouriteStoreTest extends TestCase
 {
@@ -158,30 +159,59 @@ final class WikiHostFavouriteStoreTest extends TestCase
         self::assertSame(['remove', 'u-1', $other->getId()], $this->host->calls[count($this->host->calls) - 1]);
     }
 
-    /** The person's erasure and export: the favourites are the host's; only the visits are the kit's. */
-    public function testErasureAndExportLeaveTheFavouritesToTheHost(): void
+    /**
+     * Audit ZVV-M1: the person's erasure and export with a host store still cover the kit's favourites table while it
+     * exists (rows written before the switch); another person's rows stay.
+     */
+    public function testErasureAndExportCoverTheKitTableWithAHostStore(): void
     {
         $page   = $this->page('a');
+        $other  = $this->page('b');
         $runner = new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0);
-        (new WikiQuickAccessStore($runner))->addFavourite($page, 'u-1');
-        $store = new WikiQuickAccessStore($runner, false);
+        (new WikiQuickAccessStore($runner))->favouriteStore()->add('u-1', $page->getId(), 10);
+        (new WikiQuickAccessStore($runner))->favouriteStore()->add('u-2', $other->getId(), 10);
+        // The store as a host-store configuration builds it (WikiExtensionQuickAccessTest): the same service.
+        $store = new WikiQuickAccessStore($runner);
         $store->recordVisit($page, 'u-1', 10, 90);
 
         $export = $store->exportUser('u-1');
-        self::assertSame([], $export['favourites']);
+        self::assertCount(1, $export['favourites']);
+        self::assertSame($page->getId(), $export['favourites'][0]['page_id']);
         self::assertCount(1, $export['visits']);
+        self::assertSame(2, $store->eraseUser('u-1'));
+        self::assertSame(['favourites' => [], 'visits' => []], $store->exportUser('u-1'));
+        self::assertSame([$other->getId()], $this->em->getConnection()->fetchFirstColumn('SELECT page_id FROM wiki_page_favourites'));
+
+        // Once the table is dropped by hand (UPGRADING), only the visits are the kit's.
+        $this->em->getConnection()->executeStatement('DROP TABLE wiki_page_favourites');
+        $store->recordVisit($page, 'u-1', 10, 90);
+        self::assertSame([], $store->exportUser('u-1')['favourites']);
         self::assertSame(1, $store->eraseUser('u-1'));
-        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM wiki_page_favourites'));
     }
 
-    /** The listener as WikiExtension configures it with a host store (`$favouritesEnabled` false: see WikiExtensionQuickAccessTest). */
-    public function testTheSchemaOfAHostStoreHasNoFavouritesTable(): void
+    /**
+     * The listener as WikiExtension configures it with a host store (`$favouritesEnabled` false, `$favouritesHostStore`
+     * true: see WikiExtensionQuickAccessTest). Audit ZVV-L1: an existing favourites table stays in the generated schema
+     * (no DROP TABLE in a diff); a database without it gets none.
+     */
+    public function testTheSchemaOfAHostStoreKeepsAnExistingFavouritesTable(): void
     {
+        $listener = new WikiMetadataListener('wiki_spaces', 'wiki_pages', 'wiki_page_revisions', TestUserEntity::class, favouritesEnabled: false, recentsEnabled: true, favouritesHostStore: true);
+        $schema   = (new SchemaTool($this->em))->getSchemaFromMetadata($this->em->getMetadataFactory()->getAllMetadata());
+        $listener->postGenerateSchema(new GenerateSchemaEventArgs($this->em, $schema));
+        self::assertTrue($schema->hasTable('wiki_page_favourites'));
+        self::assertTrue($schema->hasTable('wiki_page_visits'));
+
+        $this->em->getConnection()->executeStatement('DROP TABLE wiki_page_favourites');
+        $schema = (new SchemaTool($this->em))->getSchemaFromMetadata($this->em->getMetadataFactory()->getAllMetadata());
+        $listener->postGenerateSchema(new GenerateSchemaEventArgs($this->em, $schema));
+        self::assertFalse($schema->hasTable('wiki_page_favourites'));
+
+        // Favourites off (no host store): the table leaves the schema, as before 2.18.
+        $this->em->getConnection()->executeStatement('CREATE TABLE wiki_page_favourites (id VARCHAR(36) NOT NULL PRIMARY KEY)');
         $schema = (new SchemaTool($this->em))->getSchemaFromMetadata($this->em->getMetadataFactory()->getAllMetadata());
         (new WikiMetadataListener('wiki_spaces', 'wiki_pages', 'wiki_page_revisions', TestUserEntity::class, favouritesEnabled: false, recentsEnabled: true))->postGenerateSchema(new GenerateSchemaEventArgs($this->em, $schema));
-
         self::assertFalse($schema->hasTable('wiki_page_favourites'));
-        self::assertTrue($schema->hasTable('wiki_page_visits'));
     }
 
     private function quick(int $max = 10, int $shown = 10, bool $enabled = true): WikiQuickAccess
@@ -190,7 +220,7 @@ final class WikiHostFavouriteStoreTest extends TestCase
         $router->method('generate')->willReturnCallback(static fn (string $name, array $parameters): string => '/wiki/' . $parameters['spaceSlug'] . '/' . $parameters['pageSlug']);
 
         return new WikiQuickAccess(
-            new WikiQuickAccessStore(new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0), false),
+            new WikiQuickAccessStore(new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0)),
             ['enabled' => $enabled, 'max' => $max, 'shown' => $shown],
             ['enabled' => false, 'keep' => 20, 'shown' => 8, 'retention_days' => 90],
             null,

@@ -84,6 +84,8 @@ final readonly class WikiMetadataListener
      *                                 unmapped, so they are not part of the schema
      * @param string $importRefsTableName 2.15: table name for the import port's mappings
      * @param bool $importApiEnabled 2.15: false leaves the import mapping table out of the generated schema
+     * @param bool $favouritesHostStore 2.18: `favourites.store` names a host store (`$favouritesEnabled` is then false):
+     *                                  an existing favourites table stays in the generated schema (audit ZVV-L1)
      * @param string $templatesTableName 2.19: table name for the space templates (`<prefix>_page_templates`)
      * @param bool $templatesEnabled 2.19: false leaves the templates table out of the generated schema
      */
@@ -114,6 +116,7 @@ final readonly class WikiMetadataListener
         private bool $creatorOnlyEnabled = false,
         private string $importRefsTableName = 'wiki_import_refs',
         private bool $importApiEnabled = false,
+        private bool $favouritesHostStore = false,
         private string $templatesTableName = 'wiki_page_templates',
         private bool $templatesEnabled = false,
     ) {
@@ -142,10 +145,12 @@ final readonly class WikiMetadataListener
         if (!$this->apiIdempotencyEnabled) {
             $tables[] = $this->apiIdempotencyTableName;
         }
-        // 1.45: favourites, recents and the backlink index, each only when it is on.
+        // 1.45: favourites, recents and the backlink index, each only when it is on. 2.18 (audit ZVV-L1): with a host
+        // favourite store an existing favourites table stays in the schema (as the import mappings, ZQS-L3), so a schema
+        // diff never drops the rows not copied yet to the host's store; drop it by hand once they are (UPGRADING).
         foreach ($this->quickAccessTables() as $class => $table) {
             if (!match ($class) {
-                WikiPageFavourite::class => $this->favouritesEnabled,
+                WikiPageFavourite::class => $this->favouritesEnabled || ($this->favouritesHostStore && $this->tableExists($args->getEntityManager(), $table)),
                 WikiPageVisit::class     => $this->recentsEnabled,
                 default                  => $this->backlinksEnabled,
             }) {

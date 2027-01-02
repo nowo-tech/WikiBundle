@@ -111,8 +111,8 @@ final readonly class WikiQuickAccess
      * The space checker ({@see WikiSpaceAccessCheckerInterface}) is called once per listed space and once per page and
      * ancestor walked (a decision is reused within the call only: a checker that is expensive per call should memoise
      * per request, for example behind a `ResetInterface`). Queries: per chunk of 500 ids, one for pages that are all
-     * roots, else at most three ({@see WikiQuickAccessStore::readablePageCandidates()}), plus what the resolver and the
-     * checker read. Nothing is kept between calls (worker mode).
+     * roots, else one more per ancestor level ({@see WikiQuickAccessStore::readablePageCandidates()}), plus what the
+     * resolver and the checker read. Nothing is kept between calls (worker mode).
      *
      * @param object $user the viewer (a {@see UserInterface}; anything else reads nothing)
      * @param list<string> $pageIds wiki page ids

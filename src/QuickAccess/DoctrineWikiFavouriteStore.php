@@ -16,6 +16,7 @@ use Nowo\WikiBundle\ValueObject\Uuid;
 
 use function array_chunk;
 use function array_keys;
+use function count;
 use function is_numeric;
 use function min;
 
@@ -37,7 +38,9 @@ use function min;
  * Exact ids (audit VC-2, REQ-SEC-006): the rows the SQL returns for a person are compared again with `===`; only the
  * exact ones count and are written or deleted (by primary key), while the slots of every returned row are avoided (the
  * range grows by the look-alike rows), so a look-alike person under a folding collation never makes the insert collide
- * nor uses up the person's slots. Writes go through DBAL in the wiki's
+ * on a slot nor uses up the person's slots. A look-alike row of the same page holds `(user_id, page_id)` for this
+ * person too: add() answers {@see FavouriteAddResult::AlreadyFavourite} (2.17: Unchanged), never a conflict (audit
+ * ZVV-L2). Writes go through DBAL in the wiki's
  * runner ({@see WikiTransactionRunner::runOnConnection()}): nothing is flushed. Stateless (worker mode).
  */
 final readonly class DoctrineWikiFavouriteStore implements WikiFavouriteStoreInterface
@@ -47,6 +50,9 @@ final readonly class DoctrineWikiFavouriteStore implements WikiFavouriteStoreInt
 
     /** The largest slot a SMALLINT column holds. */
     public const MAX_SLOT = 32767;
+
+    /** Queries pageIdsOf() runs at most to fill its limit past look-alike rows (audit ZVV-L3). */
+    public const READ_ROUNDS = 4;
 
     /** Rows deleted per statement. */
     private const DELETE_CHUNK = 500;
@@ -71,6 +77,11 @@ final readonly class DoctrineWikiFavouriteStore implements WikiFavouriteStoreInt
                     $taken[(int) $row['slot']] = true;
                 }
                 if ($row['user_id'] !== $userId) {
+                    // Audit ZVV-L2: a look-alike person's row of the same page (folding collation) holds the unique key
+                    // `(user_id, page_id)` for this person too, so no insert can pass: the 2.17 answer (Unchanged).
+                    if ($row['page_id'] === $pageId) {
+                        return FavouriteAddResult::AlreadyFavourite;
+                    }
                     // A look-alike person's row (folding collation): its slot is avoided, beyond this person's range.
                     $foreign += is_numeric($row['slot']) ? 1 : 0;
 
@@ -102,7 +113,8 @@ final readonly class DoctrineWikiFavouriteStore implements WikiFavouriteStoreInt
 
                 return FavouriteAddResult::Added;
             } catch (UniqueConstraintViolationException) {
-                // A concurrent request took the slot (or added the same page): read again.
+                // A concurrent request took the slot or added the same page (this person's row, or a look-alike's under
+                // a folding collation): read again, which answers AlreadyFavourite for either.
             }
         }
     }
@@ -159,26 +171,43 @@ final readonly class DoctrineWikiFavouriteStore implements WikiFavouriteStoreInt
         });
     }
 
+    /**
+     * Audit ZVV-L3: the SQL may return look-alike rows (folding collation) that the exact comparison drops, so the read
+     * over-fetches (twice `$limit`, doubled each round) and reads on until `$limit` ids are found or the rows run out,
+     * at most {@see self::READ_ROUNDS} queries.
+     */
     public function pageIdsOf(string $userId, int $limit): array
     {
         if ($limit < 1 || $userId === '') {
             return [];
         }
-        /** @var list<array{user_id: string, page_id: string}> $rows */
-        $rows = $this->connection()->createQueryBuilder()
-            ->select('user_id', 'page_id')
-            ->from($this->table())
-            ->where('user_id = :user')
-            ->orderBy('created_at', 'DESC')
-            ->addOrderBy('id', 'DESC')
-            ->setParameter('user', $userId)
-            ->setMaxResults($limit)
-            ->executeQuery()
-            ->fetchAllAssociative();
-        $ids = [];
-        foreach ($rows as $row) {
-            if ($row['user_id'] === $userId) {
-                $ids[] = $row['page_id'];
+        $connection = $this->connection();
+        $table      = $this->table();
+        $ids        = [];
+        $offset     = 0;
+        for ($round = 0, $batch = $limit * 2; $round < self::READ_ROUNDS; ++$round, $offset += $batch, $batch *= 2) {
+            /** @var list<array{user_id: string, page_id: string}> $rows */
+            $rows = $connection->createQueryBuilder()
+                ->select('user_id', 'page_id')
+                ->from($table)
+                ->where('user_id = :user')
+                ->orderBy('created_at', 'DESC')
+                ->addOrderBy('id', 'DESC')
+                ->setParameter('user', $userId)
+                ->setFirstResult($offset)
+                ->setMaxResults($batch)
+                ->executeQuery()
+                ->fetchAllAssociative();
+            foreach ($rows as $row) {
+                if ($row['user_id'] === $userId) {
+                    $ids[] = $row['page_id'];
+                    if (count($ids) === $limit) {
+                        return $ids;
+                    }
+                }
+            }
+            if (count($rows) < $batch) {
+                break;
             }
         }
 

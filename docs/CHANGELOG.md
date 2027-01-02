@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[Unreleased]](#unreleased)
   - [Added (2.19.0, Unreleased)](#added-2190-unreleased)
   - [Changed (2.19.0, Unreleased)](#changed-2190-unreleased)
-- [[2.18.0] - 2027-01-01](#2180---2027-01-01)
+- [[2.18.0] - 2027-01-02](#2180---2027-01-02)
   - [Added (2.18.0, Unreleased)](#added-2180-unreleased)
   - [Changed (2.18.0, Unreleased)](#changed-2180-unreleased)
   - [Deprecated (2.18.0, Unreleased)](#deprecated-2180-unreleased)
@@ -433,7 +433,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The fenced / indented code and HTML comment patterns of the page file extractor moved to the internal
   `WikiMarkdownCodeRegions` (shared with the template placeholders); no behaviour change.
 
-## [2.18.0] - 2027-01-01
+## [2.18.0] - 2027-01-02
 
 ### Added (2.18.0, Unreleased)
 
@@ -441,17 +441,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `QuickAccess\WikiFavouriteStoreInterface` (`add()` with a limit, `remove()`, `pageIdsOf()`, `countOf()`;
   `FavouriteAddResult`). The toggle, the section, `favourites.max` and the JSON answers are unchanged; the limit passed
   is `favourites.max` plus the person's hidden favourites (at most 1000). With a host store the kit's favourites table
-  leaves the schema, the exact-key declaration, the space purge and the wiki's erasure / export.
+  is no longer written and leaves the exact-key declaration and the space purge; while it exists it stays in the schema
+  (no `DROP TABLE` in a diff: drop it by hand, see UPGRADING) and in the wiki's erasure / export.
 - `QuickAccess\DoctrineWikiFavouriteStore`, the default store: a `slot` per favourite with a unique key
   `(user_id, slot)` keeps `favourites.max` under concurrency with a plain read and at most 3 inserts (no locking read;
   PostgreSQL-safe).
 - `WikiQuickAccess::readablePages($user, $pageIds)`: the pages of a host's id list the person may open now, as
   `QuickAccess\WikiReadablePageLink` (id, title, URL, space id and title, icon), in input order; duplicates and every
-  excluded id dropped silently. One query per 500 ids for top-level pages, at most three otherwise, whatever the depth.
+  excluded id dropped silently. One query per 500 ids for top-level pages, then one per level of ancestors (by parent
+  id, at most 50 levels); never a whole space's tree.
 - `WikiQuickAccess::favouriteLinks()`: the sidebar's favourites as links, in the store's order.
 - **Import mappings port** (#599): `Import\WikiImportRefsInterface` (public, with `import_api.enabled`) — `pageRefs()`
   (keyset paging), `summary()` (pages, edited, unknown; pages in the trash left out) and `forget()` (page mappings and
   the file mappings of those pages, one unit, checked with the import policy and the creator-only rule, fails closed).
+  The reads apply no page ACL: the host filters the records through `readablePages()` or limits them to Manage.
   Models `WikiImportRefRecord`, `WikiImportRefSummary`, `WikiImportRefCursor`.
 - `WikiImportRef::getImportRevisionId()`: the revision an import created or updated is recorded
   (`import_revision_id`), so `editedSinceImport` tells an edit in the wiki apart (null for mappings before 2.18).
@@ -474,6 +477,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two concurrent adds of one person could pass `favourites.max` by one (CONCURRENCY residual risk since 1.45): closed
   by the slot key once the pre-2.18 rows are backfilled.
 - REQ-TEST-010: the last docblock `@dataProvider` uses the attribute.
+- Pre-tag audit ZVV: with a host store, erasure and export cover the rows left in the kit's favourites table (M1), and
+  a schema diff no longer drops that table (L1); a look-alike person's favourite of the same page under a folding
+  collation answers "already a favourite" again instead of a 409 (L2); `pageIdsOf()` and `pageRefs()` read on past
+  look-alike rows to their limit, at most 4 queries (L3); the readable-page ancestors are read level by level instead
+  of every `(id, parent_id)` of the spaces (L5).
 
 ## [2.17.0] - 2027-01-01
 
@@ -3848,7 +3856,7 @@ No application or config API changes. See [UPGRADING.md](UPGRADING.md).
 
 - HTML sanitized on every revision save; see [SECURITY.md](SECURITY.md).
 
-[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.17.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/WikiBundle/compare/v2.18.0...HEAD
 [1.2.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nowo-tech/WikiBundle/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nowo-tech/WikiBundle/compare/v1.0.5...v1.1.0

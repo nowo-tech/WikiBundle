@@ -50,6 +50,8 @@ use function array_slice;
 use function count;
 use function sprintf;
 use function str_contains;
+use function str_replace;
+use function str_starts_with;
 
 /**
  * 2.18 (#599): {@see WikiImportRefs} on SQLite and — through WIKI_TEST_DATABASE_URL — MySQL, MariaDB and PostgreSQL:
@@ -342,6 +344,79 @@ final class WikiImportRefsTest extends TestCase
         $spaces = [$this->space->getId(), $this->other->getId()];
         self::assertSame(['doc-a'], $this->externalIds($refs->pageRefs($spaces, 'clickup')));
         self::assertEquals([$this->space->getId() => new WikiImportRefSummary(1, 0, 0)], $refs->summary($spaces, 'clickup'));
+    }
+
+    /**
+     * Audit ZVV-L3 (simulated on SQLite with a case-folding `source`): look-alike mappings read before the exact one
+     * never cut a page short: the read goes on past them (keyset after the last row read) to the limit, in at most
+     * READ_ROUNDS queries; a page then ends with the cursor of its last record.
+     */
+    public function testLookAlikeRowsNeverCutAPageShort(): void
+    {
+        if (WikiTestDatabase::isServer()) {
+            self::markTestSkipped('SQLite simulation of a folding collation.');
+        }
+        $importer = $this->importer();
+        $session  = $importer->begin($this->start());
+        $importer->upsertPage($session, new WikiImportPage('doc-a', 'A', 'Body'));
+        $importer->upsertPage($session, new WikiImportPage('doc-b', 'B', 'Body'));
+        $this->foldingSource();
+        $this->lookAlikes('doc-a', 0, 5);
+        $refs   = $this->refs();
+        $spaces = [$this->space->getId()];
+        $pageA  = $this->ref('doc-a')->getPage()->getId();
+
+        $start = count($this->sql->sql());
+        self::assertSame(['doc-a'], $this->externalIds($refs->pageRefs($spaces, 'clickup', [$pageA], 1)));
+        // Rows 1-2, then 3-6 (three look-alikes and the mapping).
+        self::assertSame(2, $this->refReads($start));
+
+        // Keyset paging over both pages: one record each, whatever was read past it.
+        $seen   = [];
+        $cursor = null;
+        do {
+            $page = $refs->pageRefs($spaces, 'clickup', null, 1, $cursor);
+            self::assertLessThanOrEqual(1, count($page));
+            $seen   = array_merge($seen, $this->externalIds($page));
+            $cursor = $page === [] ? null : WikiImportRefCursor::after($page[0]);
+        } while ($page !== []);
+        self::assertEqualsCanonicalizing(['doc-a', 'doc-b'], $seen);
+
+        // Bounded: behind 2 + 4 + 8 + 16 = 30 look-alike rows the mapping is not reached.
+        $this->lookAlikes('doc-a', 5, 30);
+        $start = count($this->sql->sql());
+        self::assertSame([], $refs->pageRefs($spaces, 'clickup', [$pageA], 1));
+        self::assertSame(WikiImportRefs::READ_ROUNDS, $this->refReads($start));
+    }
+
+    /** The mapping table with a case-folding `source` (SQLite NOCASE), the rows kept. */
+    private function foldingSource(): void
+    {
+        $connection = $this->em->getConnection();
+        $create     = (string) $connection->fetchOne("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wiki_import_refs'");
+        $connection->executeStatement('ALTER TABLE wiki_import_refs RENAME TO wiki_import_refs_plain');
+        $connection->executeStatement(str_replace('source VARCHAR(32) NOT NULL', 'source VARCHAR(32) NOT NULL COLLATE NOCASE', $create));
+        $connection->executeStatement('INSERT INTO wiki_import_refs SELECT * FROM wiki_import_refs_plain');
+        $connection->executeStatement('DROP TABLE wiki_import_refs_plain');
+    }
+
+    /** Copies of a mapping with the source `CLICKUP` and ids below every generated one (read first on its page). */
+    private function lookAlikes(string $externalId, int $from, int $to): void
+    {
+        for ($i = $from; $i < $to; ++$i) {
+            $this->em->getConnection()->executeStatement("INSERT INTO wiki_import_refs (id, attachment_id, parent_external_id, source_parent_external_id, position, import_hashes, source_updated_at, meta, updated_at, source, kind, external_id, session_key, outcome, space_id, page_id, import_revision_id) SELECT ?, attachment_id, parent_external_id, source_parent_external_id, position, import_hashes, source_updated_at, meta, updated_at, 'CLICKUP', kind, ?, session_key, outcome, space_id, page_id, import_revision_id FROM wiki_import_refs WHERE external_id = ? AND source = 'clickup'", [sprintf('00000000-0000-4000-8000-%012d', $i), sprintf('look-%02d', $i), $externalId]);
+        }
+    }
+
+    /** The mapping reads logged since `$start`. */
+    private function refReads(int $start): int
+    {
+        $reads = 0;
+        foreach (array_slice($this->sql->sql(), $start) as $line) {
+            $reads += str_starts_with($line, 'SELECT') && str_contains($line, 'FROM wiki_import_refs ') ? 1 : 0;
+        }
+
+        return $reads;
     }
 
     private function start(): WikiImportStart

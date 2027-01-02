@@ -24,6 +24,7 @@ use function array_chunk;
 use function array_fill_keys;
 use function array_keys;
 use function array_map;
+use function count;
 use function is_array;
 use function max;
 use function min;
@@ -31,7 +32,7 @@ use function strlen;
 
 /**
  * 2.18 (#599): {@see WikiImportRefsInterface} over the import mapping table ({@see WikiImportRef}). Reads are plain
- * queries of the wiki's private manager; forget() deletes by primary key in one unit of the wiki's runner, without a
+ * queries of the wiki's private manager, with no page ACL (audit ZVV-L4: the host filters or limits them to Manage); forget() deletes by primary key in one unit of the wiki's runner, without a
  * locking read (REQ-RUNTIME-003). Every id and source the SQL returns is compared again exactly (a folding collation
  * could match a look-alike). Stateless (REQ-RUNTIME-002, worker mode).
  *
@@ -41,6 +42,9 @@ final readonly class WikiImportRefs implements WikiImportRefsInterface
 {
     /** Pages per delete chunk of forget(). */
     public const CHUNK = 500;
+
+    /** Queries pageRefs() runs at most to fill its limit past look-alike rows (audit ZVV-L3). */
+    public const READ_ROUNDS = 4;
 
     /**
      * @param bool $enabled `import_api.enabled`
@@ -58,68 +62,46 @@ final readonly class WikiImportRefs implements WikiImportRefsInterface
     ) {
     }
 
+    /**
+     * Audit ZVV-L3: the SQL may return look-alike rows (folding collation) that the exact comparison drops, so the read
+     * over-fetches (twice `$limit`, doubled each round) and reads on after the last row read until `$limit` records are
+     * found or the rows run out, at most {@see self::READ_ROUNDS} queries. The records past `$limit` are dropped: the
+     * next page (cursor of the last record) reads them again. No page ACL is applied (audit ZVV-L4, see the interface).
+     */
     public function pageRefs(array $spaceIds, string $source, ?array $pageIds = null, int $limit = 100, ?WikiImportRefCursor $cursor = null): array
     {
         $this->assertReadable($source);
         if ($spaceIds === [] || $pageIds === []) {
             return [];
         }
-        $query = $this->pageQuery($spaceIds, $source)
-            ->addSelect('r.id AS refId', 'r.externalId AS externalId', 'p.title AS title', 'r.importRevisionId AS importRevisionId', 'IDENTITY(p.currentRevision) AS currentRevisionId', 'p.archivedAt AS archivedAt', 'r.sourceUpdatedAt AS sourceUpdatedAt', 'r.updatedAt AS updatedAt', 'r.meta AS meta')
-            ->orderBy('spaceId', 'ASC')
-            ->addOrderBy('pageId', 'ASC')
-            ->addOrderBy('refId', 'ASC')
-            ->setMaxResults(max(1, min(self::MAX_LIMIT, $limit)));
-        if ($pageIds !== null) {
-            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
-            $query->andWhere('IDENTITY(r.page) IN (:pages)')->setParameter('pages', $pageIds);
-        }
-        if ($cursor instanceof WikiImportRefCursor) {
-            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
-            $query->andWhere('IDENTITY(r.space) > :cs OR (IDENTITY(r.space) = :cs AND (IDENTITY(r.page) > :cp OR (IDENTITY(r.page) = :cp AND r.id > :cr)))')
-                ->setParameter('cs', $cursor->spaceId)
-                ->setParameter('cp', $cursor->pageId)
-                ->setParameter('cr', $cursor->refId);
-        }
-        if ($this->trashEnabled) {
-            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
-            $query->addSelect('t.id AS trashId')->leftJoin(WikiTrashEntry::class, 't', 'WITH', 't.page = p');
-        }
-        /** @var list<array{spaceId: string, source: string, pageId: string, refId: string, externalId: string, title: string, importRevisionId: string|null, currentRevisionId: string|null, archivedAt: DateTimeImmutable|null, sourceUpdatedAt: DateTimeImmutable|null, updatedAt: DateTimeImmutable, meta: array<string, scalar|null>|null, trashId?: string|null}> $rows */
-        $rows    = $query->getQuery()->getArrayResult();
+        $limit   = max(1, min(self::MAX_LIMIT, $limit));
         $spaces  = array_fill_keys($spaceIds, true);
         $pages   = $pageIds === null ? null : array_fill_keys($pageIds, true);
         $records = [];
-        foreach ($rows as $row) {
-            $spaceId = (string) $row['spaceId'];
-            $pageId  = (string) $row['pageId'];
-            if ($row['source'] !== $source || !isset($spaces[$spaceId]) || ($pages !== null && !isset($pages[$pageId]))) {
-                continue;
+        for ($round = 0, $batch = $limit * 2; $round < self::READ_ROUNDS; ++$round, $batch = min($batch * 2, 4 * self::MAX_LIMIT)) {
+            $rows = $this->pageRefRows($spaceIds, $source, $pageIds, $batch, $cursor);
+            foreach ($rows as $row) {
+                // The keyset goes on after the last row read, kept or not.
+                $cursor  = new WikiImportRefCursor((string) $row['spaceId'], (string) $row['pageId'], (string) $row['refId']);
+                $spaceId = (string) $row['spaceId'];
+                $pageId  = (string) $row['pageId'];
+                if ($row['source'] !== $source || !isset($spaces[$spaceId]) || ($pages !== null && !isset($pages[$pageId]))) {
+                    continue;
+                }
+                $records[] = $this->record($row, $spaceId, $pageId, $source);
+                if (count($records) === $limit) {
+                    return $records;
+                }
             }
-            $import    = $row['importRevisionId'];
-            $current   = $row['currentRevisionId'] === null ? null : (string) $row['currentRevisionId'];
-            $trashed   = ($row['trashId'] ?? null) !== null;
-            $records[] = new WikiImportRefRecord(
-                (string) $row['refId'],
-                $spaceId,
-                $source,
-                $row['externalId'],
-                $pageId,
-                $row['title'],
-                $import,
-                $current,
-                $import === null ? null : $current !== $import,
-                $row['archivedAt'] instanceof DateTimeImmutable || $trashed,
-                $trashed,
-                $row['sourceUpdatedAt'],
-                $row['updatedAt'],
-                is_array($row['meta']) ? $row['meta'] : [],
-            );
+            if (count($rows) < $batch) {
+                break;
+            }
         }
 
         return $records;
     }
 
+    /** No page ACL is applied (audit ZVV-L4, see the interface). */
     public function summary(array $spaceIds, string $source): array
     {
         $this->assertReadable($source);
@@ -196,6 +178,70 @@ final readonly class WikiImportRefs implements WikiImportRefsInterface
         } catch (TransientStorageFailure $failure) {
             throw new WikiImportException(WikiImportException::CONFLICT, $failure->retryAfterSeconds() ?? 1, $failure);
         }
+    }
+
+    /**
+     * One keyset query of {@see self::pageRefs()}: at most `$batch` rows after the cursor.
+     *
+     * @param list<string> $spaceIds
+     * @param list<string>|null $pageIds
+     *
+     * @return list<array{spaceId: string, source: string, pageId: string, refId: string, externalId: string, title: string, importRevisionId: string|null, currentRevisionId: string|null, archivedAt: DateTimeImmutable|null, sourceUpdatedAt: DateTimeImmutable|null, updatedAt: DateTimeImmutable, meta: array<string, scalar|null>|null, trashId?: string|null}>
+     */
+    private function pageRefRows(array $spaceIds, string $source, ?array $pageIds, int $batch, ?WikiImportRefCursor $cursor): array
+    {
+        $query = $this->pageQuery($spaceIds, $source)
+            ->addSelect('r.id AS refId', 'r.externalId AS externalId', 'p.title AS title', 'r.importRevisionId AS importRevisionId', 'IDENTITY(p.currentRevision) AS currentRevisionId', 'p.archivedAt AS archivedAt', 'r.sourceUpdatedAt AS sourceUpdatedAt', 'r.updatedAt AS updatedAt', 'r.meta AS meta')
+            ->orderBy('spaceId', 'ASC')
+            ->addOrderBy('pageId', 'ASC')
+            ->addOrderBy('refId', 'ASC')
+            ->setMaxResults($batch);
+        if ($pageIds !== null) {
+            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
+            $query->andWhere('IDENTITY(r.page) IN (:pages)')->setParameter('pages', $pageIds);
+        }
+        if ($cursor instanceof WikiImportRefCursor) {
+            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
+            $query->andWhere('IDENTITY(r.space) > :cs OR (IDENTITY(r.space) = :cs AND (IDENTITY(r.page) > :cp OR (IDENTITY(r.page) = :cp AND r.id > :cr)))')
+                ->setParameter('cs', $cursor->spaceId)
+                ->setParameter('cp', $cursor->pageId)
+                ->setParameter('cr', $cursor->refId);
+        }
+        if ($this->trashEnabled) {
+            // @igor-ignore - a query builder made for this call by pageQuery(), never a shared service.
+            $query->addSelect('t.id AS trashId')->leftJoin(WikiTrashEntry::class, 't', 'WITH', 't.page = p');
+        }
+        /** @var list<array{spaceId: string, source: string, pageId: string, refId: string, externalId: string, title: string, importRevisionId: string|null, currentRevisionId: string|null, archivedAt: DateTimeImmutable|null, sourceUpdatedAt: DateTimeImmutable|null, updatedAt: DateTimeImmutable, meta: array<string, scalar|null>|null, trashId?: string|null}> $rows */
+        $rows = $query->getQuery()->getArrayResult();
+
+        return $rows;
+    }
+
+    /**
+     * @param array{spaceId: string, source: string, pageId: string, refId: string, externalId: string, title: string, importRevisionId: string|null, currentRevisionId: string|null, archivedAt: DateTimeImmutable|null, sourceUpdatedAt: DateTimeImmutable|null, updatedAt: DateTimeImmutable, meta: array<string, scalar|null>|null, trashId?: string|null} $row
+     */
+    private function record(array $row, string $spaceId, string $pageId, string $source): WikiImportRefRecord
+    {
+        $import  = $row['importRevisionId'];
+        $current = $row['currentRevisionId'] === null ? null : (string) $row['currentRevisionId'];
+        $trashed = ($row['trashId'] ?? null) !== null;
+
+        return new WikiImportRefRecord(
+            (string) $row['refId'],
+            $spaceId,
+            $source,
+            $row['externalId'],
+            $pageId,
+            $row['title'],
+            $import,
+            $current,
+            $import === null ? null : $current !== $import,
+            $row['archivedAt'] instanceof DateTimeImmutable || $trashed,
+            $trashed,
+            $row['sourceUpdatedAt'],
+            $row['updatedAt'],
+            is_array($row['meta']) ? $row['meta'] : [],
+        );
     }
 
     /**

@@ -36,6 +36,8 @@ use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
+use function array_keys;
+
 /**
  * 1.45: `favourites`, `recents`, `backlinks` and `history.rendered_diff` — nothing registered (no route, no table in
  * the schema) while off; the services, commands, listener and route when on.
@@ -95,7 +97,8 @@ final class WikiExtensionQuickAccessTest extends TestCase
         self::assertEquals(new Reference(WikiReadableSpaces::class), $quick->getArgument('$readableSpaces'));
         self::assertEquals(new Reference(WikiImportUrls::class), $quick->getArgument('$urls'));
         self::assertFalse($quick->getArgument('$hostStore'));
-        self::assertTrue($container->getDefinition(WikiQuickAccessStore::class)->getArgument('$favouritesTable'));
+        self::assertSame(['$runner'], array_keys($container->getDefinition(WikiQuickAccessStore::class)->getArguments()));
+        self::assertFalse($container->getDefinition(WikiMetadataListener::class)->getArgument('$favouritesHostStore'));
         self::assertTrue($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favourites'));
         self::assertFalse($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favouritesHostStore'));
         self::assertTrue($container->getDefinition(WikiSpacePurger::class)->getArgument('$tables')['favourites']);
@@ -123,8 +126,10 @@ final class WikiExtensionQuickAccessTest extends TestCase
         self::assertFalse($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favourites'));
         self::assertTrue($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$favouritesHostStore'));
         self::assertFalse($container->getDefinition(WikiSpacePurger::class)->getArgument('$tables')['favourites']);
-        // Erasure and export: the host's own personal-data flow.
-        self::assertFalse($container->getDefinition(WikiQuickAccessStore::class)->getArgument('$favouritesTable'));
+        // Audit ZVV-M1: erasure and export still cover the kit's table while it exists (no store flag).
+        self::assertSame(['$runner'], array_keys($container->getDefinition(WikiQuickAccessStore::class)->getArguments()));
+        // Audit ZVV-L1: the listener keeps an existing favourites table in the schema.
+        self::assertTrue($container->getDefinition(WikiMetadataListener::class)->getArgument('$favouritesHostStore'));
         // The route and its path are unchanged.
         self::assertSame('/tools/wiki/favourites/{favouriteId}/remove', ((array) $container->getParameter('nowo_wiki.routes'))['favourite_remove']['path']);
 

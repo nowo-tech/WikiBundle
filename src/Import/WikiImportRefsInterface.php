@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Import;
 use Nowo\WikiBundle\Import\Model\WikiImportRefCursor;
 use Nowo\WikiBundle\Import\Model\WikiImportRefRecord;
 use Nowo\WikiBundle\Import\Model\WikiImportRefSummary;
+use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\ValueObject\WikiUserRef;
 
 /**
@@ -16,7 +17,10 @@ use Nowo\WikiBundle\ValueObject\WikiUserRef;
  * with `import_api.enabled` only. Stateless (worker mode).
  *
  * The reads ({@see self::pageRefs()}, {@see self::summary()}) ask no policy: **the host must authorise before calling**
- * (which spaces the person may see). They only need `import_api.enabled`. {@see self::forget()} asks the host's
+ * (which spaces the person may see). They only need `import_api.enabled`. **Page ACLs are not applied** (audit
+ * ZVV-L4): a page the person may not view (View refused on it or on an ancestor, a creator-only space) is listed and
+ * counted like any other, with its title. Either filter the records through {@see WikiQuickAccess::readablePages()}
+ * before showing them, or limit these reads to people with Manage on the space. {@see self::forget()} asks the host's
  * {@see WikiImportPolicyInterface::mayImport()} (and the creator-only rule), as every write of the import port.
  *
  * A page is "edited since import" when its current revision is not the revision the import wrote last (a later
@@ -30,7 +34,8 @@ interface WikiImportRefsInterface
     /**
      * The page mappings of the source in the spaces, ordered by space id, page id and mapping id, keyset-paginated: pass
      * the cursor of the last record ({@see WikiImportRefCursor::after()}) for the next page. Pages in the trash and
-     * archived pages are included (flagged).
+     * archived pages are included (flagged). No page ACL is applied (titles included): filter the records through
+     * `WikiQuickAccess::readablePages()` or call this for people with Manage only.
      *
      * @param list<string> $spaceIds the spaces (ids, matched exactly)
      * @param string $source the source system (`clickup`)
@@ -47,7 +52,8 @@ interface WikiImportRefsInterface
      * Per space, how many pages of the source are mapped, how many of them were edited in the wiki since the import
      * and for how many that is unknown (mappings written before 2.18). Pages in the trash are not counted. A space
      * without mappings is left out. The counts are aggregated in SQL per space and source, so they rely on the binary
-     * collation of `space_id` and `source` (the exact-key columns, REQ-SEC-006) to keep look-alike values apart.
+     * collation of `space_id` and `source` (the exact-key columns, REQ-SEC-006) to keep look-alike values apart. No
+     * page ACL is applied: the counts include pages the person may not view, so show them to people with Manage only.
      *
      * @param list<string> $spaceIds the spaces (ids, matched exactly)
      *

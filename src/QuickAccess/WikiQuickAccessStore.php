@@ -52,11 +52,15 @@ final readonly class WikiQuickAccessStore
     public const PAGE_CHUNK = 500;
 
     /**
-     * @param WikiTransactionRunner $runner the wiki's runner
-     * @param bool $favouritesTable 2.18: false with a host favourite store (`favourites.store`): the kit's favourites
-     *                              table is then not the kit's to erase or export (the host's personal-data flow is)
+     * 2.18 (audit ZVV-L5): ancestor levels {@see self::readablePageCandidates()} loads at most, the largest
+     * `tree.max_depth` (a deeper tree, from older data, is walked on by the read rule itself).
      */
-    public function __construct(private WikiTransactionRunner $runner, private bool $favouritesTable = true)
+    public const MAX_ANCESTOR_LEVELS = 50;
+
+    /**
+     * @param WikiTransactionRunner $runner the wiki's runner
+     */
+    public function __construct(private WikiTransactionRunner $runner)
     {
     }
 
@@ -68,15 +72,17 @@ final readonly class WikiQuickAccessStore
 
     /**
      * 2.18 (#601): the live pages of the given ids in the given spaces, with every ancestor loaded, for the read rule of
-     * {@see WikiQuickAccess::readablePages()}: at most {@see self::PAGE_CHUNK} ids. Three queries, no recursive CTE
-     * (MySQL 5.7 is still supported), all with {@see Query::HINT_REFRESH} (a worker's identity map never answers with
-     * a page moved, archived or renamed since it was loaded):
+     * {@see WikiQuickAccess::readablePages()}: at most {@see self::PAGE_CHUNK} ids. No recursive CTE (MySQL 5.7 is still
+     * supported); every query with {@see Query::HINT_REFRESH} (a worker's identity map never answers with a page moved,
+     * archived or renamed since it was loaded):
      *
      * 1. the pages and their spaces, the page and the space not archived (a space in the trash is left out here too);
-     * 2. `(id, parent_id)` of every page of the spaces of the pages that have a parent (skipped when every page is a root);
-     * 3. the ancestors of those pages that query 1 did not load (skipped when it loaded them all).
+     * 2. audit ZVV-L5: the ancestors not loaded yet, level by level by parent id: one query per level (IN chunks of
+     *    {@see self::PAGE_CHUNK}), at most {@see self::MAX_ANCESTOR_LEVELS} levels, skipped when every parent is loaded.
+     *    Only those rows are read, never the whole tree of a space.
      *
-     * So the walk up to the root ({@see WikiPageVisibility}) never loads a parent on its own. Ids are matched exactly.
+     * So the walk up to the root ({@see WikiPageVisibility}) never loads a parent on its own (within the cap; beyond it
+     * a parent is loaded by the walk, so the checks are the same). Ids are matched exactly.
      *
      * @param list<string> $pageIds
      * @param list<string> $spaceIds the spaces the viewer may read
@@ -102,68 +108,72 @@ final readonly class WikiQuickAccessStore
             ->getQuery()
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
-        $asked             = array_fill_keys($pageIds, true);
-        $pages             = [];
-        $spacesWithParents = [];
+        $asked = array_fill_keys($pageIds, true);
+        $pages = [];
         foreach ($rows as $page) {
             // Exact ids (REQ-SEC-006): a row a folding collation matched for a look-alike id is not a page asked for. A
             // space in the trash is archived too, so the query already left it out.
             if (isset($asked[$page->getId()])) {
                 $pages[$page->getId()] = $page;
-                if ($page->getParent() instanceof WikiPage) {
-                    $spacesWithParents[$page->getSpace()->getId()] = true;
-                }
             }
         }
-        if ($spacesWithParents !== []) {
-            $this->loadAncestors($pages, array_keys($spacesWithParents));
-        }
+        $this->loadAncestors($pages);
 
         return $pages;
     }
 
     /**
-     * Queries 2 and 3 of {@see self::readablePageCandidates()}.
+     * Query 2 of {@see self::readablePageCandidates()}: the parents not loaded yet, one level per query.
      *
      * @param array<string, WikiPage> $pages
-     * @param list<string> $spaceIds
      */
-    private function loadAncestors(array $pages, array $spaceIds): void
+    private function loadAncestors(array $pages): void
     {
-        /** @var list<array{id: string, parentId: string|null}> $edges */
-        $edges = $this->manager()->createQueryBuilder()
-            ->select('p.id AS id', 'IDENTITY(p.parent) AS parentId')
-            ->from(WikiPage::class, 'p')
-            ->where('IDENTITY(p.space) IN (:spaces)')
-            ->setParameter('spaces', $spaceIds)
-            ->getQuery()
-            ->getArrayResult();
-        $parentOf = [];
-        foreach ($edges as $edge) {
-            $parentOf[(string) $edge['id']] = $edge['parentId'] === null ? null : (string) $edge['parentId'];
-        }
-        $missing = [];
-        foreach ($pages as $id => $page) {
-            // Bounded: a parent cycle in the data stops at a page met before (the read rule then hides it).
-            $seen = [$id => true];
-            for ($node = $parentOf[$id] ?? null; $node !== null && !isset($seen[$node]); $node = $parentOf[$node] ?? null) {
-                $seen[$node] = true;
-                if (!isset($pages[$node])) {
-                    $missing[$node] = true;
+        $loaded = $pages;
+        $level  = $this->unloadedParents($pages, $loaded);
+        for ($depth = 0; $level !== [] && $depth < self::MAX_ANCESTOR_LEVELS; ++$depth) {
+            $parents = [];
+            foreach (array_chunk(array_keys($level), self::PAGE_CHUNK) as $chunk) {
+                /** @var list<WikiPage> $rows */
+                $rows = $this->manager()->createQueryBuilder()
+                    ->select('p')
+                    ->from(WikiPage::class, 'p')
+                    ->where('p.id IN (:ids)')
+                    ->setParameter('ids', $chunk)
+                    ->getQuery()
+                    ->setHint(Query::HINT_REFRESH, true)
+                    ->getResult();
+                foreach ($rows as $page) {
+                    if (isset($level[$page->getId()])) {
+                        $parents[$page->getId()] = $page;
+                    }
                 }
             }
+            // Bounded: a page met before (a parent cycle in the data) is never asked again; the read rule hides it.
+            $level = $this->unloadedParents($parents, $loaded);
         }
-        if ($missing === []) {
-            return;
+    }
+
+    /**
+     * The ids of the parents of `$pages` not in `$loaded`; adds `$pages` to `$loaded`.
+     *
+     * @param array<string, WikiPage> $pages
+     * @param array<string, WikiPage> $loaded
+     *
+     * @return array<string, true>
+     */
+    private function unloadedParents(array $pages, array &$loaded): array
+    {
+        $loaded += $pages;
+        $ids = [];
+        foreach ($pages as $page) {
+            $parent = $page->getParent();
+            if ($parent instanceof WikiPage && !isset($loaded[$parent->getId()])) {
+                $ids[$parent->getId()] = true;
+            }
         }
-        $this->manager()->createQueryBuilder()
-            ->select('p')
-            ->from(WikiPage::class, 'p')
-            ->where('p.id IN (:ids)')
-            ->setParameter('ids', array_keys($missing))
-            ->getQuery()
-            ->setHint(Query::HINT_REFRESH, true)
-            ->getResult();
+
+        return $ids;
     }
 
     /**
@@ -354,15 +364,16 @@ final readonly class WikiQuickAccessStore
 
     /**
      * Erases every favourite and visit of a person (their right to erasure), from each of the two tables that exists,
-     * whether or not its feature is on now (audit VC-3). 2.18: with a host favourite store (`favourites.store`) only the
-     * visits: the favourites are the host's.
+     * whether or not its feature is on now (audit VC-3). 2.18 (audit ZVV-M1): with a host favourite store
+     * (`favourites.store`) too: the kit's favourites table, while it exists, still holds the rows written before the
+     * switch, so they are erased with the rest (the host's store erases its own).
      *
      * @return int rows deleted
      */
     public function eraseUser(string $userId): int
     {
         $tables = [];
-        foreach ($this->favouritesTable ? [WikiPageFavourite::class, WikiPageVisit::class] : [WikiPageVisit::class] as $class) {
+        foreach ([WikiPageFavourite::class, WikiPageVisit::class] as $class) {
             if ($this->tableExists($class)) {
                 $tables[] = $this->table($class);
             }
@@ -384,8 +395,9 @@ final readonly class WikiQuickAccessStore
     }
 
     /**
-     * Every favourite and visit of a person, for a privacy export (page ids and times only). 2.18: with a host favourite
-     * store (`favourites.store`) `favourites` stays empty: the host exports them.
+     * Every favourite and visit of a person, for a privacy export (page ids and times only), from each of the two tables
+     * that exists. 2.18 (audit ZVV-M1): with a host favourite store (`favourites.store`) too: `favourites` then lists the
+     * rows left in the kit's table (the host's store exports its own).
      *
      * @return array{favourites: list<array<string, string>>, visits: list<array<string, string>>}
      */
@@ -393,7 +405,7 @@ final readonly class WikiQuickAccessStore
     {
         $export = ['favourites' => [], 'visits' => []];
         foreach ([WikiPageFavourite::class => ['favourites', 'created_at'], WikiPageVisit::class => ['visits', 'visited_at']] as $class => [$key, $time]) {
-            if (($class === WikiPageFavourite::class && !$this->favouritesTable) || !$this->tableExists($class)) {
+            if (!$this->tableExists($class)) {
                 continue;
             }
             /** @var list<array{user_id: string, page_id: string, at: string}> $rows */

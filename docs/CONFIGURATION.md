@@ -630,11 +630,13 @@ else. The toggle, the sidebar section, the `max` refusal (422), 404 / 409 and th
 - **`pageIdsOf()`** gives the order of the sidebar section (the kit's store: newest first). The kit filters the ids
   through the page view's read rule before it lists or counts them; ids of deleted pages are skipped.
 - **Ids are compared exactly**, as the kit does (REQ-SEC-006): `Alice` and `alice` are two people.
-- **The kit's table leaves the schema**: `<prefix>_page_favourites` is no longer in the generated schema, the
-  exact-key column declaration (`WikiExactKeyColumns`) or the space purge, and a schema diff **drops it**. Copy the
-  rows to your store first ([UPGRADING › To 2.18.0](UPGRADING.md#to-2180)).
-- **Personal data is the host's**: the wiki's erasure and export (`wiki:comments:erase-user`, `exportAuthorData()`)
-  no longer cover favourites; your store's own personal-data flow does. Recent visits stay the kit's.
+- **The kit's table is no longer written**, and it leaves the exact-key column declaration (`WikiExactKeyColumns`) and
+  the space purge. While it exists it **stays in the generated schema** (a schema diff never drops it, audit ZVV-L1),
+  so copy the rows to your store and then drop it by hand ([UPGRADING › To 2.18.0](UPGRADING.md#to-2180)). A database
+  without it never gets it.
+- **Personal data**: your store's own personal-data flow covers the favourites it keeps. While the kit's table exists,
+  the wiki's erasure and export (`wiki:comments:erase-user`, `exportAuthorData()`) still cover the rows left in it
+  (audit ZVV-M1). Recent visits stay the kit's.
 - The service must be stateless (FrankenPHP worker mode) and is called on every page view with the section on.
 
 ## Published spaces (2.3)

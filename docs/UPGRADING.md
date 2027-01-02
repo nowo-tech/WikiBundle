@@ -359,21 +359,28 @@ To keep the favourites in your own store (`favourites.store`, see
 
 1. Implement `Nowo\WikiBundle\QuickAccess\WikiFavouriteStoreInterface` (it must keep the `limit` it is given under
    concurrency, compare ids exactly and be stateless).
-2. **Copy the rows first.** With `store` set, `<prefix>_page_favourites` leaves the generated schema: a
-   `doctrine:migrations:diff` then contains `DROP TABLE wiki_page_favourites`. Copy before that migration runs, e.g.
-   into a bookmarks table of your own:
+2. **Copy the rows, then drop the table by hand.** With `store` set the kit no longer writes
+   `<prefix>_page_favourites`, but while the table exists it stays in the generated schema: `doctrine:schema:update`
+   and `doctrine:migrations:diff` never emit a `DROP TABLE` for it (as the import mappings). Copy the rows, e.g. into a
+   bookmarks table of your own:
 
    ```sql
    INSERT INTO app_bookmarks (user_id, target_type, target_id, created_at)
    SELECT user_id, 'wiki_page', page_id, created_at FROM wiki_page_favourites;
    ```
 
-   Keep the order your `pageIdsOf()` answers (the kit's: `created_at` newest first, then `id`). Move the migration's
-   `DROP TABLE` to a later release if you want a way back.
+   Keep the order your `pageIdsOf()` answers (the kit's: `created_at` newest first, then `id`). Once the copy is
+   checked (and you no longer want a way back), drop the table in a migration of your own:
+
+   ```sql
+   DROP TABLE wiki_page_favourites;
+   ```
+
+   After that, schema diffs leave it out (a new install with a host store never gets it).
 3. Set `favourites.store` to your service id. The toggle, the section, the limit and the JSON answers are unchanged.
-4. Your store's personal-data flow now covers favourites: the wiki's erasure and export (`wiki:comments:erase-user`,
-   `WikiCommentService::exportAuthorData()`) no longer do. The exact-key column declaration and the space purge leave
-   the table out too: a page deleted for good leaves its id in your store, where `pageIdsOf()` returns it and the kit
+4. Your store's personal-data flow now covers the favourites it keeps. Until you drop the kit's table, the wiki's
+   erasure and export (`wiki:comments:erase-user`, `WikiCommentService::exportAuthorData()`) still cover the rows left
+   in it. The exact-key column declaration and the space purge leave the table out: a page deleted for good leaves its id in your store, where `pageIdsOf()` returns it and the kit
    skips it; clean those ids up on `nowo_wiki.trash.purged` / `nowo_wiki.space.purged` or from your store's own job.
 
 ### Import mappings (only with `import_api.enabled`)
@@ -386,6 +393,9 @@ To keep the favourites in your own store (`favourites.store`, see
   revision an old import wrote is not recorded).
 - **The reads are not access-checked**: authorise the person in your code before calling `pageRefs()` / `summary()`.
   `forget()` asks your import policy, as the other writes of the port do.
+- **No page ACL is applied by the reads**: `pageRefs()` lists (with titles) and `summary()` counts pages the person may
+  not view. Filter the records' page ids through `WikiQuickAccess::readablePages()` before showing them, or offer the
+  reads to people with Manage on the space only.
 
 ```sql
 -- MySQL 5.7+ / MariaDB / PostgreSQL / SQLite

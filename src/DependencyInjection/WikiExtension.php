@@ -669,6 +669,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled'])
             ->setArgument('$importRefsTableName', $prefix . '_import_refs')
             ->setArgument('$importApiEnabled', $config['import_api']['enabled'])
+            ->setArgument('$favouritesHostStore', $config['favourites']['enabled'] && $config['favourites']['store'] !== null)
             ->setArgument('$templatesTableName', $prefix . '_page_templates')
             ->setArgument('$templatesEnabled', $config['templates']['enabled'])
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata'])
@@ -1194,11 +1195,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $recents = $config['recents'];
         $runner  = new Reference(WikiTransactionRunner::class);
         // Always (audit VC-3): the store, the erasure command and listener, the purge command; they act on the tables
-        // that exist, whether or not their feature is on now. 2.18: with a host favourite store, the favourites are the
-        // host's (erasure and export skip the kit's table).
-        $container->setDefinition(WikiQuickAccessStore::class, (new Definition(WikiQuickAccessStore::class))
-            ->setArgument('$runner', $runner)
-            ->setArgument('$favouritesTable', $favourites['store'] === null));
+        // that exist, whether or not their feature is on now, a host favourite store or not (2.18, audit ZVV-M1).
+        $container->setDefinition(WikiQuickAccessStore::class, (new Definition(WikiQuickAccessStore::class))->setArgument('$runner', $runner));
         $container->setDefinition(WikiQuickAccessEraseUserCommand::class, (new Definition(WikiQuickAccessEraseUserCommand::class))
             ->setArgument('$store', new Reference(WikiQuickAccessStore::class))
             ->addTag('console.command'));
