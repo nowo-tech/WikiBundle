@@ -9,9 +9,11 @@
         </indexes>
         <unique-constraints>
             <unique-constraint name="wiki_page_favourite_unique" columns="user_id,page_id"/>
+            <unique-constraint name="wiki_page_favourite_slot" columns="user_id,slot"/>
         </unique-constraints>
         <id name="id" type="string" length="36"/>
         <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="slot" type="smallint" nullable="true"/>
         <field name="userId" type="string" column="user_id" length="128"/>
         <many-to-one field="page" target-entity="Nowo\WikiBundle\Entity\WikiPage">
             <join-column name="page_id" nullable="false" on-delete="CASCADE"/>

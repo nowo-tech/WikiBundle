@@ -8,6 +8,7 @@ use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Enum\WikiSpaceOwnerScope;
 use Nowo\WikiBundle\Form\WikiSpaceIconType;
 use Nowo\WikiBundle\Form\WikiSpaceType;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Form\Extension\Core\Type\FormType;
@@ -85,9 +86,7 @@ final class WikiSpaceTypeTest extends TypeTestCase
         yield 'uppercase' => ['tabler:Book'];
     }
 
-    /**
-     * @dataProvider invalid
-     */
+    #[DataProvider('invalid')]
     public function testInvalidIconIsRejectedByTheForm(string $icon): void
     {
         $space = $this->space();

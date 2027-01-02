@@ -7,6 +7,8 @@ namespace Nowo\WikiBundle\Tests\Support;
 use Psr\Log\AbstractLogger;
 use Stringable;
 
+use function is_string;
+
 /**
  * PSR-3 logger that keeps every record for assertions.
  */
@@ -29,5 +31,22 @@ final class RecordingLogger extends AbstractLogger
     public function lines(): array
     {
         return array_map(static fn (array $r): string => $r['level'] . ': ' . $r['message'], $this->records);
+    }
+
+    /**
+     * 2.18: the SQL of the records of a DBAL logging middleware (`context.sql`), in order.
+     *
+     * @return list<string>
+     */
+    public function sql(): array
+    {
+        $sql = [];
+        foreach ($this->records as $record) {
+            if (is_string($record['context']['sql'] ?? null)) {
+                $sql[] = $record['context']['sql'];
+            }
+        }
+
+        return $sql;
     }
 }

@@ -10,6 +10,7 @@ in [FRANKENPHP-WORKER-AUDIT.md](FRANKENPHP-WORKER-AUDIT.md); the REST API's answ
 - [Databases tested](#databases-tested)
 - [Rules every write follows](#rules-every-write-follows)
 - [Write paths](#write-paths)
+  - [Favourites (2.18)](#favourites-218)
 - [Lock order](#lock-order)
 - [Conflict answers](#conflict-answers)
 - [Retries and replays](#retries-and-replays)
@@ -65,7 +66,8 @@ API suites and both race files pass on MariaDB 11.4 with no code change.
 | Comment thread, reply, resolve, reaction, edit, delete | One unit | Page row (new thread), then thread row; position and per-thread cap decided under the thread lock; unique key on reactions | Stale anchor or thread: 409 `COMMENT_002`; edited / deleted by someone else: 403 / 404 |
 | Attachment upload | File stored first, then one unit | Space row locked; quota re-judged with a locking read on MySQL / MariaDB | Over the quota: refused, the stored file deleted |
 | Co-editing log (live sessions) | Connection-level unit through DBAL, nothing flushed | Document row `page_collab_documents` locked first | Lost race: nothing written, the client resyncs |
-| Favourite toggle / removal (1.45) | One unit through DBAL | Unique key `(user_id, page_id)`; a concurrent add is answered as done; `favourites.max` read in the unit | Rule 6 (`WikiConflictAnswer`) |
+| Favourite toggle / removal (1.45; 2.18 [slots](#favourites-218)) | One unit through DBAL per attempt | Unique keys `(user_id, page_id)` and (2.18) `(user_id, slot)`: plain read, lowest free slot, `INSERT`; a violation reads again (at most 3 inserts); no locking read | Same page meanwhile: answered as done; last slot taken meanwhile: 422 `limit_reached`; a third violation or a lock conflict: rule 6 (`WikiConflictAnswer`) |
+| Import mappings forget (2.18, `WikiImportRefsInterface::forget()`) | One unit | Plain read of the mappings of the given pages (chunks of 500, ids compared in PHP), `DELETE` by primary key; no locking read | A mapping already gone is skipped; lock conflict: `WikiImportException` `conflict` (`Retry-After`) |
 | Page visit (recents, 1.45) | One unit through DBAL; at most 50 stale rows pruned by primary key | Unique key `(user_id, page_id)`: a concurrent first visit becomes an update | None (a read): logged, the page is shown |
 | Backlink index after a save (1.45) | One unit per page | Source page row locked, its current revision read under the lock: the last writer indexes the latest revision | None (the save is already committed): logged; the next save or `wiki:backlinks:rebuild` fixes it |
 | REST API idempotency claim | Single statements | Unique key `(scope, key_hash)`; an abandoned claim is taken over with a conditional `UPDATE … WHERE created_at = ?` | 409 `IDEMP_001` + `Retry-After`; mismatching body 409 `IDEMP_002` |
@@ -86,6 +88,24 @@ its total can disagree by the writes committed in between (as in any offset pagi
 Every `flush()` in `src/` is inside a runner unit (the repositories' `WikiFlusher::flush()` is called from the services'
 units) except the single-row space save of the 1.27 entity port (`WikiSpaceServiceInterface::create()`), which Doctrine
 wraps in its own transaction; the 1.55 id operations write the space row by statement inside a unit.
+
+### Favourites (2.18)
+
+`DoctrineWikiFavouriteStore` (the default store of `favourites.store: ~`) gives every favourite a `slot` from 1 to the
+limit, with a unique key `(user_id, slot)`, so two concurrent adds of one person can never both take the last free
+place:
+
+1. read the person's rows (`id, page_id, slot`) with a plain `SELECT` (no `FOR UPDATE`, no range lock, same statement
+   on every platform);
+2. the page among them: *already a favourite*; as many readable favourites as the limit: *limit reached*;
+3. otherwise `INSERT` with the lowest free slot in its own unit;
+4. a unique violation (the same page or the same slot, written by the other request meanwhile) reads again and decides
+   again: at most 3 inserts; after the third violation, rule 6 `CONFLICT_001` (nothing written).
+
+User ids are compared exactly in PHP (REQ-SEC-006); a row of a look-alike id (`Alice` / `alice` under a folding
+collation) keeps its slot and moves the search past it, it is never counted as the person's. Removing a favourite
+frees its slot, as does deleting the page (`ON DELETE CASCADE`). `tests/Database/WikiFavouriteStoreRaceTest.php`
+holds the last slot uncommitted on a second connection: exactly one of the two adds is stored.
 
 ## Lock order
 
@@ -154,8 +174,15 @@ Accepted and documented:
   application's transaction have the full guarantee.
 - **Events inside an application transaction** are dispatched when the wiki's savepoint is released, before the
   application commits; a later rollback leaves listeners told of rows that do not exist.
-- **Favourites:** two concurrent adds of one person can pass `favourites.max` by one; recents can keep one visit more
-  than `recents.keep` until the next visit.
+- **Favourites:** (2.18) the kit's store keeps `favourites.max` under concurrency through the slot key
+  ([Favourites (2.18)](#favourites-218)); a favourite stored before 2.18 (`slot` NULL, not backfilled) counts toward
+  the limit but holds no slot, so such rows and concurrent adds together can still pass it by one until the backfill.
+  A host store (`favourites.store`) keeps the limit itself. Recents can keep one visit more than `recents.keep` until
+  the next visit.
+- **Favourites inside an application transaction on MySQL / MariaDB (REPEATABLE READ):** the store's read after a
+  unique violation sees the transaction's snapshot, not the row that won, so the three attempts can end as a
+  conflict (rule 6, nothing written) instead of *already a favourite* / *limit reached*. Outside a transaction, and on
+  PostgreSQL, the answer is exact.
 - **Backlinks:** a lock conflict while indexing after a committed save leaves the index one save behind until the next
   save or `wiki:backlinks:rebuild`.
 - **The edit form, the restore button and the tree's rename** answer a save that lost a lock conflict in their own way
@@ -186,6 +213,8 @@ Accepted and documented:
 | `tests/Database/LoadReadinessTest.php` | The races replayed deterministically (a second entity manager plays the other request): saves, archive, links, replies, reactions, quota, co-editing log | SQLite, MySQL, MariaDB, PostgreSQL |
 | `tests/Database/LoadReadinessConcurrencyTest.php` (+ `Race/load-worker.php`) | Two processes saving one page, linking one object, replying to one thread, reacting twice, uploading into a full space | MySQL, MariaDB, PostgreSQL |
 | `tests/Database/WikiQuickAccessRaceTest.php` | Two connections: lock conflict on a favourite (`CONFLICT_001` / `CONFLICT_002`), unique-key races on favourites and visits | MySQL, MariaDB, PostgreSQL |
+| `tests/Database/WikiFavouriteStoreRaceTest.php` (+ `Race/favourite-worker.php`), `WikiFavouriteStoreTest.php` | 2.18: two connections racing for the last slot (one *added*, the limit kept) and for the same page; the bounded retries, freed slots, pre-2.18 rows, look-alike ids, no locking read | MySQL, MariaDB, PostgreSQL (the race); SQLite and all (the rest) |
+| `tests/Database/WikiImportRefsTest.php` | 2.18: `forget()` in one unit without a locking read, a lock conflict answered `conflict` | SQLite, MySQL, MariaDB, PostgreSQL |
 | `tests/Database/LoadReadinessQnTest.php`, `WikiPageRevisionRaceTest.php`, `WikiPageExpectedRevisionTest.php` | The shared-manager failure paths (QN), two saves racing for one revision number, stale `base_revision` | SQLite, MySQL, MariaDB, PostgreSQL |
 | `tests/Database/WikiSpaceLifecycleTest.php` | Space rename / icon (1.56) / archive / purge: a locked space row (`CONFLICT_001`, nothing written; rename, icon, archive and purge), a stale icon version, an icon change refused while archived or purging, a slug taken between the check and the write, a failure and a lock conflict in the middle of a purge (`CONFLICT_002`, resumed by the next call) | SQLite, MySQL, MariaDB, PostgreSQL |
 | `tests/Database/WikiBeaconIdOperationsTest.php` (+ `Race/space-worker.php`) | 1.55 space create by id: a slug taken between the lookup and the insert; a second connection holding the same slug (commits: refused; rolls back: created; past the lock timeout: `CONFLICT_001`); inside a host transaction; the host's pending changes untouched; look-alike owners; the erasure forced, complete, idempotent, refused inside a transaction | SQLite (deterministic cases), MySQL, MariaDB, PostgreSQL |

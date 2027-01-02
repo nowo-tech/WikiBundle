@@ -13,6 +13,8 @@ use Nowo\WikiBundle\Import\DenyingWikiImportPolicy;
 use Nowo\WikiBundle\Import\WikiImporter;
 use Nowo\WikiBundle\Import\WikiImportInterface;
 use Nowo\WikiBundle\Import\WikiImportPolicyInterface;
+use Nowo\WikiBundle\Import\WikiImportRefs;
+use Nowo\WikiBundle\Import\WikiImportRefsInterface;
 use Nowo\WikiBundle\Space\WikiSpacePurger;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -34,6 +36,8 @@ final class WikiExtensionImportApiTest extends TestCase
 
         self::assertFalse($container->hasAlias(WikiImportInterface::class));
         self::assertFalse($container->hasDefinition(WikiImporter::class));
+        self::assertFalse($container->hasAlias(WikiImportRefsInterface::class));
+        self::assertFalse($container->hasDefinition(WikiImportRefs::class));
         self::assertFalse($container->getDefinition(WikiMetadataListener::class)->getArgument('$importApiEnabled'));
         self::assertSame('wiki_import_refs', $container->getDefinition(WikiMetadataListener::class)->getArgument('$importRefsTableName'));
         self::assertFalse($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$importApi'));
@@ -58,6 +62,14 @@ final class WikiExtensionImportApiTest extends TestCase
         self::assertSame('kb_import_refs', $container->getDefinition(WikiMetadataListener::class)->getArgument('$importRefsTableName'));
         self::assertTrue($container->getDefinition(WikiExactKeyColumns::class)->getArgument('$importApi'));
         self::assertTrue($container->getDefinition(WikiSpacePurger::class)->getArgument('$tables')['import_refs']);
+        // 2.18 (#599): the mapping reads and forget(), public, with the same policy; the trash tells trashed pages apart.
+        self::assertTrue($container->getAlias(WikiImportRefsInterface::class)->isPublic());
+        self::assertSame(WikiImportRefs::class, (string) $container->getAlias(WikiImportRefsInterface::class));
+        $refs = $container->getDefinition(WikiImportRefs::class);
+        self::assertTrue($refs->getArgument('$enabled'));
+        self::assertEquals(new Reference(WikiImportPolicyInterface::class), $refs->getArgument('$policy'));
+        self::assertFalse($refs->getArgument('$trashEnabled'));
+        self::assertTrue($this->load(['import_api' => ['enabled' => true], 'trash' => ['enabled' => true]])->getDefinition(WikiImportRefs::class)->getArgument('$trashEnabled'));
     }
 
     public function testHostPolicyAttachmentsAndBacklinks(): void

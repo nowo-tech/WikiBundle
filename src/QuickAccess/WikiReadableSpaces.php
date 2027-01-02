@@ -56,4 +56,25 @@ final readonly class WikiReadableSpaces
 
         return new WikiViewerScope($viewer, array_values($readable), $this->checker);
     }
+
+    /**
+     * 2.18 (#601): the scope of {@see WikiQuickAccess::readablePages()}: every space the viewer may read now, whatever
+     * its tenant (the page view's rule): the role gate, the tenant / team resolver and {@see WikiAction::View} on each
+     * space, archived spaces and spaces in the trash left out. The space checker is called once per listed space.
+     */
+    public function forUser(UserInterface $viewer): WikiViewerScope
+    {
+        if (!$this->roles->canList($viewer)) {
+            return new WikiViewerScope($viewer, [], $this->checker);
+        }
+
+        $readable = [];
+        foreach ($this->spaces->listSpacesForUser($viewer) as $space) {
+            if (!$space->isArchived() && !$space->isTrashed() && $this->checker->isGranted($viewer, WikiAction::View, $space)) {
+                $readable[$space->getId()] = $space;
+            }
+        }
+
+        return new WikiViewerScope($viewer, array_values($readable), $this->checker);
+    }
 }

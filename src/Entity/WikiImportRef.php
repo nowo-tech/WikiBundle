@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Entity;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 use Nowo\WikiBundle\Import\WikiImportInterface;
+use Nowo\WikiBundle\Import\WikiImportRefsInterface;
 use Nowo\WikiBundle\ValueObject\Uuid;
 
 use function array_filter;
@@ -33,11 +34,17 @@ use function implode;
  * (`import_hashes`: up to {@see self::MAX_IMPORT_HASHES} SHA-256 hashes, space-separated, oldest first; audits ZQS-M1
  * and ZQS-v-M1), so a raw-then-rewrite pass run again on an unchanged source writes nothing.
  * Deleted with its page or space.
+ *
+ * 2.18 (#599): `import_revision_id` is the page revision the import wrote last (the current revision on create, the
+ * revision an update saved); no foreign key, so a pruned revision leaves the id behind. The page was edited in the wiki
+ * since the import when its current revision is another one ({@see WikiImportRefsInterface}); null for a mapping
+ * written before 2.18 (unknown). `(space_id, source, kind, page_id)` serves the reads by page of that port.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'wiki_import_refs')]
 #[ORM\UniqueConstraint(name: 'wiki_import_ref_unique', columns: ['space_id', 'source', 'kind', 'external_id'])]
 #[ORM\Index(name: 'wiki_import_ref_session', columns: ['space_id', 'source', 'session_key'])]
+#[ORM\Index(name: 'wiki_import_ref_page', columns: ['space_id', 'source', 'kind', 'page_id'])]
 class WikiImportRef
 {
     /** A page mapping. */
@@ -83,6 +90,10 @@ class WikiImportRef
 
     #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
     private DateTimeImmutable $updatedAt;
+
+    /** 2.18: the revision the import wrote last (no foreign key); null for a mapping written before 2.18. */
+    #[ORM\Column(name: 'import_revision_id', type: 'string', length: 36, nullable: true)]
+    private ?string $importRevisionId = null;
 
     /**
      * A new mapping (unpersisted).
@@ -221,6 +232,22 @@ class WikiImportRef
     public function getUpdatedAt(): DateTimeImmutable
     {
         return $this->updatedAt;
+    }
+
+    /** 2.18: the revision the import wrote last, or null (a mapping written before 2.18, or a file mapping). */
+    public function getImportRevisionId(): ?string
+    {
+        return $this->importRevisionId;
+    }
+
+    /**
+     * 2.18 (#599): the revision the import just wrote (the page's current revision after a create, the revision an
+     * update saved).
+     */
+    public function recordImportRevision(string $revisionId): void
+    {
+        // @igor-ignore - Doctrine entity state (one row), not a shared worker service.
+        $this->importRevisionId = $revisionId;
     }
 
     /**

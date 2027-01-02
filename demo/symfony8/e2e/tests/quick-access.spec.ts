@@ -21,6 +21,8 @@ test.describe('Favourites, recents, backlinks and the rendered diff', () => {
     const favourites = page.getByTestId('wiki-favourites');
     await expect(favourites.getByRole('link', { name: 'Deploy' })).toBeVisible();
     await expect(favourites.getByRole('link', { name: 'Deploy' })).toHaveAttribute('aria-current', 'page');
+    // 2.18: the row carries the page id (what favourite_remove takes), not a favourite row id.
+    await expect(favourites.locator('[data-wiki-favourite-id]')).toHaveAttribute('data-wiki-favourite-id', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(await seriousViolations(page, '[data-testid="wiki-favourites"]')).toEqual([]);
 
     // The section folds without JavaScript (a native disclosure).

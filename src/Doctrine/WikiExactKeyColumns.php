@@ -7,6 +7,9 @@ namespace Nowo\WikiBundle\Doctrine;
 use Nowo\MigrationsKitContracts\Collation\ExactKeyColumn;
 use Nowo\MigrationsKitContracts\Collation\ExactKeyColumnsInterface;
 
+use function array_filter;
+use function array_values;
+
 /**
  * The bundle's own declaration of the identity / access-key columns of its tables (REQ-SEC-006).
  *
@@ -88,6 +91,8 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
      * @param bool $creatorOnly 2.7: nowo_wiki.creator_only.enabled
      * @param string $importRefsTableName 2.15: the configured import mapping table
      * @param bool $importApi 2.15: nowo_wiki.import_api.enabled
+     * @param bool $favouritesHostStore 2.18: nowo_wiki.favourites.store names a host store: the kit's favourites table
+     *                                  is not part of the schema, so it is not declared at all
      */
     public function __construct(
         private string $spacesTableName = 'wiki_spaces',
@@ -104,6 +109,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         private bool $creatorOnly = false,
         private string $importRefsTableName = 'wiki_import_refs',
         private bool $importApi = false,
+        private bool $favouritesHostStore = false,
     ) {
     }
 
@@ -122,7 +128,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         $commentUsersWhy = $commentUsers ? null : ($this->comments ? self::USER_ID_CONDITION : self::COMMENTS_CONDITION);
         $importWhy       = $this->importApi ? null : self::IMPORT_API_CONDITION;
 
-        return [
+        $columns = [
             new ExactKeyColumn($this->spacesTableName, 'owner_scope_id', self::OWNER, 'owner of the space: the key its access is decided by, and part of its unique key', null, true),
             new ExactKeyColumn($this->spacesTableName, 'creator_id', self::OWNER, 'creator of a creator-only space: the only person who may open it', $this->creatorOnly ? null : self::CREATOR_ONLY_CONDITION, $this->creatorOnly),
             new ExactKeyColumn($this->linksTableName, 'object_type', self::OWNER, 'kind of the host object a page is linked to', null, true),
@@ -142,5 +148,13 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
             new ExactKeyColumn($this->importRefsTableName, 'parent_external_id', self::OWNER, 'source id of the parent an imported page waits for', $importWhy, $this->importApi),
             new ExactKeyColumn($this->importRefsTableName, 'source_parent_external_id', self::OWNER, 'source id of the parent the source gave an imported page last', $importWhy, $this->importApi),
         ];
+        if (!$this->favouritesHostStore) {
+            return $columns;
+        }
+
+        // 2.18: the favourites are the host store's (its own table, its own declaration).
+        $favourites = $this->quickAccessTablePrefix . '_page_favourites';
+
+        return array_values(array_filter($columns, static fn (ExactKeyColumn $column): bool => $column->table !== $favourites));
     }
 }

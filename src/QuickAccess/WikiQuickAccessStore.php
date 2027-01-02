@@ -10,14 +10,17 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
+use Nowo\WikiBundle\Security\WikiPageVisibility;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\ValueObject\Uuid;
 
 use function array_chunk;
+use function array_fill_keys;
 use function array_keys;
 use function array_values;
 use function count;
@@ -45,12 +48,138 @@ final readonly class WikiQuickAccessStore
     /** Rows deleted per statement (erasure, purge). */
     public const DELETE_CHUNK = 500;
 
+    /** 2.18: page ids read per chunk by {@see self::readablePageCandidates()}. */
+    public const PAGE_CHUNK = 500;
+
+    /**
+     * 2.18 (audit ZVV-L5): ancestor levels {@see self::readablePageCandidates()} loads at most, the largest
+     * `tree.max_depth` (a deeper tree, from older data, is walked on by the read rule itself).
+     */
+    public const MAX_ANCESTOR_LEVELS = 50;
+
+    /**
+     * @param WikiTransactionRunner $runner the wiki's runner
+     */
     public function __construct(private WikiTransactionRunner $runner)
     {
     }
 
+    /** 2.18: the kit's favourite store on the same runner (`favourites.store: null`). */
+    public function favouriteStore(): DoctrineWikiFavouriteStore
+    {
+        return new DoctrineWikiFavouriteStore($this->runner);
+    }
+
     /**
-     * Stars a page for the person (the caller checked the person's limit).
+     * 2.18 (#601): the live pages of the given ids in the given spaces, with every ancestor loaded, for the read rule of
+     * {@see WikiQuickAccess::readablePages()}: at most {@see self::PAGE_CHUNK} ids. No recursive CTE (MySQL 5.7 is still
+     * supported); every query with {@see Query::HINT_REFRESH} (a worker's identity map never answers with a page moved,
+     * archived or renamed since it was loaded):
+     *
+     * 1. the pages and their spaces, the page and the space not archived (a space in the trash is left out here too);
+     * 2. audit ZVV-L5: the ancestors not loaded yet, level by level by parent id: one query per level (IN chunks of
+     *    {@see self::PAGE_CHUNK}), at most {@see self::MAX_ANCESTOR_LEVELS} levels, skipped when every parent is loaded.
+     *    Only those rows are read, never the whole tree of a space.
+     *
+     * So the walk up to the root ({@see WikiPageVisibility}) never loads a parent on its own (within the cap; beyond it
+     * a parent is loaded by the walk, so the checks are the same). Ids are matched exactly.
+     *
+     * @param list<string> $pageIds
+     * @param list<string> $spaceIds the spaces the viewer may read
+     *
+     * @return array<string, WikiPage> by page id, only the ids asked for
+     */
+    public function readablePageCandidates(array $pageIds, array $spaceIds): array
+    {
+        if ($pageIds === [] || $spaceIds === []) {
+            return [];
+        }
+        /** @var list<WikiPage> $rows */
+        $rows = $this->manager()->createQueryBuilder()
+            ->select('p', 's')
+            ->from(WikiPage::class, 'p')
+            ->join('p.space', 's')
+            ->where('p.id IN (:ids)')
+            ->andWhere('s.id IN (:spaces)')
+            ->andWhere('p.archivedAt IS NULL')
+            ->andWhere('s.archivedAt IS NULL')
+            ->setParameter('ids', $pageIds)
+            ->setParameter('spaces', $spaceIds)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $asked = array_fill_keys($pageIds, true);
+        $pages = [];
+        foreach ($rows as $page) {
+            // Exact ids (REQ-SEC-006): a row a folding collation matched for a look-alike id is not a page asked for. A
+            // space in the trash is archived too, so the query already left it out.
+            if (isset($asked[$page->getId()])) {
+                $pages[$page->getId()] = $page;
+            }
+        }
+        $this->loadAncestors($pages);
+
+        return $pages;
+    }
+
+    /**
+     * Query 2 of {@see self::readablePageCandidates()}: the parents not loaded yet, one level per query.
+     *
+     * @param array<string, WikiPage> $pages
+     */
+    private function loadAncestors(array $pages): void
+    {
+        $loaded = $pages;
+        $level  = $this->unloadedParents($pages, $loaded);
+        for ($depth = 0; $level !== [] && $depth < self::MAX_ANCESTOR_LEVELS; ++$depth) {
+            $parents = [];
+            foreach (array_chunk(array_keys($level), self::PAGE_CHUNK) as $chunk) {
+                /** @var list<WikiPage> $rows */
+                $rows = $this->manager()->createQueryBuilder()
+                    ->select('p')
+                    ->from(WikiPage::class, 'p')
+                    ->where('p.id IN (:ids)')
+                    ->setParameter('ids', $chunk)
+                    ->getQuery()
+                    ->setHint(Query::HINT_REFRESH, true)
+                    ->getResult();
+                foreach ($rows as $page) {
+                    if (isset($level[$page->getId()])) {
+                        $parents[$page->getId()] = $page;
+                    }
+                }
+            }
+            // Bounded: a page met before (a parent cycle in the data) is never asked again; the read rule hides it.
+            $level = $this->unloadedParents($parents, $loaded);
+        }
+    }
+
+    /**
+     * The ids of the parents of `$pages` not in `$loaded`; adds `$pages` to `$loaded`.
+     *
+     * @param array<string, WikiPage> $pages
+     * @param array<string, WikiPage> $loaded
+     *
+     * @return array<string, true>
+     */
+    private function unloadedParents(array $pages, array &$loaded): array
+    {
+        $loaded += $pages;
+        $ids = [];
+        foreach ($pages as $page) {
+            $parent = $page->getParent();
+            if ($parent instanceof WikiPage && !isset($loaded[$parent->getId()])) {
+                $ids[$parent->getId()] = true;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Stars a page for the person (the caller checked the person's limit). The row gets no slot (as before 2.18).
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::add()} (the limit is then kept under concurrency)
      */
     public function addFavourite(WikiPage $page, string $userId, ?DateTimeImmutable $now = null): WikiFavouriteResult
     {
@@ -79,6 +208,8 @@ final readonly class WikiQuickAccessStore
 
     /**
      * Removes a page from the person's favourites.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::remove()}
      */
     public function removeFavourite(WikiPage $page, string $userId): WikiFavouriteResult
     {
@@ -97,6 +228,8 @@ final readonly class WikiQuickAccessStore
     /**
      * Removes one of the person's favourites by its id, whatever its page (gone, archived, no longer readable): audit
      * VC-1. Another person's row and an unknown id are left alone, and the caller answers the same either way.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::remove()} (by page id)
      *
      * @return bool whether a row was deleted
      */
@@ -126,7 +259,11 @@ final readonly class WikiQuickAccessStore
         });
     }
 
-    /** Whether the page is one of the person's favourites. */
+    /**
+     * Whether the page is one of the person's favourites (the kit's table).
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::pageIdsOf()}
+     */
     public function isFavourite(WikiPage $page, string $userId): bool
     {
         return $this->rowIds($this->connection(), $this->table(WikiPageFavourite::class), $userId, $page->getId()) !== [];
@@ -134,6 +271,8 @@ final readonly class WikiQuickAccessStore
 
     /**
      * The person's favourites in the given spaces, live pages only, the newest first, at most `$limit` rows read.
+     *
+     * @deprecated since 2.18: use {@see WikiFavouriteStoreInterface::pageIdsOf()} and {@see WikiQuickAccess::readablePages()}
      *
      * @param list<string> $spaceIds the ids of the spaces the person may read
      *
@@ -225,7 +364,9 @@ final readonly class WikiQuickAccessStore
 
     /**
      * Erases every favourite and visit of a person (their right to erasure), from each of the two tables that exists,
-     * whether or not its feature is on now (audit VC-3).
+     * whether or not its feature is on now (audit VC-3). 2.18 (audit ZVV-M1): with a host favourite store
+     * (`favourites.store`) too: the kit's favourites table, while it exists, still holds the rows written before the
+     * switch, so they are erased with the rest (the host's store erases its own).
      *
      * @return int rows deleted
      */
@@ -254,7 +395,9 @@ final readonly class WikiQuickAccessStore
     }
 
     /**
-     * Every favourite and visit of a person, for a privacy export (page ids and times only).
+     * Every favourite and visit of a person, for a privacy export (page ids and times only), from each of the two tables
+     * that exists. 2.18 (audit ZVV-M1): with a host favourite store (`favourites.store`) too: `favourites` then lists the
+     * rows left in the kit's table (the host's store exports its own).
      *
      * @return array{favourites: list<array<string, string>>, visits: list<array<string, string>>}
      */

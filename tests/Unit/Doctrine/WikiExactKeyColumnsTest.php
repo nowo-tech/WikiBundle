@@ -177,4 +177,14 @@ final class WikiExactKeyColumnsTest extends TestCase
 
         self::assertEquals($declaration->exactKeyColumns(), $declaration->exactKeyColumns());
     }
+
+    /** 2.18 (#601): with a host favourite store the kit's favourites table is not declared at all. */
+    public function testAHostFavouriteStoreLeavesTheFavouritesTableOut(): void
+    {
+        $keys = array_map(static fn (ExactKeyColumn $column): string => $column->key(), (new WikiExactKeyColumns(favourites: false, recents: true, favouritesHostStore: true))->exactKeyColumns());
+
+        self::assertNotContains('wiki_page_favourites.user_id', $keys);
+        self::assertContains('wiki_page_visits.user_id', $keys);
+        self::assertSame(array_values($keys), $keys);
+    }
 }
