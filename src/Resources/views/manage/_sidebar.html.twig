@@ -5,7 +5,8 @@
   printed in the header, e.g. New page). 1.32: space_icon (UX icon name of the space, optional; nothing is shown when null) is shown before the title.
   1.14: tree_ui ({nodes, attr, movable} from WikiPageFactory::uiTree() / treeAttributes(), tree.enabled) renders the
   UiKit `tree` partial instead of the nested list (disclosures, fold state, moves; js/nowo-ui-tree.js + wiki.js); 1.38:
-  each page's icon through the partial's leading_template (_tree_page_icon.html.twig).
+  each page's icon through the partial's leading_template (_tree_page_icon.html.twig). 2.19 (tree.lazy):
+  tree_ui.lazy_actions (the partial's lazy_actions map, the «…» button of the JSON rows; null without the menu).
   1.29: tree_rail (WikiTreeRail::rail(), web_ui.tree_rail; null = as before) makes the card a UiKit rail host
   (data-nowo-ui-rail-host): the UiKit `rail_toggle` partial in the header ("Collapse Pages" / "Expand Pages",
   aria-controls the body, aria-expanded; a link to ?tree=rail|full without JavaScript; js/nowo-ui-rail.js stores the
@@ -46,7 +47,7 @@
         {% if tree is empty %}
             <p class="{{ nowo_ui_class('muted', bundle) }}">{{ 'wiki.space.no_pages'|trans }}</p>
         {% elseif tree_ui|default(null) %}
-            {{ include(nowo_ui_partial('tree', bundle), {nodes: tree_ui.nodes, label: 'wiki.space.pages'|trans, attr: tree_ui.attr|merge({'data-wiki-tree-error': 'wiki.tree.error.failed'|trans}), movable: tree_ui.movable, actions_template: tree_ui.actions_template|default(null), leading_template: '@NowoWikiBundle/manage/_tree_page_icon.html.twig', bundle: bundle}, false) }}
+            {{ include(nowo_ui_partial('tree', bundle), {nodes: tree_ui.nodes, label: 'wiki.space.pages'|trans, attr: tree_ui.attr|merge({'data-wiki-tree-error': 'wiki.tree.error.failed'|trans})|merge(tree_ui.attr['data-wiki-tree-lazy'] is defined ? {'data-wiki-icon-set': nowo_ui_kit_icon_set|default('bootstrap-icons')} : {}), movable: tree_ui.movable, actions_template: tree_ui.actions_template|default(null), lazy_actions: tree_ui.lazy_actions|default(null), leading_template: '@NowoWikiBundle/manage/_tree_page_icon.html.twig', bundle: bundle}, false) }}
         {% else %}
             {{ include('@NowoWikiBundle/manage/_page_tree.html.twig', {nodes: tree, depth: 0}, false) }}
         {% endif %}

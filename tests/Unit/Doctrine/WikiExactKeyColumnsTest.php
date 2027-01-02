@@ -23,7 +23,7 @@ final class WikiExactKeyColumnsTest extends TestCase
     /** Everything on, with the default table names. */
     private function all(): WikiExactKeyColumns
     {
-        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true, creatorOnly: true, importApi: true);
+        return new WikiExactKeyColumns(userIds: true, comments: true, favourites: true, recents: true, backlinks: true, creatorOnly: true, importApi: true, templates: true);
     }
 
     public function testItDeclaresEveryKeyColumnOfTheWikiTables(): void
@@ -49,6 +49,7 @@ final class WikiExactKeyColumnsTest extends TestCase
             'wiki_import_refs.external_id',
             'wiki_import_refs.parent_external_id',
             'wiki_import_refs.source_parent_external_id',
+            'wiki_page_templates.created_by',
         ], array_map(static fn (ExactKeyColumn $column): string => $column->describe(), $columns));
 
         foreach ($columns as $column) {
@@ -168,6 +169,23 @@ final class WikiExactKeyColumnsTest extends TestCase
             self::assertNull($column->condition);
         }
         self::assertCount(4, $import(new WikiExactKeyColumns()));
+    }
+
+    public function testTheTemplateCreatorIsGatedOnTemplatesAndTheUserIds(): void
+    {
+        // 2.19: the creator of a space template exists only with templates.enabled, and is a string only with id mode.
+        $creator = static fn (WikiExactKeyColumns $declaration): ExactKeyColumn => array_values(array_filter($declaration->exactKeyColumns(), static fn (ExactKeyColumn $column): bool => $column->table === 'wiki_page_templates'))[0];
+
+        $off = $creator(new WikiExactKeyColumns(userIds: true));
+        self::assertFalse($off->active);
+        self::assertSame(WikiExactKeyColumns::TEMPLATES_CONDITION, $off->condition);
+        $entity = $creator(new WikiExactKeyColumns(templates: true));
+        self::assertFalse($entity->active);
+        self::assertSame(WikiExactKeyColumns::USER_ID_CONDITION, $entity->condition);
+        $on = $creator(new WikiExactKeyColumns(userIds: true, templates: true));
+        self::assertTrue($on->active);
+        self::assertNull($on->condition);
+        self::assertSame('created_by', $on->column);
     }
 
     public function testItIsSafeToCallMoreThanOnce(): void

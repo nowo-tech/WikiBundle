@@ -91,7 +91,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     constructor?: string,
  *     from_callable?: CallbackType,
  * }
- * @psalm-type AliasType = string|array{
+ * @psalm-type AliasType = string|ReferenceConfigurator|array{
  *     alias: string,
  *     public?: bool,
  *     deprecated?: DeprecationType,
@@ -243,7 +243,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     },
  *     providers?: array<array{ // Default: []
  *         dsn?: scalar|Param|null,
- *         domains?: array<scalar|Param|null>,
+ *         domains?: list<scalar|Param|null>,
  *         locales?: list<scalar|Param|null>,
  *     }>,
  *     globals?: array<Param|int|string|array{ // Default: []
@@ -598,7 +598,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         allow_if_all_abstain?: bool|Param, // Resolved at compile time // Default: false
  *         allow_if_equal_granted_denied?: bool|Param, // Resolved at compile time // Default: true
  *     },
- *     password_hashers?: array<Param|string|array{ // Default: []
+ *     password_hashers?: array<false|Param|string|array{ // Default: []
  *         algorithm?: scalar|Param|null, // Resolved at compile time
  *         migrate_from?: Param|string|list<scalar|Param|null>,
  *         hash_algorithm?: scalar|Param|null, // Name of hashing algorithm for PBKDF2 (i.e. sha256, sha512, etc..) See hash_algos() for a list of supported algorithms. // Default: "sha512"
@@ -616,13 +616,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         chain?: array{
  *             providers?: Param|string|list<scalar|Param|null>,
  *         },
- *         memory?: array{
+ *         memory?: false|array{
  *             users?: array<array{ // Default: []
  *                 password?: scalar|Param|null, // Default: null
  *                 roles?: Param|string|list<scalar|Param|null>,
  *             }>,
  *         },
- *         ldap?: array{
+ *         ldap?: false|array{
  *             service?: scalar|Param|null, // Resolved at compile time
  *             base_dn?: scalar|Param|null,
  *             search_dn?: scalar|Param|null, // Default: null
@@ -634,18 +634,18 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             filter?: scalar|Param|null, // Default: "({uid_key}={user_identifier})"
  *             password_attribute?: scalar|Param|null, // Default: null
  *         },
- *         oidc?: array{
+ *         oidc?: false|array{
  *             enabled?: bool|Param, // Internal marker; the OIDC provider has no configuration options. // Default: true
  *             ...<string, mixed>
  *         },
- *         entity?: array{
+ *         entity?: false|array{
  *             class?: scalar|Param|null, // The full entity class name of your user class.
  *             property?: scalar|Param|null, // Default: null
  *             manager_name?: scalar|Param|null, // Default: null
  *         },
  *     }>,
  *     firewalls?: array<array{ // Default: []
- *         pattern?: scalar|Param|null, // Resolved at compile time
+ *         pattern?: array|scalar|Param|null, // Resolved at compile time
  *         host?: scalar|Param|null,
  *         methods?: Param|string|list<scalar|Param|null>,
  *         security?: bool|Param, // Resolved at compile time // Default: true
@@ -661,7 +661,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         stateless?: bool|Param, // Resolved at compile time // Default: false
  *         lazy?: bool|Param, // Resolved at compile time // Default: false
  *         context?: scalar|Param|null, // Resolved at compile time
- *         logout?: array{
+ *         logout?: false|array{
  *             enable_csrf?: bool|Param|null, // Resolved at compile time // Default: null
  *             csrf_token_id?: scalar|Param|null, // Default: "logout"
  *             csrf_parameter?: scalar|Param|null, // Default: "_csrf_token"
@@ -678,7 +678,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *                 partitioned?: scalar|Param|null, // Default: false
  *             }>,
  *         },
- *         switch_user?: array{
+ *         switch_user?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             parameter?: scalar|Param|null, // Default: "_switch_user"
  *             role?: scalar|Param|null, // Default: "ROLE_ALLOWED_TO_SWITCH"
@@ -690,8 +690,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             csrf_token_manager?: scalar|Param|null, // Resolved at compile time
  *         },
  *         required_badges?: list<scalar|Param|null>,
- *         custom_authenticators?: list<scalar|Param|null>,
- *         login_throttling?: array{
+ *         custom_authenticators?: false|list<scalar|Param|null>,
+ *         login_throttling?: false|array{
  *             limiter?: scalar|Param|null, // A service id implementing "Symfony\Component\HttpFoundation\RateLimiter\RequestRateLimiterInterface". // Resolved at compile time
  *             max_attempts?: int|Param, // Resolved at compile time // Default: 5
  *             interval?: scalar|Param|null, // Default: "1 minute"
@@ -699,17 +699,17 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             cache_pool?: string|Param, // The cache pool to use for storing the limiter state // Resolved at compile time // Default: "cache.rate_limiter"
  *             storage_service?: string|Param|null, // The service ID of a custom storage implementation, this precedes any configured "cache_pool" // Resolved at compile time // Default: null
  *         },
- *         x509?: array{
+ *         x509?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             user?: scalar|Param|null, // Default: "SSL_CLIENT_S_DN_Email"
  *             credentials?: scalar|Param|null, // Default: "SSL_CLIENT_S_DN"
  *             user_identifier?: scalar|Param|null, // Default: "emailAddress"
  *         },
- *         remote_user?: array{
+ *         remote_user?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             user?: scalar|Param|null, // Default: "REMOTE_USER"
  *         },
- *         login_link?: array{
+ *         login_link?: false|array{
  *             check_route?: scalar|Param|null, // Route that will validate the login link - e.g. "app_login_link_verify".
  *             check_post_only?: scalar|Param|null, // If true, only HTTP POST requests to "check_route" will be handled by the authenticator. // Default: false
  *             signature_properties?: list<scalar|Param|null>,
@@ -729,7 +729,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             failure_forward?: bool|Param, // Default: false
  *             failure_path_parameter?: scalar|Param|null, // Default: "_failure_path"
  *         },
- *         oidc_login?: array{
+ *         oidc_login?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..oidc_login.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -807,7 +807,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *                 lifetime?: int|Param, // How long an ended provider session is remembered, in seconds; at least how long a session can stay idle. // Default: 86400
  *             },
  *         },
- *         form_login?: array{
+ *         form_login?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..form_login.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -830,7 +830,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             failure_forward?: bool|Param, // Default: false
  *             failure_path_parameter?: scalar|Param|null, // Default: "_failure_path"
  *         },
- *         form_login_ldap?: array{
+ *         form_login_ldap?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..form_login_ldap.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -859,7 +859,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             search_password?: scalar|Param|null, // Default: ""
  *             ldap_users_only?: bool|Param, // Only bind users of class "Symfony\Component\Ldap\Security\LdapUser" against the LDAP server, and leave any other user to the regular password checker. // Resolved at compile time // Default: false
  *         },
- *         json_login?: array{
+ *         json_login?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..json_login.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -870,7 +870,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             username_path?: scalar|Param|null, // Default: "username"
  *             password_path?: scalar|Param|null, // Default: "password"
  *         },
- *         json_login_ldap?: array{
+ *         json_login_ldap?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..json_login_ldap.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -887,7 +887,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             search_password?: scalar|Param|null, // Default: ""
  *             ldap_users_only?: bool|Param, // Only bind users of class "Symfony\Component\Ldap\Security\LdapUser" against the LDAP server, and leave any other user to the regular password checker. // Resolved at compile time // Default: false
  *         },
- *         access_token?: array{
+ *         access_token?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             remember_me?: bool|Param, // Deprecated: Setting the "security.firewalls..access_token.remember_me.remember_me" configuration option has no effect and is deprecated. It will be removed in Symfony 9.0. // Default: true
  *             success_handler?: scalar|Param|null, // Resolved at compile time
@@ -977,11 +977,11 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *                 allowed_time_drift?: int|Param, // Allowed time drift in seconds for the "iat" of a proof, both ways. // Default: 5
  *             },
  *         },
- *         http_basic?: array{
+ *         http_basic?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             realm?: scalar|Param|null, // Default: "Secured Area"
  *         },
- *         http_basic_ldap?: array{
+ *         http_basic_ldap?: false|array{
  *             provider?: scalar|Param|null, // Resolved at compile time
  *             realm?: scalar|Param|null, // Default: "Secured Area"
  *             service?: scalar|Param|null, // Resolved at compile time // Default: "ldap"
@@ -991,7 +991,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             search_password?: scalar|Param|null, // Default: ""
  *             ldap_users_only?: bool|Param, // Only bind users of class "Symfony\Component\Ldap\Security\LdapUser" against the LDAP server, and leave any other user to the regular password checker. // Resolved at compile time // Default: false
  *         },
- *         remember_me?: array{
+ *         remember_me?: false|array{
  *             secret?: Param|string|list<scalar|Param|null>,
  *             service?: scalar|Param|null, // Resolved at compile time
  *             user_providers?: Param|string|list<scalar|Param|null>,
@@ -1647,6 +1647,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         max_batch?: int|Param, // 2.12.0: most pages one bulk action of the tree takes (tree.multi_select). // Default: 100
  *         bulk_rate_limiter?: scalar|Param|null, // 2.12.0: service id of a Symfony RateLimiterFactory limiting the bulk actions of the tree per user (required with tree.multi_select), e.g. limiter.wiki_tree_bulk from framework.rate_limiter.wiki_tree_bulk: {policy: sliding_window, limit: 30, interval: "1 minute"}. // Default: null
  *         max_depth?: int|Param, // Deepest level of a page after a move (root pages are level 1). // Default: 10
+ *         lazy?: bool|Param, // 2.19 (WK-LAZY-TREE): the server renders only the open part of the tree (the current path, its siblings and the branches the person unfolded) and the rest comes from GET tree/children when a row is unfolded (UiKit >= 2.89 lazy nodes), so a space of thousands of pages costs a constant number of queries. Needs tree.enabled. With it the page view lists its children even when web_ui.children is off (the no-JS path, Q-L1). Opt-in (no change in a minor): false renders the 2.18 tree byte for byte. // Default: false
+ *         lazy_max_pages?: int|Param, // 2.19 (tree.lazy): most page rows the skeleton read takes (id and parent only); beyond it the "more pages" notice shows and those pages are treated as absent from the tree. // Default: 10000
+ *         lazy_probe_max?: int|Param, // 2.19 (tree.lazy): most child rows read in one answer to decide which rows get an unfold arrow; a parent past it gets none (fail-closed, Q-L2: its page lists its children). // Default: 1000
+ *         children_rate_limiter?: scalar|Param|null, // 2.19 (tree.lazy): service id of a Symfony RateLimiterFactory limiting GET tree/children per user (e.g. limiter.wiki_tree from framework.rate_limiter.wiki_tree: {policy: sliding_window, limit: 120, interval: "1 minute"}); a refused request answers 429 with Retry-After (UiKit shows its Retry row). Null: no limit. // Default: null
  *         state_store?: scalar|Param|null, // Service id of a WikiTreeStateStoreInterface keeping the fold state (null: the session). // Default: null
  *         default_expanded?: "current_path"|"all"|"none"|Param, // 1.38, the nested page tree (enabled: false): which parent rows start open once wiki.js runs (each parent row gets an expand / collapse button; the reader's choices are remembered per space in localStorage and win over this default). current_path (default): the ancestors of the current page; all: every row; none: only the ancestors of the current page, which always start open so the current page stays visible. Without JavaScript every row is open. // Default: "current_path"
  *     },
@@ -1675,6 +1679,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         max?: int|Param, // Favourites one person may keep; adding one more is refused with a message. // Default: 100
  *         shown?: int|Param, // Favourites listed in the sidebar section (the most recent first). // Default: 10
  *         store?: scalar|Param|null, // 2.18: service id of a QuickAccess\WikiFavouriteStoreInterface that keeps the favourites (a host table). Null: the kit's <table_prefix>_page_favourites table. With a host store that table is left out of the schema, the exact-key declaration and the space purge, and the person's erasure and export of favourites are the host's. // Default: null
+ *     },
+ *     templates?: array{ // 2.19 (WK-TEMPLATES): page templates. Space managers keep templates per space (New template, Save as template); "New page" offers them with Blank; {{placeholders}} are filled once when the page is created (built-ins date, time, datetime, author, space, title; the caller's variables; templates.placeholder_resolver). The host adds its own templates with a Template\WikiTemplateProviderInterface service (autoconfigured). Templates are not pages: no reader surface (tree, search, API, export…) ever lists them. Off: no routes, no picker, no table in the schema, no provider is called. 1.x Twig keys under templates (layout, page_view…) are still refused.
+ *         enabled?: bool|Param, // Default: false
+ *         max_per_space?: int|Param, // Templates one space may keep; one more is refused (limit_reached). // Default: 50
+ *         max_body_bytes?: int|Param, // Largest template body, in bytes of Markdown. // Default: 262144
+ *         max_placeholders?: int|Param, // Most {{placeholder}} occurrences in a template (title and body, code left out); a template above it is refused (too_many_placeholders), and at render the occurrences past it stay as written. // Default: 100
+ *         placeholder_resolver?: scalar|Param|null, // Service id of a Template\WikiTemplatePlaceholderResolverInterface: the values of the placeholders that are neither built-ins nor the caller's variables (null: unknown names stay as written; "": empty). Stateless; asked once per name and page. // Default: null
  *     },
  *     recents?: array{ // 1.45: the pages a person opened last, in a "Recently viewed" section above the page tree. Per person, bounded (keep), filtered again for that person on every request. Off: no section, nothing recorded, no table in the schema.
  *         enabled?: bool|Param, // Default: false
@@ -1989,6 +2000,26 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/preview/people/{handle}"
  *             name?: scalar|Param|null, // Default: "nowo_wiki_person_preview"
  *         },
+ *         space_tree_children?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/tree/children"
+ *             name?: scalar|Param|null, // Default: "nowo_wiki_space_tree_children"
+ *         },
+ *         space_templates?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/templates"
+ *             name?: scalar|Param|null, // Default: "nowo_wiki_space_templates"
+ *         },
+ *         space_template_edit?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/templates/{templateId}/edit"
+ *             name?: scalar|Param|null, // Default: "nowo_wiki_space_template_edit"
+ *         },
+ *         space_template_delete?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/templates/{templateId}/delete"
+ *             name?: scalar|Param|null, // Default: "nowo_wiki_space_template_delete"
+ *         },
+ *         page_save_as_template?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}/save-as-template"
+ *             name?: scalar|Param|null, // Default: "nowo_wiki_page_save_as_template"
+ *         },
  *     },
  *     web_ui?: array{ // Wiki Web UI (REQ-UI-001 / REQ-UI-003): the pages extend the UiKit page scaffolds; the CSS stack, icons and row actions come from nowo_ui_kit.
  *         enabled?: bool|Param, // false: the nowo_wiki route loader registers no route. // Default: true
@@ -2052,6 +2083,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             trash?: scalar|Param|null, // Default: null
  *             page_version?: scalar|Param|null, // Default: null
  *             trash_purge?: scalar|Param|null, // Default: null
+ *             space_templates?: scalar|Param|null, // 2.19 (templates.enabled): the space's template list; null = @NowoWikiBundle/manage/space_templates.html.twig. // Default: null
+ *             space_template_edit?: scalar|Param|null, // 2.19 (templates.enabled): the new / edit template form; null = @NowoWikiBundle/manage/space_template_edit.html.twig. // Default: null
  *             import_export_form?: scalar|Param|null, // 2.14.0: the content of the Import & export dialog (the GET fragment, the 422 answer and the body of the full page); null = @NowoWikiBundle/manage/_import_export_form.html.twig. Gets import_form, export_links, bundle, dialog (true in the dialog, false on the page), actions_order and, on the page, space_href. // Default: null
  *         },
  *         tab_icons?: array{ // 1.18: icon of each page tab (Page / Edit / History), so the tab row follows the host tab style (text, icon and text, icon only). A UiKit icon name, [prefix:]name in lowercase letters, digits and single hyphens (tabler:* renders with the ux_icon or tabler-icons set); null or "" = no icon on that tab.
@@ -2193,6 +2226,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         confirm_message_in_header?: bool|Param, // Confirm dialogs and the full-page confirm render the message inside the header, under the title (hosts whose dialog header is title + message). View\Confirm::messageInHeader wins when set. // Default: false
  *         form_actions_order?: "cancel_first"|"primary_first"|Param, // 2.66: order of the form actions row (form scaffold, `form_actions` partial). primary_first (default; 2.66.1 restores the 2.65 order) = the primary first, secondary actions, Cancel last; cancel_first (opt-in) = Cancel, secondary actions, then the primary last, on the right. Dialog footers, dialog form fragments (Cancel closes the dialog), the full-page confirm and the wizard always keep Cancel / Back first. The DOM order is the visual and focus order (never reversed with CSS). // Default: "primary_first"
  *         tabs_overflow?: "none"|"scroll_buttons"|"more"|Param, // 2.80: default overflow handling of the `tabs` partial (both levels, page header area nav included). none (default) = the 2.79 markup, byte for byte (tabs wrap); scroll_buttons = one row that scrolls sideways (hidden scrollbar, swipe kept), a chevron button and an edge fade on each side that has hidden tabs (hover scrolls, click pages); more (2.85) = priority+, one row whose tabs that do not fit move into a trailing More menu button (chevron + hidden count; the current tab always stays in the row; phones scroll the row instead). Loads the opt-in tabs-overflow runtime through the scripts partial. The partial option `overflow` wins. // Default: "none"
+ *         tabs_overflow_step?: "page"|"tab"|Param, // 2.88: how the chevrons of a scroll_buttons tab row move it. page (default, the 2.83 behaviour) = a click pages by whole tabs (the next cut tab becomes the first visible); tab = a click reveals only the next hidden or cut tab, clear of the chevron, with a smooth scroll (a jump under reduced motion), and every press (pointer, Enter or Space) steps once at once, held it keeps stepping; hover does not scroll these rows. The partial option `overflow_step` wins. // Default: "page"
+ *         tabs?: array{ // 2.95: tab rows (docs/THEMING.md#current-tab-mark-295).
+ *             current_mark?: null|"button"|"underline"|Param, // 2.95 (D-20261228-45): how every tab row (page tabs, sub-tabs, the `tabs` partial, in-card tab strips, overflow / More rows, edge tabs; not segmented controls) marks its current tab, printed as <html data-nowo-ui-tab-mark> by the kit layouts. null (default) = no attribute, the 2.94 look; button = filled and bordered; underline = a real bottom border (kept in forced colours). A host may set data-nowo-ui-tab-mark on any ancestor (e.g. a per-person preference); the nearest wins. // Default: null
+ *         },
  *         popover_menus?: bool|Param, // 2.4: menu / kebab / row-action menus render their panel as a native [popover] (browser top layer: never clipped by table scrollers or cards; nowo-ui-popover.js places it). The partial option `popover` wins. // Default: false
  *         context_menus?: bool|Param, // 2.54: kebab / row-action menus also open as the context menu of the row or card around them (right-click, the ContextMenu key, Shift+F10, long press on touch), with the same items. Loads the opt-in context-menu runtime through the scripts partial. The partial option `context_menu` wins; data-nowo-ui-context-menu="off" opts a row out. // Default: false
  *         form_errors_after_widget?: bool|Param, // 2.10: the UiKit form theme (form/nowo_ui_layout.html.twig) prints a field's errors after its widget (and before the help), instead of Symfony's order (label, errors, widget, help). // Default: false
@@ -2226,7 +2263,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             attributes?: array<array<mixed>>,
  *             header_actions_in_filters?: bool|Param, // list only: render the page-header actions at the end of the filter row instead of the page header (ListPage::headerActionsInFilters wins when set; unset = false).
  *             empty_embedded?: bool|Param, // list only: the list scaffold renders its empty state flat inside the list card (empty partial option embedded, slot empty_embedded) instead of a block of its own; ListPage::emptyEmbedded wins when set; unset = false.
- *             card_primary_action?: bool|Param, // list only (CARD-PRIMARY): kit list cards draw the header actions marked View\Action::$cardPrimary again at their top right (the list table card, the DashboardPage::$primaryCard card); ListPage / DashboardPage::$cardPrimaryAction wins when set; unset = false.
+ *             card_primary_action?: "off"|"on"|"never"|Param, // list only (CARD-PRIMARY): kit list cards draw the header actions marked View\Action::$cardPrimary again at their top right (the list table card, the DashboardPage::$primaryCard card). off (default, unset) = ListPage / DashboardPage::$cardPrimaryAction (or the kit value) decides, unset = no copy; on = the page or kit value decides, unset = a copy; never (2.93) = no card copy anywhere, whatever the page or kit sets (the page-header action and empty-state buttons stay). true / false are accepted as on / off.
  *             filters?: array{ // list only (2.30): host options of the list scaffold filters (page/_list_filters.html.twig). Unset = the 2.29 output.
  *                 display?: null|"text"|"icon"|"icon_text"|Param, // Default display of the apply / clear / extra filter buttons (ListPage::filtersDisplay and Action::display win; set, the plain clear link follows it too). null = the 2.29 behaviour. // Default: null
  *                 submit_icon?: scalar|Param|null, // Icon of the apply button when it shows one (components/_icon.html.twig name; null = filter). ListPage::filtersSubmit->icon wins. // Default: null
@@ -2246,6 +2283,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *                     morph?: bool|Param, // Add the <morph-icon> of assets/morphicons to the toggle. // Default: false
  *                 },
  *                 sheet?: bool|Param, // 2.65: below 48rem the filters card folds behind a "Filters (n)" button that opens it in a native modal <dialog> bottom sheet (the filter_bar sheet: macros/filter_sheet.html.twig, runtime filter-sheet, appended to the scripts partial by itself). false = the 2.64 output. // Default: false
+ *                 names?: "above"|"inside"|Param, // 2.96: where a filter shows its name. inside = no label above a field (its placeholder, its first option or a short name inside its border names it), the fields fill the rows and the actions close the last line; also the default of the filter_bar partial. ListPage::filtersNames wins. above = the 2.95 output. // Default: "above"
  *             },
  *         }>,
  *     },
@@ -2678,6 +2716,9 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  * }
  * @psalm-type TwigExtraConfig = array{
  *     cache?: bool|array{
+ *         enabled?: bool|Param, // Resolved at compile time // Default: false
+ *     },
+ *     clock?: bool|array{
  *         enabled?: bool|Param, // Resolved at compile time // Default: false
  *     },
  *     html?: bool|array{

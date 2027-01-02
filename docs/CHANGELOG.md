@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (2.19.0, Unreleased)](#added-2190-unreleased)
+  - [Changed (2.19.0, Unreleased)](#changed-2190-unreleased)
 - [[2.18.0] - 2027-01-01](#2180---2027-01-01)
   - [Added (2.18.0, Unreleased)](#added-2180-unreleased)
   - [Changed (2.18.0, Unreleased)](#changed-2180-unreleased)
@@ -383,6 +385,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Security](#security-13)
 
 ## [Unreleased]
+
+### Added (2.19.0, Unreleased)
+
+- **Page templates** (WK-TEMPLATES, #735, `templates.enabled`, off by default): reusable starting points per space.
+  - Space managers (View, Create, Edit and Manage on the space, and the create / edit role gates) list, create, edit
+    (optimistic `version`) and delete them on `…/spaces/{spaceSlug}/templates` and save a page as a template
+    ("Save as template", the current revision as Markdown). Stored in the new `<prefix>_page_templates` table.
+  - "New page" gets a **Template** choice (Blank + the space's templates and the host's) for people who may use
+    templates; the new page is a copy taken when it is created (a later edit or delete of the template does not change
+    it). The template's icon is applied unless the form gives one.
+  - Placeholders `{{date}}`, `{{time}}`, `{{datetime}}`, `{{author}}`, `{{space}}`, `{{title}}` (body), the caller's
+    variables and a host resolver (`templates.placeholder_resolver`); one pass, values escaped as Markdown text, code
+    blocks, code spans and HTML comments left byte for byte, at most `templates.max_placeholders` filled.
+  - Host templates from code: services implementing `WikiTemplateProviderInterface` (autoconfigured, tag
+    `nowo_wiki.template_provider`), keys `host:<key>`, asked only after the use rights were granted.
+  - `WikiTemplatesInterface` (service `nowo_wiki.templates`): `templates()`, `template()`, `createTemplate()`,
+    `updateTemplate()`, `deleteTemplate()`, `saveAsTemplate()`, `createFromTemplate()` (quota, parent rules, last
+    among its siblings with the page tree) and `findByPurpose()` (an optional unique `purpose` key per space, for host
+    flows such as "Write postmortem").
+  - Events `nowo_wiki.template.created` / `.updated` / `.deleted` and `nowo_wiki.page.created_from_template`.
+  - Limits: `templates.max_per_space` (50, held under concurrency by unique slots), `templates.max_body_bytes`
+    (256 KiB), `templates.max_placeholders` (100).
+  - Privacy: `wiki:comments:erase-user` and the comment-author erasure event unset the person as the creator; the export
+    lists the templates they created (`templates`). The space purge deletes a space's templates.
+  - Templates are never pages: no reader surface (tree, search, SearchKit, link picker, preview, export, REST / client
+    API, published spaces, AI) reads the table.
+- **Lazy page tree** (WK-LAZY-TREE, #739, `tree.lazy`, off by default; needs `tree.enabled`): the sidebar renders only
+  the open part of the tree (the current path, its siblings, the open branches) with a constant query budget, and
+  UiKit 2.89 loads the other rows on demand from the new `GET …/spaces/{spaceSlug}/tree/children?parent=<id>`
+  (route key `space_tree_children`).
+  - The endpoint answers a bare JSON array of at most min(500, `pagination.max_tree_pages`) readable rows (a "more"
+    row links to the parent page when readable rows are left out), and one `404 {"error":"not_found"}` for every
+    refusal; `Cache-Control: no-store, private`; 403 from another origin, 406 without `Accept: application/json`,
+    429 with `Retry-After` past `tree.children_rate_limiter`.
+  - A row gets a disclosure only when it has a readable child; nothing is derived from an unreadable row.
+  - Drag and drop keeps working: rows carry UiKit's `draggable` / `drag_kind: wiki_page` / `drop` keys from the Move
+    rules, a drop into an unloaded branch puts the page last, and the tree menu («…») works on loaded rows.
+  - `tree.lazy_max_pages` (10,000: the skeleton read), `tree.lazy_probe_max` (1,000: the disclosure probe).
+
+### Changed (2.19.0, Unreleased)
+
+- `nowo-tech/ui-kit-bundle` floor raised to **^2.89** (lazy tree nodes and drag keys); `psr/clock` ^1.0 added.
+- `nowo_wiki.templates` is now the page templates feature. The 1.x key `templates` (the Twig template overrides, removed
+  in 2.0 in favour of `web_ui.templates`) is no longer reported by name; its old sub-keys (`templates.layout`,
+  `templates.index`, …) still fail with the pointer to `web_ui.templates`.
+- The fenced / indented code and HTML comment patterns of the page file extractor moved to the internal
+  `WikiMarkdownCodeRegions` (shared with the template placeholders); no behaviour change.
 
 ## [2.18.0] - 2027-01-01
 

@@ -76,6 +76,9 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
     /** 2.15: condition reported for the import mappings when the import port is off. */
     public const IMPORT_API_CONDITION = 'nowo_wiki.import_api.enabled: true';
 
+    /** 2.19: condition reported for the templates table when templates are off. */
+    public const TEMPLATES_CONDITION = 'nowo_wiki.templates.enabled: true';
+
     /**
      * @param string $spacesTableName the configured spaces table
      * @param string $revisionsTableName the configured revisions table
@@ -93,6 +96,9 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
      * @param bool $importApi 2.15: nowo_wiki.import_api.enabled
      * @param bool $favouritesHostStore 2.18: nowo_wiki.favourites.store names a host store: the kit's favourites table
      *                                  is not part of the schema, so it is not declared at all
+     * @param bool $templates 2.19: nowo_wiki.templates.enabled (the `<prefix>_page_templates` table); its `space_id` is a
+     *                        uuid foreign key to the spaces table and is not declared (see above; a binary collation on
+     *                        it would also break the foreign key on MySQL / MariaDB)
      */
     public function __construct(
         private string $spacesTableName = 'wiki_spaces',
@@ -110,6 +116,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         private string $importRefsTableName = 'wiki_import_refs',
         private bool $importApi = false,
         private bool $favouritesHostStore = false,
+        private bool $templates = false,
     ) {
     }
 
@@ -127,6 +134,9 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
         $commentUsers    = $this->comments && $this->userIds;
         $commentUsersWhy = $commentUsers ? null : ($this->comments ? self::USER_ID_CONDITION : self::COMMENTS_CONDITION);
         $importWhy       = $this->importApi ? null : self::IMPORT_API_CONDITION;
+        // Two settings gate the template creator column as well.
+        $templateUsers    = $this->templates && $this->userIds;
+        $templateUsersWhy = $templateUsers ? null : ($this->templates ? self::USER_ID_CONDITION : self::TEMPLATES_CONDITION);
 
         $columns = [
             new ExactKeyColumn($this->spacesTableName, 'owner_scope_id', self::OWNER, 'owner of the space: the key its access is decided by, and part of its unique key', null, true),
@@ -147,6 +157,7 @@ final readonly class WikiExactKeyColumns implements ExactKeyColumnsInterface
             new ExactKeyColumn($this->importRefsTableName, 'external_id', self::OWNER, 'id of the imported object in its source: the idempotency key of the import', $importWhy, $this->importApi),
             new ExactKeyColumn($this->importRefsTableName, 'parent_external_id', self::OWNER, 'source id of the parent an imported page waits for', $importWhy, $this->importApi),
             new ExactKeyColumn($this->importRefsTableName, 'source_parent_external_id', self::OWNER, 'source id of the parent the source gave an imported page last', $importWhy, $this->importApi),
+            new ExactKeyColumn($this->quickAccessTablePrefix . '_page_templates', 'created_by', self::OWNER, 'person who created the space template (host user id)', $templateUsersWhy, $templateUsers),
         ];
         if (!$this->favouritesHostStore) {
             return $columns;

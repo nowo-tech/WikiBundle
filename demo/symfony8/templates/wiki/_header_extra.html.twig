@@ -4,3 +4,7 @@
 {% if app.user %}
     <p><a data-testid="demo-public-kb" href="{{ path('nowo_wiki_published_space', {scope: app.user.id, spaceSlug: 'engineering'}) }}">Public knowledge base</a></p>
 {% endif %}
+{# 2.19 demo: a host flow that creates a page from the template of purpose "postmortem" (App\Controller\DemoPostmortemController). #}
+{% if app.user and app.request.attributes.get('spaceSlug') %}
+    {{ render(controller('App\\Controller\\DemoPostmortemController::button', {spaceSlug: app.request.attributes.get('spaceSlug')})) }}
+{% endif %}

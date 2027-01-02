@@ -22,7 +22,7 @@
         "nowo-tech/icon-selector-bundle": "^1.8",
         "nowo-tech/milkdown-editor-bundle": "^1.20",
         "nowo-tech/tiptap-editor-bundle": "^1.0",
-        "nowo-tech/ui-kit-bundle": "^2.68",
+        "nowo-tech/ui-kit-bundle": "^2.89",
         "nowo-tech/wiki-bundle": "@dev",
         "php": ">=8.4,<8.6",
         "symfony/ai-agent": "^0.1",

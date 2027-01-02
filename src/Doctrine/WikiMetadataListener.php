@@ -24,6 +24,7 @@ use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageLink;
 use Nowo\WikiBundle\Entity\WikiPageReference;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
+use Nowo\WikiBundle\Entity\WikiPageTemplate;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
 use Nowo\WikiBundle\Entity\WikiRevisionLabel;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -83,6 +84,8 @@ final readonly class WikiMetadataListener
      *                                 unmapped, so they are not part of the schema
      * @param string $importRefsTableName 2.15: table name for the import port's mappings
      * @param bool $importApiEnabled 2.15: false leaves the import mapping table out of the generated schema
+     * @param string $templatesTableName 2.19: table name for the space templates (`<prefix>_page_templates`)
+     * @param bool $templatesEnabled 2.19: false leaves the templates table out of the generated schema
      */
     public function __construct(
         private string $spacesTableName,
@@ -111,6 +114,8 @@ final readonly class WikiMetadataListener
         private bool $creatorOnlyEnabled = false,
         private string $importRefsTableName = 'wiki_import_refs',
         private bool $importApiEnabled = false,
+        private string $templatesTableName = 'wiki_page_templates',
+        private bool $templatesEnabled = false,
     ) {
     }
 
@@ -152,6 +157,10 @@ final readonly class WikiMetadataListener
         // every page again); drop it by hand once you will never import again (UPGRADING).
         if (!$this->importApiEnabled && !$this->tableExists($args->getEntityManager(), $this->importRefsTableName)) {
             $tables[] = $this->importRefsTableName;
+        }
+        // 2.19: the space templates, only with templates.enabled.
+        if (!$this->templatesEnabled) {
+            $tables[] = $this->templatesTableName;
         }
         if (!$this->commentsEnabled) {
             // Children first: a platform that drops foreign keys with the table never sees a dangling one.
@@ -263,6 +272,13 @@ final readonly class WikiMetadataListener
             return;
         }
 
+        if ($class === WikiPageTemplate::class) {
+            $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->templatesTableName]));
+            $this->remapAuthorAssociation($metadata, 'createdBy', false);
+
+            return;
+        }
+
         if ($class === WikiTrashEntry::class) {
             $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->trashTableName]));
 
@@ -334,14 +350,14 @@ final readonly class WikiMetadataListener
     /**
      * @param ClassMetadata<object> $metadata
      */
-    private function remapAuthorAssociation(ClassMetadata $metadata, string $field = 'author'): void
+    private function remapAuthorAssociation(ClassMetadata $metadata, string $field = 'author', bool $index = true): void
     {
         if (!isset($metadata->associationMappings[$field])) {
             return;
         }
 
         if ($this->userReference === self::USER_REFERENCE_ID) {
-            $this->mapUserReference($metadata, $field);
+            $this->mapUserReference($metadata, $field, $index);
 
             return;
         }
@@ -361,11 +377,12 @@ final readonly class WikiMetadataListener
      * user's id, under the join column's name and nullability, with an index and no foreign key (a row outlives its
      * user: the history is never deleted with the account). The binary NO PAD collation is set on MySQL / MariaDB by
      * {@see WikiSpaceCollationListener} when the schema is generated (REQ-SEC-006 item 3). Works on attribute and XML
-     * metadata alike: only the loaded metadata is read.
+     * metadata alike: only the loaded metadata is read. 2.19: `$index` false when the entity already declares an index on
+     * the column (the templates' `wiki_template_created_by`), so the schema gets no second one.
      *
      * @param ClassMetadata<object> $metadata
      */
-    private function mapUserReference(ClassMetadata $metadata, string $fieldName): void
+    private function mapUserReference(ClassMetadata $metadata, string $fieldName, bool $index = true): void
     {
         $mapping = $metadata->associationMappings[$fieldName];
         $join    = $mapping instanceof ToOneOwningSideMapping ? ($mapping->joinColumns[0] ?? null) : null;
@@ -378,6 +395,8 @@ final readonly class WikiMetadataListener
             'length'     => WikiStoredUserRef::MAX_LENGTH,
             'nullable'   => !$join instanceof JoinColumnMapping || $join->nullable !== false,
         ]);
-        $metadata->table['indexes']['idx_' . substr(sha1($metadata->getTableName() . '.' . $column), 0, 16)] = ['columns' => [$column]];
+        if ($index) {
+            $metadata->table['indexes']['idx_' . substr(sha1($metadata->getTableName() . '.' . $column), 0, 16)] = ['columns' => [$column]];
+        }
     }
 }

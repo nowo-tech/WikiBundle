@@ -25,6 +25,11 @@ listener or parameter, and adds no table. The full contract is [`openapi.yaml`](
 
 ## Turning it on
 
+> 2.19: page templates (`templates.enabled`) have no REST or client API endpoint yet (owner decision D-20270102-03);
+> hosts use `WikiTemplatesInterface` (service `nowo_wiki.templates`, [USAGE › Page templates](USAGE.md#page-templates-219)).
+> A page created from a template is an ordinary page for the API. The lazy tree changes nothing here: `GET …/tree`
+> still answers the whole readable tree within its caps.
+
 1. Implement the hooks below and name them under `nowo_wiki.api.hooks`. The `authenticator` and the `directory` are
    required. Every other hook has a default, and each default denies.
 2. Put the prefix behind a stateless firewall that authenticates the token ([Firewall](#firewall)).

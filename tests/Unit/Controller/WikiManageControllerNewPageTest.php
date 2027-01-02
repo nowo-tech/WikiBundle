@@ -30,6 +30,8 @@ use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRepository;
 use Nowo\WikiBundle\Repository\DoctrineOrmWikiPageRevisionRepository;
+use Nowo\WikiBundle\Repository\DoctrineOrmWikiSpaceRepository;
+use Nowo\WikiBundle\Security\AllowAllWikiAccessChecker;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizer;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Nowo\WikiBundle\Service\WikiPageIconService;
@@ -38,11 +40,18 @@ use Nowo\WikiBundle\Service\WikiPageService;
 use Nowo\WikiBundle\Service\WikiPageTreeBuilder;
 use Nowo\WikiBundle\Service\WikiRevisionDiffService;
 use Nowo\WikiBundle\Service\WikiSearchService;
+use Nowo\WikiBundle\Template\DoctrineWikiTemplateStore;
+use Nowo\WikiBundle\Template\WikiTemplateDefinition;
+use Nowo\WikiBundle\Template\WikiTemplateProviderInterface;
+use Nowo\WikiBundle\Template\WikiTemplateRenderer;
+use Nowo\WikiBundle\Template\WikiTemplates;
+use Nowo\WikiBundle\Template\WikiTemplateScope;
 use Nowo\WikiBundle\Tests\Stub\CallbackSpaceAccessChecker;
 use Nowo\WikiBundle\Tests\Stub\TestUserEntity;
 use Nowo\WikiBundle\Tests\Support\FixedSpaceLocator;
 use Nowo\WikiBundle\Tests\Support\SqliteWikiEntityManager;
 use Nowo\WikiBundle\Tests\Support\WikiControllerContainerBuilder;
+use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\Ui\WikiNewPageMenu;
 use Nowo\WikiBundle\Ui\WikiTreeMenu;
 use Nowo\WikiBundle\Util\WikiSlugger;
@@ -65,6 +74,8 @@ use function array_filter;
 use function array_map;
 use function array_values;
 use function str_repeat;
+
+use const PHP_INT_MAX;
 
 /**
  * 1.35 (`web_ui.new_page_dialog`): "New page" as a dialog from the page actions, the tree menu's rights, and the
@@ -393,6 +404,52 @@ final class WikiManageControllerNewPageTest extends TestCase
         self::assertSame(1024, $this->ops->getPosition());
     }
 
+    public function testANewPageFromAHostTemplateAndATemplateGoneMeanwhile(): void
+    {
+        // 2.19 (templates.enabled): two host templates with the same title (the choice labels stay unique), the form's
+        // icon over the template's, and a template that is not offered any more when the page is created.
+        $provider = new class implements WikiTemplateProviderInterface {
+            public int $calls = 0;
+
+            public int $until = PHP_INT_MAX;
+
+            public function templates(WikiTemplateScope $scope): iterable
+            {
+                if (++$this->calls > $this->until) {
+                    return;
+                }
+                yield new WikiTemplateDefinition('a', 'Same', "## From A\n", 'tabler:alert');
+                yield new WikiTemplateDefinition('b', 'Same', "## From B\n");
+            }
+        };
+        $repository = new DoctrineOrmWikiPageRepository($this->em);
+        $runner     = new WikiTransactionRunner($this->em, backoffBaseMilliseconds: 0);
+        $templates  = new WikiTemplates(
+            new DoctrineWikiTemplateStore($runner),
+            new WikiTemplateRenderer(),
+            new DoctrineOrmWikiSpaceRepository($this->em),
+            $repository,
+            new CallbackSpaceAccessChecker(static fn (): bool => true),
+            new AllowAllWikiAccessChecker(),
+            new WikiPageService($repository, new DoctrineOrmWikiPageRevisionRepository($this->em), new WikiSlugger(), new WikiHtmlSanitizer(), new EventDispatcher()),
+            new WikiSlugger(),
+            providers: [$provider],
+            icons: new WikiPageIconService($repository),
+        );
+        $controller = $this->controller(iconField: true, templates: $templates);
+
+        self::assertInstanceOf(RedirectResponse::class, $controller->newPage($this->submit(['title' => 'From b', 'template' => 'host:b']), 'eng'));
+        self::assertStringContainsString('From B', (string) $this->find('from-b')?->getCurrentRevision()?->getContentHtml());
+        self::assertInstanceOf(RedirectResponse::class, $controller->newPage($this->submit(['title' => 'Iconic', 'template' => 'host:a', 'icon' => 'tabler:home']), 'eng'));
+        self::assertSame('tabler:home', $this->find('iconic')?->getIcon(), 'the icon chosen in the form wins');
+
+        $provider->until = $provider->calls + 1;
+        $response        = $controller->newPage($this->submit(['title' => 'Too late', 'template' => 'host:a']), 'eng');
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame('wiki.template.error.not_available', $this->flashes('error')[0]->getMessage());
+        self::assertNull($this->find('too-late'));
+    }
+
     public function testTheCsrfTokenIsStillRequired(): void
     {
         $controller = $this->controller();
@@ -587,7 +644,7 @@ final class WikiManageControllerNewPageTest extends TestCase
      * @param (Closure(WikiAction, WikiSpace, ?WikiPage): bool)|null $decide
      * @param list<WikiSpace>|null $spaces
      */
-    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false, bool $bulk = false, bool $export = false, bool $preview = false, ?WikiPersonCards $people = null): WikiManageController
+    private function controller(bool $dialog = true, bool $tree = true, ?Closure $decide = null, int $maxDepth = 10, bool $canCreate = true, ?array $spaces = null, bool $canEdit = true, bool $menu = false, bool $iconField = false, bool $bulk = false, bool $export = false, bool $preview = false, ?WikiPersonCards $people = null, ?WikiTemplates $templates = null): WikiManageController
     {
         $repository = new DoctrineOrmWikiPageRepository($this->em);
         $revisions  = new DoctrineOrmWikiPageRevisionRepository($this->em);
@@ -652,6 +709,7 @@ final class WikiManageControllerNewPageTest extends TestCase
             treeContextMenu: $menu,
             treeMaxBatch: 7,
             personCards: $people,
+            pageTemplates: $templates,
         );
         $this->container = WikiControllerContainerBuilder::bind($controller, $this->user, ['twig' => $this->twig]);
 

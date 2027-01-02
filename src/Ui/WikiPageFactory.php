@@ -27,6 +27,7 @@ use Nowo\WikiBundle\Entity\WikiSpace;
 use Nowo\WikiBundle\Link\WikiLinkedObject;
 use Nowo\WikiBundle\Member\WikiMemberBadge;
 use Nowo\WikiBundle\Service\WikiPageTreeBuilder;
+use Nowo\WikiBundle\Template\WikiTemplateSummary;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -250,8 +251,9 @@ final readonly class WikiPageFactory
      * @param FormView|null $deleteForm CSRF form of the Delete action (1.14 trash; null = no Delete action)
      * @param array{active: bool, form: FormView}|null $favourite 1.45 (`favourites.enabled`): whether the page is a
      *                                                            favourite and the form that toggles it (null = no action)
+     * @param FormView|null $saveAsTemplate 2.19: the CSRF form of Save as template (null = no action)
      */
-    public function pageView(WikiSpace $space, WikiPage $page, array $can, ?FormView $archiveForm = null, ?FormView $deleteForm = null, ?array $favourite = null): ShowPage
+    public function pageView(WikiSpace $space, WikiPage $page, array $can, ?FormView $archiveForm = null, ?FormView $deleteForm = null, ?array $favourite = null, ?FormView $saveAsTemplate = null): ShowPage
     {
         $params = ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()];
         $tabs   = $this->pageTabs($space, $page, $can, 'page');
@@ -277,6 +279,10 @@ final readonly class WikiPageFactory
         // 1.15: Save version names the current revision (history.timeline, editors).
         if (($can['version'] ?? false) && $this->has('page_version_save')) {
             $actions[] = new Action('create', WikiPages::label('wiki.history.save_version'), $this->url('page_version_save', $params), attributes: ['data-testid' => 'wiki-save-version']);
+        }
+        // 2.19 (templates.enabled): Save as template, for the space's template managers (POST + CSRF, then the edit form).
+        if ($saveAsTemplate instanceof FormView && $this->has('page_save_as_template')) {
+            $actions[] = new Action('create', WikiPages::label('wiki.template.save_as'), $this->url('page_save_as_template', $params), method: 'POST', variant: 'secondary', attributes: ['data-testid' => 'wiki-save-as-template'], form: $saveAsTemplate);
         }
         if (($can['move'] ?? false) && $this->has('page_move')) {
             // 1.29 compact header: Move, Delete and Archive close the "more" menu in the danger style, each with its verb icon.
@@ -748,6 +754,101 @@ final readonly class WikiPageFactory
         }
 
         return $attributes;
+    }
+
+    /**
+     * 2.19 (`templates.enabled`): the space's templates, a list page for its managers — title, source (space or host),
+     * purpose, last change; Edit and Delete (POST + CSRF behind a Confirm) on the space's own templates; "New template".
+     *
+     * @param list<WikiTemplateSummary> $templates
+     * @param array<string, FormView> $deleteForms template key => the CSRF form of its Delete
+     *
+     * @return array{items: list<array<string, mixed>>, page: ListPage}
+     */
+    public function spaceTemplates(WikiSpace $space, array $templates, array $deleteForms): array
+    {
+        $items = [];
+        foreach ($templates as $template) {
+            $own     = !$template->isHost();
+            $params  = ['spaceSlug' => $space->getSlug(), 'templateId' => $template->key];
+            $items[] = [
+                'id'          => $template->key,
+                'title'       => $template->title,
+                'icon'        => $template->icon,
+                'source'      => $template->source,
+                'purpose'     => $template->purpose ?? '',
+                'description' => $template->description ?? '',
+                'updated'     => $template->updatedAt ?? '',
+                'actions'     => $own ? [
+                    new Action('edit', WikiPages::label('wiki.template.edit'), $this->url('space_template_edit', $params), attributes: ['data-testid' => 'wiki-template-edit']),
+                    ...(isset($deleteForms[$template->key]) ? [new Action(
+                        'delete',
+                        WikiPages::label('wiki.template.delete'),
+                        $this->url('space_template_delete', $params),
+                        method: 'POST',
+                        confirm: new Confirm(
+                            WikiPages::label('wiki.template.delete_confirm_title'),
+                            WikiPages::label('wiki.template.delete_confirm_message', ['%title%' => $template->title]),
+                            WikiPages::label('wiki.template.delete'),
+                            cancelLabel: WikiPages::label('wiki.action.cancel'),
+                        ),
+                        attributes: ['data-testid' => 'wiki-template-delete'],
+                        form: $deleteForms[$template->key],
+                    )] : []),
+                ] : [],
+            ];
+        }
+        $new = new Action('create', WikiPages::label('wiki.template.new'), $this->url('space_templates', ['spaceSlug' => $space->getSlug(), 'new' => 1]), attributes: ['data-testid' => 'wiki-template-new']);
+
+        return ['items' => $items, 'page' => new ListPage(
+            header: new PageHeader(
+                WikiPages::label('wiki.template.title'),
+                WikiPages::label('wiki.template.intro'),
+                [$new],
+                $this->crumbs($space, null, WikiPages::label('wiki.template.title')),
+                back: new BackLink($this->url('space', ['spaceSlug' => $space->getSlug()]), WikiPages::label('wiki.action.back'), 'wiki-back'),
+            ),
+            columns: [
+                new Column('title', WikiPages::label('wiki.template.column.title'), sortable: true, required: true, phone: 'primary'),
+                new Column('source', WikiPages::label('wiki.template.column.source'), sortable: true, phone: 'meta'),
+                new Column('purpose', WikiPages::label('wiki.template.column.purpose'), sortable: true, priority: 2),
+                new Column('updated', WikiPages::label('wiki.template.column.updated'), sortable: true, priority: 2),
+            ],
+            rows: $items,
+            rowActions: static fn (array $row): array => $row['actions'],
+            empty: new EmptyState(null, WikiPages::label('wiki.template.empty')),
+            bundle: WikiPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'wiki-templates-page', 'class' => 'nowo-wiki-templates'],
+            actionsLabel: WikiPages::label('wiki.index.actions'),
+            clientSort: true,
+        )];
+    }
+
+    /**
+     * 2.19 (`templates.enabled`): the new / edit form of a space template (Save, Cancel back to the list).
+     */
+    public function templateForm(WikiSpace $space, ?WikiTemplateSummary $template, FormView $form): FormPage
+    {
+        $back  = $this->url('space_templates', ['spaceSlug' => $space->getSlug()]);
+        $title = $template instanceof WikiTemplateSummary ? WikiPages::label('wiki.template.edit_title', ['%title%' => $template->title]) : WikiPages::label('wiki.template.new');
+
+        return new FormPage(
+            header: new PageHeader(
+                $title,
+                $space->getName(),
+                [],
+                breadcrumbs: $this->crumbs($space, null, $title),
+                back: new BackLink($back, WikiPages::label('wiki.action.back'), 'wiki-back'),
+            ),
+            form: $form,
+            submitLabel: WikiPages::label('wiki.template.save'),
+            cancelHref: $back,
+            cancelLabel: WikiPages::label('wiki.action.cancel'),
+            bundle: WikiPages::BUNDLE,
+            layout: $this->pages->layout(),
+            attributes: ['data-testid' => 'wiki-template-form'],
+        );
     }
 
     /**

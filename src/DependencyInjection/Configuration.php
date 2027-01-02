@@ -110,8 +110,17 @@ final class Configuration implements ConfigurationInterface
      * @var array<string, string>
      */
     public const REMOVED_KEYS = [
-        'route_prefix'           => 'use "nowo_wiki.web_ui.path_prefix"',
-        'templates'              => 'use "nowo_wiki.web_ui.layout_template" and "nowo_wiki.web_ui.templates.<page>"',
+        'route_prefix' => 'use "nowo_wiki.web_ui.path_prefix"',
+        // 2.19: the root `templates` key is the page templates now (WK-TEMPLATES); only the 1.x Twig keys are refused.
+        'templates.layout'       => 'use "nowo_wiki.web_ui.layout_template"',
+        'templates.index'        => 'use "nowo_wiki.web_ui.templates.index"',
+        'templates.space'        => 'use "nowo_wiki.web_ui.templates.space"',
+        'templates.page_view'    => 'use "nowo_wiki.web_ui.templates.page_view"',
+        'templates.page_edit'    => 'use "nowo_wiki.web_ui.templates.page_edit"',
+        'templates.page_history' => 'use "nowo_wiki.web_ui.templates.page_history"',
+        'templates.page_diff'    => 'use "nowo_wiki.web_ui.templates.page_diff"',
+        'templates.search'       => 'use "nowo_wiki.web_ui.templates.search"',
+        'templates.ai_ask'       => 'use "nowo_wiki.web_ui.templates.ai_ask"',
         'firewall'               => 'remove it: it never had an effect (access uses whichever secured firewall handles the wiki routes)',
         'database.driver'        => 'remove it: it never had an effect (the bundle only ships Doctrine ORM repositories)',
         'database.platform'      => 'remove it: it never had an effect (the platform comes from the Doctrine connection)',
@@ -375,6 +384,10 @@ final class Configuration implements ConfigurationInterface
                         ->integerNode('max_batch')->info('2.12.0: most pages one bulk action of the tree takes (tree.multi_select).')->min(1)->max(500)->defaultValue(100)->end()
                         ->scalarNode('bulk_rate_limiter')->info('2.12.0: service id of a Symfony RateLimiterFactory limiting the bulk actions of the tree per user (required with tree.multi_select), e.g. limiter.wiki_tree_bulk from framework.rate_limiter.wiki_tree_bulk: {policy: sliding_window, limit: 30, interval: "1 minute"}.')->defaultNull()->end()
                         ->integerNode('max_depth')->info('Deepest level of a page after a move (root pages are level 1).')->min(1)->max(50)->defaultValue(10)->end()
+                        ->booleanNode('lazy')->info('2.19 (WK-LAZY-TREE): the server renders only the open part of the tree (the current path, its siblings and the branches the person unfolded) and the rest comes from GET tree/children when a row is unfolded (UiKit >= 2.89 lazy nodes), so a space of thousands of pages costs a constant number of queries. Needs tree.enabled. With it the page view lists its children even when web_ui.children is off (the no-JS path, Q-L1). Opt-in (no change in a minor): false renders the 2.18 tree byte for byte.')->defaultFalse()->end()
+                        ->integerNode('lazy_max_pages')->info('2.19 (tree.lazy): most page rows the skeleton read takes (id and parent only); beyond it the "more pages" notice shows and those pages are treated as absent from the tree.')->min(100)->max(50000)->defaultValue(10000)->end()
+                        ->integerNode('lazy_probe_max')->info('2.19 (tree.lazy): most child rows read in one answer to decide which rows get an unfold arrow; a parent past it gets none (fail-closed, Q-L2: its page lists its children).')->min(50)->max(5000)->defaultValue(1000)->end()
+                        ->scalarNode('children_rate_limiter')->info('2.19 (tree.lazy): service id of a Symfony RateLimiterFactory limiting GET tree/children per user (e.g. limiter.wiki_tree from framework.rate_limiter.wiki_tree: {policy: sliding_window, limit: 120, interval: "1 minute"}); a refused request answers 429 with Retry-After (UiKit shows its Retry row). Null: no limit.')->defaultNull()->end()
                         ->scalarNode('state_store')->info('Service id of a WikiTreeStateStoreInterface keeping the fold state (null: the session).')->defaultNull()->end()
                         ->enumNode('default_expanded')
                             ->info('1.38, the nested page tree (enabled: false): which parent rows start open once wiki.js runs (each parent row gets an expand / collapse button; the reader\'s choices are remembered per space in localStorage and win over this default). current_path (default): the ancestors of the current page; all: every row; none: only the ancestors of the current page, which always start open so the current page stays visible. Without JavaScript every row is open.')
@@ -427,6 +440,17 @@ final class Configuration implements ConfigurationInterface
                         ->integerNode('max')->info('Favourites one person may keep; adding one more is refused with a message.')->min(1)->max(500)->defaultValue(100)->end()
                         ->integerNode('shown')->info('Favourites listed in the sidebar section (the most recent first).')->min(1)->max(100)->defaultValue(10)->end()
                         ->scalarNode('store')->defaultNull()->info('2.18: service id of a QuickAccess\\WikiFavouriteStoreInterface that keeps the favourites (a host table). Null: the kit\'s <table_prefix>_page_favourites table. With a host store that table is left out of the schema, the exact-key declaration and the space purge, and the person\'s erasure and export of favourites are the host\'s.')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('templates')
+                    ->info('2.19 (WK-TEMPLATES): page templates. Space managers keep templates per space (New template, Save as template); "New page" offers them with Blank; {{placeholders}} are filled once when the page is created (built-ins date, time, datetime, author, space, title; the caller\'s variables; templates.placeholder_resolver). The host adds its own templates with a Template\\WikiTemplateProviderInterface service (autoconfigured). Templates are not pages: no reader surface (tree, search, API, export…) ever lists them. Off: no routes, no picker, no table in the schema, no provider is called. 1.x Twig keys under templates (layout, page_view…) are still refused.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->end()
+                        ->integerNode('max_per_space')->info('Templates one space may keep; one more is refused (limit_reached).')->min(1)->max(500)->defaultValue(50)->end()
+                        ->integerNode('max_body_bytes')->info('Largest template body, in bytes of Markdown.')->min(1024)->max(16777215)->defaultValue(262144)->end()
+                        ->integerNode('max_placeholders')->info('Most {{placeholder}} occurrences in a template (title and body, code left out); a template above it is refused (too_many_placeholders), and at render the occurrences past it stay as written.')->min(1)->max(1000)->defaultValue(100)->end()
+                        ->scalarNode('placeholder_resolver')->info('Service id of a Template\\WikiTemplatePlaceholderResolverInterface: the values of the placeholders that are neither built-ins nor the caller\'s variables (null: unknown names stay as written; "": empty). Stateless; asked once per name and page.')->defaultNull()->end()
                     ->end()
                 ->end()
             ->end();
@@ -1128,6 +1152,26 @@ final class Configuration implements ConfigurationInterface
                     ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/preview/people/{handle}')->end()
                     ->scalarNode('name')->defaultValue('nowo_wiki_person_preview')->end()
                 ->end()->end()
+                ->arrayNode('space_tree_children')->addDefaultsIfNotSet()->children()
+                    ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/tree/children')->end()
+                    ->scalarNode('name')->defaultValue('nowo_wiki_space_tree_children')->end()
+                ->end()->end()
+                ->arrayNode('space_templates')->addDefaultsIfNotSet()->children()
+                    ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/templates')->end()
+                    ->scalarNode('name')->defaultValue('nowo_wiki_space_templates')->end()
+                ->end()->end()
+                ->arrayNode('space_template_edit')->addDefaultsIfNotSet()->children()
+                    ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/templates/{templateId}/edit')->end()
+                    ->scalarNode('name')->defaultValue('nowo_wiki_space_template_edit')->end()
+                ->end()->end()
+                ->arrayNode('space_template_delete')->addDefaultsIfNotSet()->children()
+                    ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/templates/{templateId}/delete')->end()
+                    ->scalarNode('name')->defaultValue('nowo_wiki_space_template_delete')->end()
+                ->end()->end()
+                ->arrayNode('page_save_as_template')->addDefaultsIfNotSet()->children()
+                    ->scalarNode('path')->defaultValue('/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}/save-as-template')->end()
+                    ->scalarNode('name')->defaultValue('nowo_wiki_page_save_as_template')->end()
+                ->end()->end()
             ->end();
     }
 
@@ -1365,6 +1409,8 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('trash')->defaultNull()->end()
                         ->scalarNode('page_version')->defaultNull()->end()
                         ->scalarNode('trash_purge')->defaultNull()->end()
+                        ->scalarNode('space_templates')->defaultNull()->info('2.19 (templates.enabled): the space\'s template list; null = @NowoWikiBundle/manage/space_templates.html.twig.')->end()
+                        ->scalarNode('space_template_edit')->defaultNull()->info('2.19 (templates.enabled): the new / edit template form; null = @NowoWikiBundle/manage/space_template_edit.html.twig.')->end()
                         ->scalarNode('import_export_form')->defaultNull()->info('2.14.0: the content of the Import & export dialog (the GET fragment, the 422 answer and the body of the full page); null = @NowoWikiBundle/manage/_import_export_form.html.twig. Gets import_form, export_links, bundle, dialog (true in the dialog, false on the page), actions_order and, on the page, space_href.')->end()
                     ->end()
                 ->end()

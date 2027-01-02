@@ -68,6 +68,9 @@ final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirecto
     /** Spec 234 (audit PQ-D1-I1): a write by someone else while a page is checked for reading (once). */
     public static ?Closure $raceOnView = null;
 
+    /** 2.19: a write by someone else while the Manage right of a space is asked, until it returns true. */
+    public static ?Closure $raceOnManage = null;
+
     public static bool $rateLimited = false;
 
     public static bool $ipBlocked = false;
@@ -95,6 +98,7 @@ final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirecto
         self::$provisioned      = [];
         self::$race             = null;
         self::$raceOnView       = null;
+        self::$raceOnManage     = null;
         ApiTestFiles::$stored   = [];
         ApiTestFiles::$redirect = false;
     }
@@ -258,6 +262,13 @@ final class ApiTestHost implements WikiApiAuthenticatorInterface, WikiApiDirecto
             self::$race = null;
             if ($race($page) === false) {
                 self::$race = $race;
+            }
+        }
+        if (self::$raceOnManage instanceof Closure && !$page instanceof WikiPage && $action === WikiAction::Manage) {
+            $race               = self::$raceOnManage;
+            self::$raceOnManage = null;
+            if ($race($space) === false) {
+                self::$raceOnManage = $race;
             }
         }
         if (self::$raceOnView instanceof Closure && $page instanceof WikiPage && $action === WikiAction::View) {

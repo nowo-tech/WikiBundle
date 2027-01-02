@@ -19,6 +19,7 @@ use Nowo\WikiBundle\Entity\WikiPageFavourite;
 use Nowo\WikiBundle\Entity\WikiPageLink;
 use Nowo\WikiBundle\Entity\WikiPageReference;
 use Nowo\WikiBundle\Entity\WikiPageRevision;
+use Nowo\WikiBundle\Entity\WikiPageTemplate;
 use Nowo\WikiBundle\Entity\WikiPageVisit;
 use Nowo\WikiBundle\Entity\WikiRevisionLabel;
 use Nowo\WikiBundle\Entity\WikiSpace;
@@ -43,7 +44,7 @@ use function spl_object_id;
  * Every table is cleared explicitly (no reliance on foreign-key cascades, which SQLite does not enforce): comment
  * reactions, comments and threads, named versions, revisions, host-object links, references from and to the pages,
  * favourites, visits, trash entries, co-editing documents and log, the REST API's idempotency records of the pages,
- * (2.15) the import port's mappings,
+ * (2.15) the import port's mappings, (2.19) the space templates,
  * attachment rows. Tables of features that are off do not exist and are skipped. The attachment files and the files the
  * revisions referred to are returned so the caller removes or reports them after the commit.
  *
@@ -60,8 +61,8 @@ final readonly class WikiSpacePurger
 
     /**
      * @param WikiTransactionRunner $runner the wiki's runner (one transaction per batch)
-     * @param array{comments: bool, trash: bool, history_timeline: bool, collaboration: bool, favourites: bool, recents: bool, backlinks: bool, api_idempotency: bool, import_refs?: bool} $tables
-     *                                                                                                                                                                                             which optional tables exist
+     * @param array{comments: bool, trash: bool, history_timeline: bool, collaboration: bool, favourites: bool, recents: bool, backlinks: bool, api_idempotency: bool, import_refs?: bool, templates?: bool} $tables
+     *                                                                                                                                                                                                               which optional tables exist
      * @param WikiPageFileExtractor|null $pageFiles the files of a revision (`page_files.purge_event`; null: not listed)
      * @param WikiPageRevisionRepositoryInterface|null $revisions reads the revisions whose files are listed
      * @param int $maxFiles files listed at most per batch (`page_files.max_purge_files`)
@@ -212,6 +213,10 @@ final readonly class WikiSpacePurger
      */
     private function deleteSpace(EntityManagerInterface $manager, string $spaceId): void
     {
+        if ($this->tables['templates'] ?? false) {
+            // 2.19: the space's templates (the foreign key cascade is only the backstop).
+            $manager->createQueryBuilder()->delete(WikiPageTemplate::class, 'x')->where('IDENTITY(x.space) = :space')->setParameter('space', $spaceId)->getQuery()->execute();
+        }
         if ($this->tables['import_refs'] ?? false) {
             $manager->createQueryBuilder()->delete(WikiImportRef::class, 'x')->where('IDENTITY(x.space) = :space')->setParameter('space', $spaceId)->getQuery()->execute();
         }

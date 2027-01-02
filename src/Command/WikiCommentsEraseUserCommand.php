@@ -14,6 +14,7 @@ use Nowo\WikiBundle\Provenance\WikiWriteProvenanceErasure;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccessStore;
 use Nowo\WikiBundle\QuickAccess\WikiViewerScope;
 use Nowo\WikiBundle\Service\WikiAuthorResolver;
+use Nowo\WikiBundle\Template\DoctrineWikiTemplateStore;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -69,6 +70,8 @@ final class WikiCommentsEraseUserCommand extends Command
         private readonly ?WikiWriteProvenanceErasure $provenance = null,
         private readonly ?WikiQuickAccessStore $quickAccess = null,
         private readonly ?WikiCollabSeedClaims $seedClaims = null,
+        // 2.19 (templates.enabled): the space templates the person created (export: ids and titles; erasure: creator unset).
+        private readonly ?DoctrineWikiTemplateStore $templates = null,
     ) {
         parent::__construct();
     }
@@ -90,7 +93,7 @@ final class WikiCommentsEraseUserCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        if (!$this->comments instanceof WikiCommentService && !$this->provenance instanceof WikiWriteProvenanceErasure && !$this->quickAccess instanceof WikiQuickAccessStore) {
+        if (!$this->comments instanceof WikiCommentService && !$this->provenance instanceof WikiWriteProvenanceErasure && !$this->quickAccess instanceof WikiQuickAccessStore && !$this->templates instanceof DoctrineWikiTemplateStore) {
             $io->note('Comments are disabled (nowo_wiki.comments.enabled: false): nothing to export or erase.');
 
             return Command::SUCCESS;
@@ -129,6 +132,10 @@ final class WikiCommentsEraseUserCommand extends Command
             // 2.0.1 (Beacon 207 T030): the pages whose co-editing log the person claims to seed.
             if ($this->seedClaims instanceof WikiCollabSeedClaims && !isset($data['collab_seed_claims'])) {
                 $data['collab_seed_claims'] = $this->seedClaims->exportUser($user);
+            }
+            // 2.19: the space templates the person created.
+            if ($this->templates instanceof DoctrineWikiTemplateStore && $userId !== null && !isset($data['templates'])) {
+                $data['templates'] = $this->templates->createdBy($userId);
             }
             $output->writeln(json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
@@ -176,6 +183,7 @@ final class WikiCommentsEraseUserCommand extends Command
         // 1.45: favourites and visits first too (counted here; the erasure event finds nothing left).
         $this->reportQuickAccess($io, $user);
         $this->reportSeedClaims($io, $user);
+        $this->reportTemplates($io, $user);
         $io->success(sprintf('%d comment(s) %s; reactions deleted, threads and resolutions unlinked.', $this->comments->eraseAuthor($user, !$keep), $keep ? 'unlinked' : 'erased'));
         if ($this->provenance instanceof WikiWriteProvenanceErasure) {
             $io->success(sprintf('%d revision actor label(s) erased (%d of deleted authors).', $labels, $this->provenance->eraseOrphaned()));
@@ -210,6 +218,7 @@ final class WikiCommentsEraseUserCommand extends Command
         $io->success(sprintf('%d revision actor label(s) erased (%d of deleted authors).', $erasure->eraseActor($user), $erasure->eraseOrphaned()));
         $this->reportQuickAccess($io, $user);
         $this->reportSeedClaims($io, $user);
+        $this->reportTemplates($io, $user);
 
         return Command::SUCCESS;
     }
@@ -227,6 +236,7 @@ final class WikiCommentsEraseUserCommand extends Command
         }
         $this->reportQuickAccess($io, $user);
         $this->reportSeedClaims($io, $user);
+        $this->reportTemplates($io, $user);
 
         return Command::SUCCESS;
     }
@@ -239,6 +249,18 @@ final class WikiCommentsEraseUserCommand extends Command
         $userId = WikiViewerScope::idOf($user);
         if ($this->quickAccess instanceof WikiQuickAccessStore && $userId !== null) {
             $io->success(sprintf('%d favourite(s) and recent visit(s) erased.', $this->quickAccess->eraseUser($userId)));
+        }
+    }
+
+    /**
+     * 2.19 (templates.enabled): the person is no longer named as the creator of space templates (the templates stay:
+     * they belong to the space); says how many.
+     */
+    private function reportTemplates(SymfonyStyle $io, object $user): void
+    {
+        $userId = WikiViewerScope::idOf($user);
+        if ($this->templates instanceof DoctrineWikiTemplateStore && $userId !== null) {
+            $io->success(sprintf('%d space template(s) unlinked from their creator.', $this->templates->forgetCreator($userId)));
         }
     }
 

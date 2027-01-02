@@ -195,4 +195,22 @@ final class WikiEvents
      * {@see WikiImportFinishedEvent}.
      */
     public const IMPORT_FINISHED = 'nowo_wiki.import.finished';
+
+    /**
+     * 2.19 (`templates.enabled`): a space template was created (also by "Save as template"), after its write.
+     * {@see WikiTemplateEvent}: the space id, the template id and the actor; ids only, never the body.
+     */
+    public const TEMPLATE_CREATED = 'nowo_wiki.template.created';
+
+    /** 2.19: a space template was changed, after its write. {@see WikiTemplateEvent}. */
+    public const TEMPLATE_UPDATED = 'nowo_wiki.template.updated';
+
+    /** 2.19: a space template was deleted, after its write (at most once per template). {@see WikiTemplateEvent}. */
+    public const TEMPLATE_DELETED = 'nowo_wiki.template.deleted';
+
+    /**
+     * 2.19: a page was created from a template, dispatched after {@see self::PAGE_CREATED} of that page.
+     * {@see WikiPageCreatedFromTemplateEvent}: the page id, the space id, the template key and the actor.
+     */
+    public const PAGE_CREATED_FROM_TEMPLATE = 'nowo_wiki.page.created_from_template';
 }

@@ -41,8 +41,9 @@ final class WikiUserForeignKeysTest extends TestCase
         ksort($found);
 
         $kept = array_filter($found, static fn (array $column): bool => $column[1] && $column[2] === 'SET NULL');
-        self::assertCount(7, $found);
-        self::assertCount(6, $kept, implode(', ', array_keys($found)));
+        // 2.19: + WikiPageTemplate::createdBy (SET NULL).
+        self::assertCount(8, $found);
+        self::assertCount(7, $kept, implode(', ', array_keys($found)));
         self::assertSame(['user_id', false, 'CASCADE'], $found[WikiCommentReaction::class . '::user']);
         self::assertSame(['author_id', true, 'SET NULL'], $found[WikiPageRevision::class . '::author']);
     }

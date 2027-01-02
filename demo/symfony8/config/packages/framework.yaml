@@ -32,6 +32,11 @@ framework:
             policy: sliding_window
             limit: 30
             interval: '1 minute'
+        # 2.19: nowo_wiki.tree.children_rate_limiter (lazy tree branches per user).
+        wiki_tree_children:
+            policy: sliding_window
+            limit: 600
+            interval: '1 minute'
 
 when@test:
     framework:

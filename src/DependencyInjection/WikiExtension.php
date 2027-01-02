@@ -66,6 +66,7 @@ use Nowo\WikiBundle\Collaboration\WikiCollabSeedClaims;
 use Nowo\WikiBundle\Collaboration\WikiCollabService;
 use Nowo\WikiBundle\Collaboration\WikiCollabStateStoreInterface;
 use Nowo\WikiBundle\Command\WikiBacklinksRebuildCommand;
+use Nowo\WikiBundle\Command\WikiCommentsEraseUserCommand;
 use Nowo\WikiBundle\Command\WikiQuickAccessEraseUserCommand;
 use Nowo\WikiBundle\Command\WikiRecentsPurgeCommand;
 use Nowo\WikiBundle\Command\WikiSearchBackfillTextCommand;
@@ -75,7 +76,9 @@ use Nowo\WikiBundle\Comment\WikiCommentsPanel;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
 use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Controller\WikiPreviewController;
+use Nowo\WikiBundle\Controller\WikiTemplateController;
 use Nowo\WikiBundle\Controller\WikiTreeBulkController;
+use Nowo\WikiBundle\Controller\WikiTreeChildrenController;
 use Nowo\WikiBundle\Correlation\WikiRequestCorrelation;
 use Nowo\WikiBundle\DependencyInjection\Compiler\MilkdownBridgePass;
 use Nowo\WikiBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
@@ -240,6 +243,7 @@ use Nowo\WikiBundle\Service\WikiPageIconService;
 use Nowo\WikiBundle\Service\WikiPageMover;
 use Nowo\WikiBundle\Service\WikiPageService;
 use Nowo\WikiBundle\Service\WikiPageServiceInterface;
+use Nowo\WikiBundle\Service\WikiQuotaGate;
 use Nowo\WikiBundle\Service\WikiRequestBoundaryResetter;
 use Nowo\WikiBundle\Service\WikiSearchService;
 use Nowo\WikiBundle\Service\WikiSpaceAccessResolver;
@@ -252,6 +256,12 @@ use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycle;
 use Nowo\WikiBundle\Space\WikiSpaceLifecycleInterface;
 use Nowo\WikiBundle\Space\WikiSpacePurger;
+use Nowo\WikiBundle\Template\DoctrineWikiTemplateStore;
+use Nowo\WikiBundle\Template\WikiTemplateErasureListener;
+use Nowo\WikiBundle\Template\WikiTemplateProviderInterface;
+use Nowo\WikiBundle\Template\WikiTemplateRenderer;
+use Nowo\WikiBundle\Template\WikiTemplates;
+use Nowo\WikiBundle\Template\WikiTemplatesInterface;
 use Nowo\WikiBundle\Transaction\WikiConflictAnswer;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureConflictFormatter;
 use Nowo\WikiBundle\Transaction\WikiStorageFailureSubscriber;
@@ -261,7 +271,9 @@ use Nowo\WikiBundle\Trash\WikiTrashErasureListener;
 use Nowo\WikiBundle\Trash\WikiTrashRetentionInterface;
 use Nowo\WikiBundle\Trash\WikiTrashService;
 use Nowo\WikiBundle\Tree\SessionWikiTreeStateStore;
+use Nowo\WikiBundle\Tree\WikiLazyTreeUi;
 use Nowo\WikiBundle\Tree\WikiTreeBulk;
+use Nowo\WikiBundle\Tree\WikiTreeLazyLoader;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
 use Nowo\WikiBundle\Ui\WikiDateFormatterInterface;
 use Nowo\WikiBundle\Ui\WikiDefaultDateFormatter;
@@ -359,6 +371,16 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $config['tree']['enabled'] = $this->literalBool($config['tree']['enabled'], 'tree.enabled');
         if (!$config['tree']['enabled']) {
             unset($config['routes']['page_move'], $config['routes']['space_tree']);
+        }
+        // 2.19 (WK-LAZY-TREE): the children route only with tree.lazy (which needs the tree).
+        $config['tree']['lazy'] = $config['tree']['enabled'] && $this->literalBool($config['tree']['lazy'], 'tree.lazy');
+        if (!$config['tree']['lazy']) {
+            unset($config['routes']['space_tree_children']);
+        }
+        // 2.19 (WK-TEMPLATES): the template table, routes and services exist only with templates.enabled.
+        $config['templates']['enabled'] = $this->literalBool($config['templates']['enabled'], 'templates.enabled');
+        if (!$config['templates']['enabled']) {
+            unset($config['routes']['space_templates'], $config['routes']['space_template_edit'], $config['routes']['space_template_delete'], $config['routes']['page_save_as_template']);
         }
         // 1.15: the history timeline; its table and routes exist only when it is on.
         $config['history']['timeline'] = $this->literalBool($config['history']['timeline'], 'history.timeline');
@@ -647,6 +669,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$creatorOnlyEnabled', $config['creator_only']['enabled'])
             ->setArgument('$importRefsTableName', $prefix . '_import_refs')
             ->setArgument('$importApiEnabled', $config['import_api']['enabled'])
+            ->setArgument('$templatesTableName', $prefix . '_page_templates')
+            ->setArgument('$templatesEnabled', $config['templates']['enabled'])
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata'])
             ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']));
 
@@ -671,6 +695,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$creatorOnly', $config['creator_only']['enabled'])
             ->setArgument('$importRefsTableName', $prefix . '_import_refs')
             ->setArgument('$importApi', $config['import_api']['enabled'])
+            ->setArgument('$templates', $config['templates']['enabled'])
             ->setAutoconfigured(true));
 
         // 1.31.1 (house rule LQ): binary NO PAD collation on wiki_spaces.owner_scope_id on MySQL / MariaDB; 1.49.1 (audit XI-2)
@@ -698,6 +723,8 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $this->registerComments($container, $config, $emProviderRef);
         $this->registerLinkPicker($container, $config);
         $this->registerTreeBulk($container, $config);
+        $this->registerLazyTree($container, $config);
+        $this->registerTemplates($container, $config);
         $this->registerPreview($container, $config);
         $this->registerQuickAccess($container, $config);
         $this->registerSeedClaims($container);
@@ -1599,6 +1626,7 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
                 'backlinks'        => $backlinks['enabled'],
                 'api_idempotency'  => ($metadata['$apiIdempotencyEnabled'] ?? false) === true,
                 'import_refs'      => ($metadata['$importApiEnabled'] ?? false) === true,
+                'templates'        => ($metadata['$templatesEnabled'] ?? false) === true,
             ]);
         if ($pageFiles['purge_event']) {
             $purger
@@ -2043,6 +2071,102 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
             ->setArgument('$icons', new Reference(WikiPageIconService::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$dispatcher', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class)));
+    }
+
+    /**
+     * 2.19 (`tree.lazy`, WK-LAZY-TREE): the open part of the page tree ({@see WikiTreeLazyLoader}), the UiKit 2.89 keys of
+     * its rows ({@see WikiLazyTreeUi}) and the `tree/children` endpoint ({@see WikiTreeChildrenController}).
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerLazyTree(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{lazy: bool, max_depth: int, lazy_max_pages: int, lazy_probe_max: int, children_rate_limiter: string|null} $tree */
+        $tree = $config['tree'];
+        if (!$tree['lazy']) {
+            return;
+        }
+        $container->setDefinition(WikiTreeLazyLoader::class, (new Definition(WikiTreeLazyLoader::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
+            ->setArgument('$maxTreePages', $config['pagination']['max_tree_pages'])
+            ->setArgument('$maxPages', $tree['lazy_max_pages'])
+            ->setArgument('$probeMax', $tree['lazy_probe_max'])
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+        $container->setDefinition(WikiLazyTreeUi::class, (new Definition(WikiLazyTreeUi::class))
+            ->setArgument('$guard', new Reference(WikiSpaceGuard::class))
+            ->setArgument('$roles', new Reference(WikiAccessCheckerInterface::class))
+            ->setArgument('$maxDepth', $tree['max_depth']));
+        $container->getDefinition(WikiManageController::class)
+            ->setArgument('$lazyTree', new Reference(WikiTreeLazyLoader::class))
+            ->setArgument('$lazyTreeUi', new Reference(WikiLazyTreeUi::class));
+        $limiter = is_string($tree['children_rate_limiter']) && $tree['children_rate_limiter'] !== '' ? new Reference($tree['children_rate_limiter']) : null;
+        $container->getDefinition(WikiTreeChildrenController::class)
+            ->setArgument('$loader', new Reference(WikiTreeLazyLoader::class))
+            ->setArgument('$ui', new Reference(WikiLazyTreeUi::class))
+            ->setArgument('$rateLimiter', $limiter)
+            ->setArgument('$movable', true);
+    }
+
+    /**
+     * 2.19 (`templates.enabled`, WK-TEMPLATES): the space templates — the store, the placeholder renderer, the service
+     * ({@see WikiTemplatesInterface}, public as `nowo_wiki.templates`), the host providers (autoconfigured tag
+     * `nowo_wiki.template_provider`), the template pages, "New page" with a template, the erasure and the export.
+     *
+     * @param array<string, mixed> $config processed configuration
+     */
+    private function registerTemplates(ContainerBuilder $container, array $config): void
+    {
+        $container->registerForAutoconfiguration(WikiTemplateProviderInterface::class)->addTag(WikiTemplateProviderInterface::TAG);
+        /** @var array{enabled: bool, max_per_space: int, max_body_bytes: int, max_placeholders: int, placeholder_resolver: string|null} $templates */
+        $templates = $config['templates'];
+        if (!$templates['enabled']) {
+            return;
+        }
+        $container->setDefinition(DoctrineWikiTemplateStore::class, (new Definition(DoctrineWikiTemplateStore::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class)));
+        $container->setDefinition(WikiTemplateRenderer::class, (new Definition(WikiTemplateRenderer::class))
+            ->setArgument('$maxPlaceholders', $templates['max_placeholders'])
+            ->setArgument('$dateFormatter', new Reference(WikiDateFormatterInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
+            ->addTag('monolog.logger', ['channel' => 'nowo_wiki']));
+        $resolver = is_string($templates['placeholder_resolver']) && $templates['placeholder_resolver'] !== '' ? new Reference($templates['placeholder_resolver']) : null;
+        $container->setDefinition(WikiTemplates::class, (new Definition(WikiTemplates::class))
+            ->setArgument('$store', new Reference(DoctrineWikiTemplateStore::class))
+            ->setArgument('$renderer', new Reference(WikiTemplateRenderer::class))
+            ->setArgument('$spaces', new Reference(WikiSpaceRepositoryInterface::class))
+            ->setArgument('$pages', new Reference(WikiPageRepositoryInterface::class))
+            ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
+            ->setArgument('$roles', new Reference(WikiAccessCheckerInterface::class))
+            ->setArgument('$pageService', new Reference(WikiPageServiceInterface::class))
+            ->setArgument('$slugger', new Reference(WikiSlugger::class))
+            ->setArgument('$editorType', $config['editor']['type'])
+            ->setArgument('$providers', new TaggedIteratorArgument(WikiTemplateProviderInterface::TAG))
+            ->setArgument('$resolver', $resolver)
+            ->setArgument('$quota', new Reference(WikiQuotaGate::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$mover', new Reference(WikiPageMover::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$icons', new Reference(WikiPageIconService::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$dispatcher', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$deferral', new Reference(WikiEventDeferral::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$maxPerSpace', $templates['max_per_space'])
+            ->setArgument('$maxBodyBytes', $templates['max_body_bytes'])
+            ->setArgument('$maxPlaceholders', $templates['max_placeholders'])
+            ->setArgument('$defaultLocale', '%kernel.default_locale%'));
+        $container->setAlias(WikiTemplatesInterface::class, WikiTemplates::class);
+        $container->setAlias('nowo_wiki.templates', WikiTemplates::class)->setPublic(true);
+        $container->getDefinition(WikiManageController::class)->setArgument('$pageTemplates', new Reference(WikiTemplates::class));
+        $container->getDefinition(WikiTemplateController::class)->setArgument('$templates', new Reference(WikiTemplates::class));
+        // REQ-DATA-004: the person's export lists the templates they created; their erasure unsets them as creator.
+        if ($container->hasDefinition(WikiCommentService::class)) {
+            $container->getDefinition(WikiCommentService::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
+        }
+        if ($container->hasDefinition(WikiCommentsEraseUserCommand::class)) {
+            $container->getDefinition(WikiCommentsEraseUserCommand::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
+        }
+        $container->setDefinition(WikiTemplateErasureListener::class, (new Definition(WikiTemplateErasureListener::class))
+            ->setArgument('$store', new Reference(DoctrineWikiTemplateStore::class))
+            ->addTag('kernel.event_listener', ['event' => WikiEvents::COMMENT_AUTHOR_ERASED, 'method' => 'onAuthorErased']));
     }
 
     /**

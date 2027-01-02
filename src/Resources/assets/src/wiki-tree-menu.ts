@@ -60,6 +60,52 @@ export const titleOf = (item: HTMLLIElement): string => `${labelOf(item)?.textCo
 const treeOf = (item: HTMLLIElement): HTMLElement | null => item.closest<HTMLElement>('[data-wiki-tree]');
 
 /**
+ * 2.19 (`tree.lazy`): whether the row was built by UiKit from the JSON of tree/children (its «…» button is the
+ * `lazy_actions` clone, `data-wiki-lazy-menu`).
+ */
+const isLazyRow = (item: HTMLLIElement): boolean => item.querySelector(':scope > .nowo-ui-tree__row > [data-wiki-lazy-menu]') !== null;
+
+/**
+ * Whether the row carries a menu mark: on the row itself (server rows), or, for a JSON row, in the tree root's
+ * `data-wiki-tree-lazy-marks` (the same space-wide marks; UiKit's item_attr allow-list keeps them off the JSON rows).
+ *
+ * @param item - A tree row.
+ * @param mark - The mark attribute (`data-wiki-menu-edit`, …).
+ */
+export function hasMark(item: HTMLLIElement, mark: string): boolean {
+    if (item.hasAttribute(mark)) {
+        return true;
+    }
+    if (!isLazyRow(item)) {
+        return false;
+    }
+    const marks = `${treeOf(item)?.dataset.wikiTreeLazyMarks ?? ''}`.split(' ');
+    if (mark === 'data-wiki-edit-href') {
+        return editHref(item) !== null;
+    }
+
+    return marks.includes(mark);
+}
+
+/**
+ * The address of the row's edit form: the row's `data-wiki-edit-href`, or for a JSON row its link followed by the tree
+ * root's `data-wiki-tree-lazy-edit-suffix` (null: no Edit entry).
+ *
+ * @param item - A tree row.
+ */
+export function editHref(item: HTMLLIElement): string | null {
+    const own = item.getAttribute('data-wiki-edit-href');
+    if (own !== null) {
+        return own;
+    }
+    const suffix = treeOf(item)?.dataset.wikiTreeLazyEditSuffix;
+    const link = item.querySelector<HTMLAnchorElement>(':scope > .nowo-ui-tree__row > [data-nowo-ui-tree-item]');
+    const href = link?.getAttribute('href') ?? '';
+
+    return isLazyRow(item) && suffix && href !== '' && href !== '#' ? `${href}${suffix}` : null;
+}
+
+/**
  * The entries a row offers, in menu order (only those the menu renders: "icon" needs the dialog, "above" the
  * new-page dialog). Empty: no menu for that row.
  *
@@ -74,7 +120,7 @@ export function allowedItems(item: HTMLLIElement, rendered: readonly TreeMenuIte
         // Move up / down only where there is a sibling on that side.
         const edge = (entry === 'up' && at === 0) || (entry === 'down' && at === siblings.length - 1);
 
-        return mark !== undefined && item.hasAttribute(mark) && !edge && rendered.includes(entry);
+        return mark !== undefined && hasMark(item, mark) && !edge && rendered.includes(entry);
     });
 
     return marked.length === 0 ? [] : ITEMS.filter((entry) => marked.includes(entry) || ((entry === 'open' || entry === 'copy') && rendered.includes(entry)));
@@ -354,7 +400,7 @@ export function bindTreeMenu(doc: Document = document, fetcher: typeof fetch = f
         const url = `${tree.dataset.wikiTreeIcon}`;
         const slot = dialog.querySelector<HTMLElement>('[data-wiki-tree-icon-slot]') as HTMLElement;
         const field = fragment.querySelector<HTMLInputElement>('[name$="[icon]"]') as HTMLInputElement;
-        const value = `${item.getAttribute('data-wiki-icon')}`;
+        const value = item.getAttribute('data-wiki-icon') ?? '';
         field.value = value;
         field.setAttribute('value', value);
         slot.replaceChildren(fragment);
@@ -667,7 +713,7 @@ export function bindTreeMenu(doc: Document = document, fetcher: typeof fetch = f
                 view.open(link.href, '_blank', 'noopener');
                 break;
             case 'edit':
-                view.location.assign(`${item.getAttribute('data-wiki-edit-href')}`);
+                view.location.assign(`${editHref(item)}`);
                 break;
             case 'rename':
                 startRename(item);
@@ -822,6 +868,32 @@ export function bindTreeMenu(doc: Document = document, fetcher: typeof fetch = f
     });
 
     refreshMenuButtons(doc, rendered);
+    // 2.19 (tree.lazy): rows UiKit adds from the JSON of tree/children get their «…» button shown the same way.
+    watchLazyRows(doc, () => refreshMenuButtons(doc, rendered));
+}
+
+/**
+ * 2.19 (`tree.lazy`): calls `onRows` whenever rows are added to a lazy page tree (`[data-wiki-tree-lazy]`), once per
+ * batch of added rows. No-op without such a tree or without MutationObserver.
+ *
+ * @param doc - The document.
+ * @param onRows - What to run.
+ * @returns The observer (null when nothing is watched).
+ */
+export function watchLazyRows(doc: Document, onRows: () => void): MutationObserver | null {
+    const trees = [...doc.querySelectorAll<HTMLElement>('[data-wiki-tree-lazy]')];
+    const Observer = doc.defaultView?.MutationObserver;
+    if (trees.length === 0 || !Observer) {
+        return null;
+    }
+    const observer = new Observer((records) => {
+        if (records.some((record) => [...record.addedNodes].some((node) => node instanceof Element && (node.matches(NODE) || node.querySelector(NODE) !== null)))) {
+            onRows();
+        }
+    });
+    trees.forEach((tree) => observer.observe(tree, { childList: true, subtree: true }));
+
+    return observer;
 }
 
 /**

@@ -11,12 +11,14 @@ use Nowo\WikiBundle\DependencyInjection\Configuration;
 use Nowo\WikiBundle\Dto\WikiPageFormData;
 use Nowo\WikiBundle\WikiBundle;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormTypeInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
+use function is_array;
 use function is_string;
 
 /**
@@ -24,6 +26,7 @@ use function is_string;
  * 1.35: with `placement: true` (the new-page form of `web_ui.new_page_dialog`) an unmapped hidden field, `place`,
  * carries where the new page goes as an intent (`child:<id>`, `above:<id>`, `below:<id>`; the tree menu fills it).
  * The server computes the position. 1.38: with `icon_field: true` an optional `icon` field ({@see WikiSpaceIconType}).
+ * 2.19: with `template_choices` (label => key) an unmapped `template` choice (Blank + the templates; create mode only).
  *
  * @extends AbstractType<WikiPageFormData>
  */
@@ -61,6 +64,22 @@ final class WikiPageFormType extends AbstractType
                     'label' => 'wiki.page.icon',
                     'help'  => 'wiki.page.icon_help',
                 ] + $iconOptions);
+            }
+            if (is_array($options['template_choices'])) {
+                // 2.19 (templates.enabled): the template of a new page (Blank + the person's templates), not mapped; the
+                // controller checks the key again on POST (a key that is not offered any more reads as "not available").
+                /** @var array<string, string> $choices */
+                $choices = $options['template_choices'];
+                $this->addTypedField('template', ChoiceType::class, [
+                    'label'                     => 'wiki.template.choice',
+                    'help'                      => 'wiki.template.choice_help',
+                    'mapped'                    => false,
+                    'required'                  => false,
+                    'placeholder'               => 'wiki_page_form.template.placeholder',
+                    'choices'                   => $choices,
+                    'choice_translation_domain' => false,
+                    'attr'                      => ['data-testid' => 'wiki-new-page-template'],
+                ]);
             }
             if ($options['placement'] === true) {
                 // 1.35: read by the controller (WikiPagePlacement::fromValue()); not mapped onto the payload.
@@ -138,7 +157,10 @@ final class WikiPageFormType extends AbstractType
             // 1.39: the icon field's type and options (page_icon.picker / page_icon.emoji).
             'icon_field_type'    => WikiSpaceIconType::class,
             'icon_field_options' => [],
+            // 2.19 (templates.enabled): label => template key of the new-page form's `template` field (null: no field).
+            'template_choices' => null,
         ]);
+        $resolver->setAllowedTypes('template_choices', ['null', 'array']);
         $resolver->setAllowedValues('icon_field_type', [WikiSpaceIconType::class, WikiIconPickerType::class]);
         $resolver->setAllowedTypes('icon_field_options', 'array');
         $resolver->setAllowedTypes('icon_field', 'bool');

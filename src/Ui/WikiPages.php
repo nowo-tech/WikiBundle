@@ -48,6 +48,9 @@ final readonly class WikiPages
         'import_export' => '@NowoWikiBundle/manage/import_export.html.twig',
         // 2.14.0 (WK-IMPORT-HOST): the content of the Import & export dialog (fragment, 422 and the full page).
         'import_export_form' => '@NowoWikiBundle/manage/_import_export_form.html.twig',
+        // 2.19 (templates.enabled): the space's templates and the new / edit template form.
+        'space_templates'     => '@NowoWikiBundle/manage/space_templates.html.twig',
+        'space_template_edit' => '@NowoWikiBundle/manage/space_template_edit.html.twig',
     ];
 
     /**

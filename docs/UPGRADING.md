@@ -3,6 +3,10 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.19.0](#to-2190)
+  - [UiKit 2.89](#uikit-289)
+  - [Page templates (only with `templates.enabled`)](#page-templates-only-with-templatesenabled)
+  - [Lazy page tree (opt-in)](#lazy-page-tree-opt-in)
 - [To 2.18.0](#to-2180)
   - [Favourites: slots and the remove route](#favourites-slots-and-the-remove-route)
   - [Host favourite store (opt-in)](#host-favourite-store-opt-in)
@@ -189,6 +193,86 @@
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 2.19.0
+
+From **2.18.0**:
+
+```bash
+composer update nowo-tech/wiki-bundle nowo-tech/ui-kit-bundle
+```
+
+No BC break in the public API. Both features are off by default: without `templates.enabled` and `tree.lazy` the wiki
+renders and stores what 2.18 did.
+
+### UiKit 2.89
+
+`nowo-tech/ui-kit-bundle` is now `^2.89` (the lazy tree nodes, their drop rules and the Retry row). Nothing to change in
+a host that does not override the kit's tree partial.
+
+### Page templates (only with `templates.enabled`)
+
+- **The root key `templates` is new.** 1.x had a removed `templates` node (the page template paths): it now answers the
+  removed-key error as `templates.layout`, `templates.index`, … A config that still has one of those old keys under
+  `templates` fails with the same message as before.
+- **Schema:** a new table `<prefix>_page_templates`. With `templates.enabled: false` it stays out of the generated
+  schema (a later `doctrine:migrations:diff` after turning the feature off contains `DROP TABLE wiki_page_templates`).
+- **Routes:** `routes.space_templates`, `routes.space_template_edit`, `routes.space_template_delete` and
+  `routes.page_save_as_template` (manage area, space managers only). The new page form gains a "Template" field when the
+  space has templates the person may use.
+- **Personal data:** `wiki:comments:erase-user` unlinks the person from the templates they created (the template
+  stays, `created_by` NULL) and `WikiCommentService::exportAuthorData()` adds a `templates` key.
+- **Host templates:** tag a service with `Nowo\WikiBundle\Template\WikiTemplateProviderInterface` (autoconfigured) to
+  offer templates from code ([USAGE › Page templates](USAGE.md#page-templates-219)).
+
+Schema, with the default prefix (replace `wiki` with your `table_prefix`; or `doctrine:migrations:diff`). With
+`database.user_reference: id`, `created_by` is `VARCHAR(128)` without a foreign key (the MySQL column keeps the binary
+collation of the other user id columns).
+
+MySQL / MariaDB (`database.user_reference: entity`, an `INT` user id):
+
+```sql
+CREATE TABLE wiki_page_templates (id VARCHAR(36) NOT NULL, purpose VARCHAR(32) DEFAULT NULL, icon VARCHAR(64) DEFAULT NULL, body_markdown MEDIUMTEXT NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, version INT DEFAULT 1 NOT NULL, slot SMALLINT NOT NULL, title VARCHAR(255) NOT NULL, space_id VARCHAR(36) NOT NULL, created_by INT DEFAULT NULL, INDEX wiki_template_created_by (created_by), UNIQUE INDEX wiki_template_space_slot (space_id, slot), UNIQUE INDEX wiki_template_space_purpose (space_id, purpose), INDEX IDX_8A096FCB23575340 (space_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE wiki_page_templates ADD CONSTRAINT FK_8A096FCB23575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE;
+ALTER TABLE wiki_page_templates ADD CONSTRAINT FK_8A096FCBDE12AB56 FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL;
+```
+
+Replace `users` and the `INT` type with your user table and its id type. PostgreSQL:
+
+```sql
+CREATE TABLE wiki_page_templates (id VARCHAR(36) NOT NULL, purpose VARCHAR(32) DEFAULT NULL, icon VARCHAR(64) DEFAULT NULL, body_markdown TEXT NOT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, version INT DEFAULT 1 NOT NULL, slot SMALLINT NOT NULL, title VARCHAR(255) NOT NULL, space_id VARCHAR(36) NOT NULL, created_by INT DEFAULT NULL, PRIMARY KEY (id));
+CREATE INDEX wiki_template_created_by ON wiki_page_templates (created_by);
+CREATE UNIQUE INDEX wiki_template_space_slot ON wiki_page_templates (space_id, slot);
+CREATE UNIQUE INDEX wiki_template_space_purpose ON wiki_page_templates (space_id, purpose);
+CREATE INDEX IDX_8A096FCB23575340 ON wiki_page_templates (space_id);
+ALTER TABLE wiki_page_templates ADD CONSTRAINT FK_8A096FCB23575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE;
+ALTER TABLE wiki_page_templates ADD CONSTRAINT FK_8A096FCBDE12AB56 FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL NOT DEFERRABLE;
+```
+
+SQLite:
+
+```sql
+CREATE TABLE wiki_page_templates (id VARCHAR(36) NOT NULL, purpose VARCHAR(32) DEFAULT NULL, icon VARCHAR(64) DEFAULT NULL, body_markdown CLOB NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, version INTEGER DEFAULT 1 NOT NULL, slot SMALLINT NOT NULL, title VARCHAR(255) NOT NULL, space_id VARCHAR(36) NOT NULL, created_by INTEGER DEFAULT NULL, PRIMARY KEY (id), CONSTRAINT FK_8A096FCB23575340 FOREIGN KEY (space_id) REFERENCES wiki_spaces (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_8A096FCBDE12AB56 FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE INDEX wiki_template_created_by ON wiki_page_templates (created_by);
+CREATE UNIQUE INDEX wiki_template_space_slot ON wiki_page_templates (space_id, slot);
+CREATE UNIQUE INDEX wiki_template_space_purpose ON wiki_page_templates (space_id, purpose);
+CREATE INDEX IDX_8A096FCB23575340 ON wiki_page_templates (space_id);
+```
+
+`purpose` is NULL for the templates without one: every engine allows several NULLs in `wiki_template_space_purpose`.
+
+### Lazy page tree (opt-in)
+
+- **New options** `tree.lazy` (default `false`), `tree.lazy_max_pages`, `tree.lazy_probe_max`,
+  `tree.children_rate_limiter`, and the route `routes.space_tree_children` (registered only with `tree.lazy`; see
+  [CONFIGURATION › Lazy page tree](CONFIGURATION.md#lazy-page-tree-219)). No schema change.
+- **`web_ui.children`:** with `tree.lazy` on, the page view lists its children even when `web_ui.children` is `never`
+  (a browser without JavaScript reaches the folded pages through them). Keep it in mind if a host template hides that
+  list.
+- **Host tree partial overrides:** the lazy tree uses `manage/_tree_menu_lazy.html.twig` (the «…» button of the rows
+  loaded from JSON) and the tree root's `data-wiki-tree-lazy*` attributes; a host override of the sidebar must keep
+  them for the tree menu to work on those rows.
+- **Host scripts that walk the tree DOM:** with `tree.lazy` the folded branches are not in the page until unfolded.
 
 ## To 2.18.0
 

@@ -303,6 +303,10 @@ Owner decision (2026-11-03): **in scope**.
 
 ### Templates
 
+> **2.19 (shipped behind `templates.enabled`)**: space templates with a purpose key, host providers (`host:<key>`),
+> the fixed placeholders plus a host resolver, "Save as template", the Template choice of "New page". Not yet: instance
+> templates, template revisions, the editor's template picker / slash group, the seeds in 7 locales, API endpoints.
+
 - `WikiTemplate`: space or instance scope, title, icon, description, Markdown body, default properties for database
   rows later, its own revisions.
 - A new page **copies** the body at creation; later template edits never change existing pages.

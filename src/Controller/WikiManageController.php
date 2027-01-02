@@ -49,6 +49,7 @@ use Nowo\WikiBundle\Port\Internal\WikiAccessCheckerInterface;
 use Nowo\WikiBundle\Port\Internal\WikiAiAssistantInterface;
 use Nowo\WikiBundle\Port\Internal\WikiSpaceAccessResolverInterface;
 use Nowo\WikiBundle\Port\Internal\WikiTreeStateStoreInterface;
+use Nowo\WikiBundle\Port\WikiUserRefs;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\QuickAccess\WikiQuickAccess;
 use Nowo\WikiBundle\QuickAccess\WikiReadablePageLink;
@@ -82,9 +83,15 @@ use Nowo\WikiBundle\Service\WikiSlugTakenException;
 use Nowo\WikiBundle\Service\WikiUnknownFormatException;
 use Nowo\WikiBundle\Space\WikiSpaceAccessEvents;
 use Nowo\WikiBundle\Space\WikiSpaceImportEventsInterface;
+use Nowo\WikiBundle\Template\WikiPreparedPage;
+use Nowo\WikiBundle\Template\WikiTemplateNotFoundException;
+use Nowo\WikiBundle\Template\WikiTemplates;
 use Nowo\WikiBundle\Trash\WikiPageInTrashException;
 use Nowo\WikiBundle\Trash\WikiTrashService;
+use Nowo\WikiBundle\Tree\WikiLazyTree;
+use Nowo\WikiBundle\Tree\WikiLazyTreeUi;
 use Nowo\WikiBundle\Tree\WikiTreeBulk;
+use Nowo\WikiBundle\Tree\WikiTreeLazyLoader;
 use Nowo\WikiBundle\Ui\WikiBreadcrumbParentLabel;
 use Nowo\WikiBundle\Ui\WikiNewPageMenu;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
@@ -120,6 +127,7 @@ use Throwable;
 
 use function array_fill_keys;
 use function array_filter;
+use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_reverse;
@@ -128,12 +136,14 @@ use function array_values;
 use function ceil;
 use function count;
 use function ctype_digit;
+use function implode;
 use function in_array;
 use function is_string;
 use function max;
 use function min;
 use function str_contains;
 use function str_repeat;
+use function str_starts_with;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -272,6 +282,11 @@ final class WikiManageController extends AbstractController
         private readonly string $importExportActionsOrder = 'primary_first',
         // 2.17.0: who the import is reported to; $accessEvents when null (a controller built by hand).
         private readonly ?WikiSpaceImportEventsInterface $importEvents = null,
+        // 2.19 (tree.lazy): the open part of the tree and its UiKit 2.89 keys (null: the whole capped tree, as 2.18).
+        private readonly ?WikiTreeLazyLoader $lazyTree = null,
+        private readonly ?WikiLazyTreeUi $lazyTreeUi = null,
+        // 2.19 (templates.enabled): the "Template" choice of New page and "Save as template" (null: off).
+        private readonly ?WikiTemplates $pageTemplates = null,
     ) {
         $this->spaceGuard = $spaceGuard ?? new WikiSpaceGuard(
             new AccessibleWikiSpaceLocator($this->spaceAccessResolver),
@@ -340,9 +355,9 @@ final class WikiManageController extends AbstractController
         if ($treeDialog !== '' && $request instanceof Request && $this->dialogs()->isDialog($request)) {
             return $this->treeMenuDialog($user, $space, $treeDialog);
         }
-        [$tree, $treeTruncated] = $this->buildTree($user, $space);
-        $permissions            = $this->spaceGuard->grants($user, $space);
-        $archived               = $permissions['archive'] && isset($this->routes['page_unarchive'])
+        [$tree, $treeTruncated, $lazy] = $this->buildTree($user, $space, null, true);
+        $permissions                   = $this->spaceGuard->grants($user, $space);
+        $archived                      = $permissions['archive'] && isset($this->routes['page_unarchive'])
             ? $this->visiblePages($user, $space, $this->pageRepository->findArchivedBySpace($space))
             : [];
         $can = [
@@ -358,7 +373,7 @@ final class WikiManageController extends AbstractController
         }
         $pages     = $this->pages();
         $treeNodes = $pages->tree($space, $tree);
-        $treeUi    = $this->treeUi($user, $space, $treeNodes);
+        $treeUi    = $this->treeUi($user, $space, $treeNodes, $lazy);
         $vars      = $treeUi === null ? [] : ['tree_ui' => $treeUi];
         // 1.35 (web_ui.new_page_dialog): New page opens the dialog; the tree gets its menu.
         $dialog = $can['create'] ? $this->newPageDialog($user, $space) : null;
@@ -458,7 +473,11 @@ final class WikiManageController extends AbstractController
         $scope = $this->viewerScope($user, $space);
         // 1.45 (favourites.enabled): Add to / Remove from favourites in the page actions.
         $favourite = $this->favouriteAction($user, $space, $page);
-        $pages     = $this->pages();
+        // 2.19 (templates.enabled): Save as template for the space's template managers.
+        $saveAsTemplate = $this->pageTemplates instanceof WikiTemplates && isset($this->routes['page_save_as_template']) && $this->pageTemplates->canManage($user, $space)
+            ? $this->postActionForms([$page], fn (WikiPage $item): array => [0, $this->generateUrl($this->routes['page_save_as_template']['name'], ['spaceSlug' => $space->getSlug(), 'pageSlug' => $item->getSlug()]), WikiTemplateController::csrfTokenId($space)])[0]
+            : null;
+        $pages = $this->pages();
         // 1.15: the raw Markdown for the "Copy as Markdown" button, to editors only (it holds page ids and directive
         // attributes the per-viewer render hides; Milkdown audit DN-I2).
         $revision = $page->getCurrentRevision();
@@ -521,6 +540,11 @@ final class WikiManageController extends AbstractController
         }
         // 1.30 (web_ui.children): the readable direct sub-pages, one query.
         $childrenMode = $this->layout['children'] ?? 'never';
+        // 2.19 (tree.lazy, Q-L1): the page lists its children whatever web_ui.children says, so the no-JS link of a
+        // row whose children are not rendered always leads to them.
+        if ($childrenMode === 'never' && $this->lazyTree instanceof WikiTreeLazyLoader && isset($vars['tree_ui'])) {
+            $childrenMode = 'always';
+        }
         if ($childrenMode !== 'never') {
             $vars['page_children'] = ['mode' => $childrenMode] + $this->pageChildren($user, $space, $page);
         }
@@ -564,7 +588,7 @@ final class WikiManageController extends AbstractController
         }
 
         return $this->renderPage('page_view', $vars + [
-            'page'         => $pages->pageView($space, $page, $can, $archiveForm, $deleteForm, $favourite),
+            'page'         => $pages->pageView($space, $page, $can, $archiveForm, $deleteForm, $favourite, $saveAsTemplate),
             'content_html' => $content,
             'rich_content' => $this->bodyRenderer?->hasRichContent() ?? false,
             'used_in'      => $pages->usedIn($this->linkService?->usedIn($page, $user) ?? []),
@@ -576,7 +600,7 @@ final class WikiManageController extends AbstractController
             'can_history'     => $can['history'],
             'can_archive'     => $can['archive'],
             'permissions'     => $permissions,
-        ], null, isset($vars['copy_markdown']) || isset($vars['comments']) || isset($vars['new_page_dialog']) || isset($vars['quick_access']) || isset($vars['backlinks']) || $favourite !== null
+        ], null, isset($vars['copy_markdown']) || isset($vars['comments']) || isset($vars['new_page_dialog']) || isset($vars['quick_access']) || isset($vars['backlinks']) || $favourite !== null || $saveAsTemplate !== null
             // The page carries the Markdown source (audit DR-I1) or the per-viewer comments panel and its tokens, or
             // (1.35) the new-page dialog's form token, or (1.45) the viewer's own lists and favourite form: never kept by any cache.
             ? ['Cache-Control' => 'private, no-store']
@@ -877,11 +901,13 @@ final class WikiManageController extends AbstractController
         $dialog = $this->newPageDialogEnabled() || ($this->treeContextMenu && $this->mover instanceof WikiPageMover);
 
         // REQ-TWIG-005: the Form's own CSRF field (token id wiki_new_<space id>) replaces the hand-rolled top-level _token.
-        $form = $this->createForm(WikiPageFormType::class, $data, [
+        // 2.19 (templates.enabled): Blank + the templates the person may use here (none: no field).
+        $templateChoices = $this->templateChoices($user, $space, $request);
+        $form            = $this->createForm(WikiPageFormType::class, $data, [
             'csrf_token_id'  => 'wiki_new_' . $space->getId(),
             'editor_options' => $this->editorOptions($user, $space, null),
             'placement'      => $dialog,
-        ] + $this->pageFormOptions());
+        ] + ($templateChoices !== null ? ['template_choices' => $templateChoices] : []) + $this->pageFormOptions());
         $form->handleRequest($request);
         if ($dialog && !$form->isSubmitted()) {
             // 1.35: ?place=child:<id> | above:<id> | below:<id> pre-fills the place.
@@ -926,9 +952,31 @@ final class WikiManageController extends AbstractController
                 return $renderNewPage()->setStatusCode(Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
+            // 2.19 (templates.enabled): the chosen template, read and rendered now (the choice is checked again: a key that
+            // is not offered any more reads as "not available", the same answer as a missing one).
+            $prepared = null;
+            $key      = $form->has('template') ? $form->get('template')->getData() : null;
+            if (is_string($key) && $key !== '' && $this->pageTemplates instanceof WikiTemplates) {
+                try {
+                    $prepared = $this->pageTemplates->prepare($space->getId(), $key, WikiUserRefs::fromUser($user), [], $payload->title, $request->getLocale());
+                } catch (WikiTemplateNotFoundException) {
+                    $this->flash('error', new TranslatableMessage('wiki.template.error.not_available', [], WikiPages::DOMAIN));
+
+                    return $renderNewPage()->setStatusCode(Response::HTTP_UNPROCESSABLE_ENTITY);
+                }
+                // An icon chosen in the form wins over the template's.
+                if (($payload->icon ?? '') !== '') {
+                    $prepared = new WikiPreparedPage($prepared->space, $prepared->key, $prepared->title, $prepared->content, $prepared->format, null);
+                }
+            }
+
             try {
-                $parent = $pages[1] ?? null;
-                $create = fn (): WikiPage => $this->pageService->create($space, $payload->title, $payload->content, $user, $parent, null, $this->editorFormat());
+                $parent    = $pages[1] ?? null;
+                $templates = $this->pageTemplates;
+                $create    = $prepared instanceof WikiPreparedPage && $templates instanceof WikiTemplates
+                    // The slug of a template's title is suffixed (-2, -3…) inside the create unit, never refused.
+                    ? fn (): WikiPage => $this->pageService->create($space, $prepared->title, $prepared->content, $user, $parent, $templates->freeSlug($space, $prepared->title), $prepared->format)
+                    : fn (): WikiPage => $this->pageService->create($space, $payload->title, $payload->content, $user, $parent, null, $this->editorFormat());
                 // 1.35: a place: computed by the server (audit PT-L3) and written under the space lock with the depth
                 // limit (audit PT-M1), as a move (WikiPageMover); "as child" is the last place among all children.
                 $mover = $this->mover;
@@ -949,7 +997,13 @@ final class WikiManageController extends AbstractController
             }
 
             // 1.38: the icon of the new page (already checked by the form field, with the same rules).
-            $this->applyPageIcon($page, $payload);
+            if (!$prepared instanceof WikiPreparedPage || ($payload->icon ?? '') !== '') {
+                $this->applyPageIcon($page, $payload);
+            }
+            // 2.19: the template's icon and nowo_wiki.page.created_from_template.
+            if ($prepared instanceof WikiPreparedPage) {
+                $this->pageTemplates?->created($page, $prepared, WikiUserRefs::fromUser($user));
+            }
 
             if ($this->dialogs()->isDialog($request)) {
                 return $this->dialogs()->redirectToRoute($this->routes['page_view']['name'], ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()], Response::HTTP_FOUND, $request);
@@ -962,6 +1016,31 @@ final class WikiManageController extends AbstractController
         }
 
         return $renderNewPage();
+    }
+
+    /**
+     * 2.19 (`templates.enabled`): the `template` choices of the new-page form (title => key; a host template's
+     * description is not shown), or null when the person may not use templates here (no field at all, so a reader never
+     * learns whether templates exist).
+     *
+     * @return array<string, string>|null
+     */
+    private function templateChoices(UserInterface $user, WikiSpace $space, Request $request): ?array
+    {
+        if (!$this->pageTemplates instanceof WikiTemplates || !$this->pageTemplates->canUse($user, $space)) {
+            return null;
+        }
+        $choices = [];
+        foreach ($this->pageTemplates->templates($space->getId(), WikiUserRefs::fromUser($user), $request->getLocale()) as $template) {
+            $label = $template->title;
+            // Two templates may share a title: the label stays unique (ChoiceType keys by label).
+            for ($n = 2; isset($choices[$label]); ++$n) {
+                $label = $template->title . ' (' . $n . ')';
+            }
+            $choices[$label] = $template->key;
+        }
+
+        return $choices;
     }
 
     /**
@@ -1210,9 +1289,22 @@ final class WikiManageController extends AbstractController
         // 1.53 (lazy dialogs): the "Change icon" and "Move to…" forms are not built here: their dialogs load them from
         // the space page (`?dialog=tree-icon|tree-move`, X-Nowo-Dialog: 1, {@see self::treeMenuDialog()}) when opened.
         $dialogSrc = fn (string $dialog): string => $this->generateUrl($this->routes['space']['name'], ['spaceSlug' => $space->getSlug(), 'dialog' => $dialog]);
+        $ui        = ['nodes' => $nodes, 'attr' => $attr, 'actions_template' => WikiTreeMenu::ACTIONS_TEMPLATE];
+        if (array_key_exists('lazy_actions', $treeUi)) {
+            // 2.19 (tree.lazy): the JSON rows cannot carry the menu marks (UiKit's item_attr allow-list), so the tree root
+            // says which entries every row offers (the same space-wide marks as the server rows) and how the Edit address
+            // follows from the row's link.
+            $ui['lazy_actions']                      = WikiLazyTreeUi::LAZY_ACTIONS;
+            $marks                                   = [...$flags, ...($icon ? [WikiTreeMenu::ICON_ATTRIBUTE] : []), ...($create ? [WikiNewPageMenu::CHILD_ATTRIBUTE, WikiNewPageMenu::SIBLING_ATTRIBUTE] : [])];
+            $ui['attr']['data-wiki-tree-lazy-marks'] = implode(' ', $marks);
+            $suffix                                  = $edit && isset($this->routes['page_edit']) ? $this->editSuffix($space) : null;
+            if ($suffix !== null) {
+                $ui['attr']['data-wiki-tree-lazy-edit-suffix'] = $suffix;
+            }
+        }
 
         return [
-            'tree_ui'   => ['nodes' => $nodes, 'attr' => $attr, 'actions_template' => WikiTreeMenu::ACTIONS_TEMPLATE] + $treeUi,
+            'tree_ui'   => $ui + $treeUi,
             'tree_menu' => [
                 'icon_form' => null,
                 'move_form' => null,
@@ -1233,6 +1325,19 @@ final class WikiManageController extends AbstractController
                 ],
             ],
         ];
+    }
+
+    /**
+     * 2.19 (`tree.lazy`): what the edit form's address adds to the page view's (`/edit` with the default routes), or
+     * null when the configured paths do not nest that way (the JSON rows then offer no Edit entry).
+     */
+    private function editSuffix(WikiSpace $space): ?string
+    {
+        $params = ['spaceSlug' => $space->getSlug(), 'pageSlug' => 'wiki-lazy-probe'];
+        $view   = $this->generateUrl($this->routes['page_view']['name'], $params);
+        $edit   = $this->generateUrl($this->routes['page_edit']['name'], $params);
+
+        return str_starts_with($edit, $view . '/') && !str_contains(substr($edit, strlen($view)), 'wiki-lazy-probe') ? substr($edit, strlen($view)) : null;
     }
 
     /**
@@ -2249,15 +2354,23 @@ final class WikiManageController extends AbstractController
      * Builds the page tree of a space from at most {@code pagination.max_tree_pages} active pages the user may read
      * ({@see WikiAction::View} per page: a hidden page and the pages under it stay out of the tree).
      *
-     * @return array{0: list<array{page: WikiPage, children: list<mixed>}>, 1: bool} tree and whether pages were left out
+     * 2.19 (`tree.lazy`, `$lazy`): the open part of the tree ({@see WikiTreeLazyLoader::skeleton()}) and the lazy result
+     * as the third element; the "Move" form's parents keep the whole capped tree.
+     *
+     * @return array{0: list<array{page: WikiPage, children: list<mixed>}>, 1: bool, 2: WikiLazyTree|null} tree, whether pages were left out, the lazy result
      */
-    private function buildTree(UserInterface $user, WikiSpace $space): array
+    private function buildTree(UserInterface $user, WikiSpace $space, ?WikiPage $current = null, bool $lazy = false): array
     {
+        if ($lazy && $this->lazyTree instanceof WikiTreeLazyLoader && $this->treeState instanceof WikiTreeStateStoreInterface) {
+            $open = $this->lazyTree->skeleton($user, $space, $this->treeState->expanded($user, $space), $current, $this->pageNavPosition() !== null);
+
+            return [$open->tree, $open->truncated, $open];
+        }
         $max     = max(1, $this->pagination['max_tree_pages']);
         $visible = $this->visiblePages($user, $space, $this->pageRepository->findActiveBySpace($space, $max + 1));
 
         // The truncation flag counts readable pages only, so it does not reveal that hidden pages exist.
-        return [$this->pageTreeBuilder->build(array_slice($visible, 0, $max)), count($visible) > $max];
+        return [$this->pageTreeBuilder->build(array_slice($visible, 0, $max)), count($visible) > $max, null];
     }
 
     /**
@@ -2426,9 +2539,9 @@ final class WikiManageController extends AbstractController
      */
     private function readLayoutVars(UserInterface $user, WikiSpace $space, WikiPage $page, bool $newPageMenu = false, bool $pageView = false, ?WikiViewerScope $scope = null): array
     {
-        [$tree, $truncated] = $this->buildTree($user, $space);
-        $nodes              = $this->pages()->tree($space, $tree, $page->getSlug());
-        $vars               = [
+        [$tree, $truncated, $lazy] = $this->buildTree($user, $space, $page, true);
+        $nodes                     = $this->pages()->tree($space, $tree, $page->getSlug());
+        $vars                      = [
             'tree'             => $nodes,
             'tree_truncated'   => $truncated,
             'max_tree_pages'   => $this->pagination['max_tree_pages'],
@@ -2437,7 +2550,7 @@ final class WikiManageController extends AbstractController
             // 1.38: the page's icon, shown before its title in the content card.
             'page_icon' => $page->getIcon(),
         ];
-        $treeUi = $this->treeUi($user, $space, $nodes);
+        $treeUi = $this->treeUi($user, $space, $nodes, $lazy);
         if ($treeUi !== null) {
             // 1.35: the "New page above / below / as child" menu of the tree (web_ui.new_page_dialog, page view).
             $vars['tree_ui'] = $newPageMenu ? $this->withNewPageMenu($user, $space, $treeUi, $tree) : $treeUi;
@@ -2460,7 +2573,7 @@ final class WikiManageController extends AbstractController
             $vars['quick_access'] = $quick;
         }
         // 1.39 (web_ui.page_nav): previous / next page from the tree just built (readable active pages, no query).
-        $nav = $this->pageNav($space, $tree, $page);
+        $nav = $this->pageNav($space, $tree, $page, $lazy);
         if ($nav !== null) {
             $vars['page_nav'] = $nav;
         }
@@ -2567,10 +2680,10 @@ final class WikiManageController extends AbstractController
      *
      * @return array{position: string, prev: array{title: string, icon: string|null, href: string}|null, next: array{title: string, icon: string|null, href: string}|null}|null
      */
-    private function pageNav(WikiSpace $space, array $tree, WikiPage $page): ?array
+    private function pageNav(WikiSpace $space, array $tree, WikiPage $page, ?WikiLazyTree $lazy = null): ?array
     {
-        $position = $this->layout['page_nav'] ?? 'none';
-        if (!in_array($position, ['top', 'bottom', 'both'], true) || !isset($this->routes['page_view'])) {
+        $position = $this->pageNavPosition();
+        if ($position === null) {
             return null;
         }
         $link = fn (?WikiPage $neighbour): ?array => $neighbour instanceof WikiPage ? [
@@ -2578,11 +2691,20 @@ final class WikiManageController extends AbstractController
             'icon'  => $neighbour->getIcon(),
             'href'  => $this->generateUrl($this->routes['page_view']['name'], ['spaceSlug' => $space->getSlug(), 'pageSlug' => $neighbour->getSlug()]),
         ] : null;
-        $neighbours = WikiPageNav::neighbours($tree, $page);
+        // 2.19 (tree.lazy): the nearest readable pages of the reading-order window (the tree is only its open part).
+        $neighbours = $lazy instanceof WikiLazyTree ? ['prev' => $lazy->prev, 'next' => $lazy->next] : WikiPageNav::neighbours($tree, $page);
         $prev       = $link($neighbours['prev']);
         $next       = $link($neighbours['next']);
 
         return $prev === null && $next === null ? null : ['position' => $position, 'prev' => $prev, 'next' => $next];
+    }
+
+    /** 1.39 (`web_ui.page_nav`): top, bottom or both, or null when off (or without the page view route). */
+    private function pageNavPosition(): ?string
+    {
+        $position = $this->layout['page_nav'] ?? 'none';
+
+        return is_string($position) && in_array($position, ['top', 'bottom', 'both'], true) && isset($this->routes['page_view']) ? $position : null;
     }
 
     /**
@@ -2601,9 +2723,12 @@ final class WikiManageController extends AbstractController
      *
      * @param list<array{id: string, title: string, icon: string|null, href: string, current: bool, current_path: bool, space: string, children: list<mixed>}> $nodes
      *
-     * @return array{nodes: list<array<string, mixed>>, attr: array<string, bool|string>, movable: bool}|null
+     * 2.19 (`tree.lazy`, `$lazy`): the rows get the UiKit 2.89 keys ({@see WikiLazyTreeUi::decorate()}) and the tree the
+     * `lazy_actions` of its JSON rows.
+     *
+     * @return array{nodes: list<array<string, mixed>>, attr: array<string, bool|string>, movable: bool, lazy_actions?: array<string, string>|null}|null
      */
-    private function treeUi(UserInterface $user, WikiSpace $space, array $nodes): ?array
+    private function treeUi(UserInterface $user, WikiSpace $space, array $nodes, ?WikiLazyTree $lazy = null): ?array
     {
         if (!$this->treeState instanceof WikiTreeStateStoreInterface || !isset($this->routes['space_tree'])) {
             return null;
@@ -2613,11 +2738,19 @@ final class WikiManageController extends AbstractController
         $movable = $this->mover instanceof WikiPageMover && $this->accessChecker->canEdit($user) && $this->canMoveIn($user, $space);
         $token   = $this->container->get('security.csrf.token_manager')->getToken(WikiTreeController::csrfTokenId($space))->getValue();
 
-        return [
+        $ui = [
             'nodes'   => $pages->uiTree($nodes, $this->treeState->expanded($user, $space)),
             'attr'    => $pages->treeAttributes($space, $token, $movable),
             'movable' => $movable,
         ];
+        if ($lazy instanceof WikiLazyTree && $this->lazyTreeUi instanceof WikiLazyTreeUi && isset($this->routes['space_tree_children'])) {
+            $ui['nodes']                       = $this->lazyTreeUi->decorate($user, $space, $ui['nodes'], $lazy, $movable, fn (string $id): string => $this->generateUrl($this->routes['space_tree_children']['name'], ['spaceSlug' => $space->getSlug(), 'parent' => $id]));
+            $ui['attr']['data-wiki-tree-lazy'] = true;
+            // The menu of the JSON rows: the same «…» button (readers get no menu, see withTreeMenu()).
+            $ui['lazy_actions'] = null;
+        }
+
+        return $ui;
     }
 
     /**

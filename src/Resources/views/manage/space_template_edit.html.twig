@@ -1,0 +1,30 @@
+{#
+  2.19 (templates.enabled): the new / edit form of a space template: UiKit form scaffold. Variables: page (View\FormPage
+  from WikiPageFactory::templateForm(): header "New template" / "Edit template", breadcrumbs, back link; form =
+  WikiTemplateType (title, icon, purpose, body, version; CSRF token wiki_templates_<space id>); submit wiki.template.save),
+  error (translated refusal of the last submission, or null) and placeholders (the built-in names, for the help line).
+  Overridable: web_ui.templates.space_template_edit. Blocks filled: nowo_ui_styles, nowo_ui_scripts, nowo_ui_form_body.
+#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+{% trans_default_domain 'NowoWikiBundle' %}
+
+{% block nowo_ui_styles %}
+    {% if nowo_wiki_web_ui.assets.styles ?? true %}
+        {{ parent() }}
+        <link rel="stylesheet" href="{{ asset('wiki.css', 'nowo_wiki') }}">
+    {% endif %}
+{% endblock %}
+
+{% block nowo_ui_scripts %}
+    {% if nowo_wiki_web_ui.assets.scripts ?? true %}
+        {{ parent() }}
+    {% endif %}
+{% endblock %}
+
+{% block nowo_ui_form_body %}
+    {% if error|default(null) %}
+        <div class="{{ nowo_ui_class('flash_warning', page.bundle) }}" role="alert" data-testid="wiki-template-error">{{ error }}</div>
+    {% endif %}
+    <p class="{{ nowo_ui_class('muted', page.bundle) }}" data-testid="wiki-template-placeholders">{{ 'wiki.template.form.placeholders'|trans({'%names%': placeholders|default([])|map(n => '{{' ~ n ~ '}}')|join(', ')}) }}</p>
+    {{ parent() }}
+{% endblock %}

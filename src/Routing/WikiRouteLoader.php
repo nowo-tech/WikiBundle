@@ -16,8 +16,10 @@ use Nowo\WikiBundle\Controller\WikiHistoryController;
 use Nowo\WikiBundle\Controller\WikiLinkPickerController;
 use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Controller\WikiPreviewController;
+use Nowo\WikiBundle\Controller\WikiTemplateController;
 use Nowo\WikiBundle\Controller\WikiTrashController;
 use Nowo\WikiBundle\Controller\WikiTreeBulkController;
+use Nowo\WikiBundle\Controller\WikiTreeChildrenController;
 use Nowo\WikiBundle\Controller\WikiTreeController;
 use ReflectionClass;
 use ReflectionMethod;
@@ -97,7 +99,7 @@ final class WikiRouteLoader extends Loader
             return $collection;
         }
 
-        foreach ([WikiManageController::class, WikiAttachmentController::class, WikiCollabController::class, WikiTreeController::class, WikiTrashController::class, WikiHistoryController::class, WikiCommentController::class, WikiLinkPickerController::class, WikiFavouriteController::class, WikiPreviewController::class, WikiTreeBulkController::class] as $controller) {
+        foreach ([WikiManageController::class, WikiAttachmentController::class, WikiCollabController::class, WikiTreeController::class, WikiTrashController::class, WikiHistoryController::class, WikiCommentController::class, WikiLinkPickerController::class, WikiFavouriteController::class, WikiPreviewController::class, WikiTreeBulkController::class, WikiTreeChildrenController::class, WikiTemplateController::class] as $controller) {
             foreach ((new ReflectionClass($controller))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
                 foreach ($method->getAttributes(RouteAttribute::class) as $attribute) {
                     $declared = $attribute->newInstance();

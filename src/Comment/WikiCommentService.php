@@ -44,6 +44,7 @@ use Nowo\WikiBundle\Search\WikiPlainText;
 use Nowo\WikiBundle\Security\WikiHtmlSanitizerInterface;
 use Nowo\WikiBundle\Security\WikiSpaceGuard;
 use Nowo\WikiBundle\Service\WikiEventDeferral;
+use Nowo\WikiBundle\Template\DoctrineWikiTemplateStore;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\User\WikiUserClassPolicy;
 use Nowo\WikiBundle\User\WikiUserId;
@@ -209,6 +210,8 @@ final readonly class WikiCommentService
         private ?WikiQuickAccessStore $quickAccess = null,
         private ?WikiCollabSeedClaims $seedClaims = null,
         private ?WikiTrashBatchReaderInterface $trash = null,
+        // 2.19 (templates.enabled): the space templates the person created, in the privacy export (`templates`).
+        private ?DoctrineWikiTemplateStore $templates = null,
     ) {
     }
 
@@ -710,7 +713,7 @@ final readonly class WikiCommentService
      * moved to the trash) and each comment's `in_trash` (its page, or the page's space, is in the trash): trashed data is
      * exported like live data, marked.
      *
-     * @return array{comments: list<array<string, mixed>>, reactions: list<array{comment_id: string, thread_id: string, page_id: string, emoji: string}>, threads_started: list<array{id: string, page_id: string, created_at: string}>, threads_resolved: list<array{id: string, page_id: string, resolved_at: string|null}>, revision_actor_labels?: list<array{revision_id: string, page_id: string, revision: int, channel: string|null, actor_label: string, created_at: string}>, quick_access?: array{favourites: list<array<string, string>>, visits: list<array<string, string>>}, collab_seed_claims?: list<array{page_id: string, seeded_at: string|null, seeded_by: string}>, trash?: list<array{kind: string, batch_id: string, space_id: string, page_id: string|null, trashed_at: string}>}
+     * @return array{comments: list<array<string, mixed>>, reactions: list<array{comment_id: string, thread_id: string, page_id: string, emoji: string}>, threads_started: list<array{id: string, page_id: string, created_at: string}>, threads_resolved: list<array{id: string, page_id: string, resolved_at: string|null}>, revision_actor_labels?: list<array{revision_id: string, page_id: string, revision: int, channel: string|null, actor_label: string, created_at: string}>, quick_access?: array{favourites: list<array<string, string>>, visits: list<array<string, string>>}, collab_seed_claims?: list<array{page_id: string, seeded_at: string|null, seeded_by: string}>, trash?: list<array{kind: string, batch_id: string, space_id: string, page_id: string|null, trashed_at: string}>, templates?: list<array{id: string, space_id: string, title: string}>}
      */
     public function exportAuthorData(object $user): array
     {
@@ -740,7 +743,20 @@ final readonly class WikiCommentService
         ] + ($this->provenance instanceof WikiWriteProvenanceErasure ? ['revision_actor_labels' => $this->provenance->exportActor($user)] : [])
             + $this->quickAccessExport($user)
             + $claims
-            + $this->trashExport($user);
+            + $this->trashExport($user)
+            + $this->templatesExport($user);
+    }
+
+    /**
+     * 2.19: the space templates the person created (id, space id, title), when templates are on and the user has an id.
+     *
+     * @return array{templates?: list<array{id: string, space_id: string, title: string}>}
+     */
+    private function templatesExport(object $user): array
+    {
+        $userId = WikiViewerScope::idOf($user);
+
+        return $this->templates instanceof DoctrineWikiTemplateStore && $userId !== null ? ['templates' => $this->templates->createdBy($userId)] : [];
     }
 
     /**
