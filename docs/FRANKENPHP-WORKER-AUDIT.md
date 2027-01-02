@@ -217,6 +217,15 @@ other reads hydrate arrays and never touch an identity map. Covered by the kept-
 `DddHostKernelTest::testTheReadPortsAndThePageRuleWorkOnTheDddHost` (three rounds, private manager cleared between
 them, the application's manager left empty).
 
+### 2.19 additions (templates, lazy tree)
+
+`WikiTemplates`, `WikiTemplateRenderer` (its placeholder memo is a local of one `render()` call), `DoctrineWikiTemplateStore`,
+`WikiTreeLazyLoader` (the skeleton, the open set and the readability decisions are locals of one call), `WikiLazyTreeUi`
+(the rights map is the caller's, per request), `WikiTreeChildrenController` and `WikiTemplateController` are `readonly`
+or keep no property written after construction. Host providers and resolvers are asked per call; nothing is cached
+between requests. `tests/Api/LazyTreeWebTest.php` serves two people alternately from one booted kernel: each gets their
+own rows and drag keys, and a change of rights shows on the next request.
+
 ## Usage recommendations in worker mode
 
 - The bundle works without `services_resetter` (scenario B). Keeping it enabled is still recommended for the rest of the application (Doctrine identity map, token storage).

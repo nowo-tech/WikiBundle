@@ -264,7 +264,7 @@ final class ConfigurationTest extends TestCase
     public static function removedKeys(): iterable
     {
         yield 'route_prefix' => [['route_prefix' => '/admin'], 'nowo_wiki.route_prefix', 'web_ui.path_prefix'];
-        yield 'templates' => [['templates' => ['layout' => 'base.html.twig']], 'nowo_wiki.templates', 'web_ui.layout_template'];
+        yield 'templates.layout' => [['templates' => ['layout' => 'base.html.twig']], 'nowo_wiki.templates.layout', 'web_ui.layout_template'];
         yield 'firewall' => [['firewall' => 'admin'], 'nowo_wiki.firewall', 'never had an effect'];
         yield 'database.driver' => [['database' => ['driver' => 'doctrine_orm']], 'nowo_wiki.database.driver', 'Doctrine ORM'];
         yield 'database.platform' => [['database' => ['platform' => 'mysql']], 'nowo_wiki.database.platform', 'Doctrine connection'];
@@ -441,7 +441,7 @@ final class ConfigurationTest extends TestCase
     public function testTreeDefaults(): void
     {
         $defaults = (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\Entity\\User']]);
-        self::assertSame(['enabled' => false, 'context_menu' => false, 'multi_select' => false, 'max_batch' => 100, 'bulk_rate_limiter' => null, 'max_depth' => 10, 'state_store' => null, 'default_expanded' => 'current_path'], $defaults['tree']);
+        self::assertSame(['enabled' => false, 'context_menu' => false, 'multi_select' => false, 'max_batch' => 100, 'bulk_rate_limiter' => null, 'max_depth' => 10, 'lazy' => false, 'lazy_max_pages' => 10000, 'lazy_probe_max' => 1000, 'children_rate_limiter' => null, 'state_store' => null, 'default_expanded' => 'current_path'], $defaults['tree']);
         // 2.12.0: the hover preview and the bulk / preview routes.
         self::assertSame(['enabled' => false, 'rate_limiter' => null, 'excerpt_length' => 200], $defaults['preview']);
         self::assertSame('/tools/wiki/spaces/{spaceSlug}/tree/bulk/{action}', $defaults['routes']['space_tree_bulk']['path']);

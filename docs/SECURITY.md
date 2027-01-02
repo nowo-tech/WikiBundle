@@ -20,6 +20,7 @@
 - [Creator-only spaces (2.7)](#creator-only-spaces-27)
 - [Import port (2.15)](#import-port-215)
 - [Client API (2.10.0)](#client-api-2100)
+- [Page templates and the lazy tree (2.19)](#page-templates-and-the-lazy-tree-219)
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Limits and DoS](#limits-and-dos)
@@ -608,6 +609,38 @@ prefix and stateless firewall. Decisions:
 - **`base_url` (ZKR-I-6).** `https` only, except `http://localhost` and `http://127.0.0.1`, checked at build time.
 - **Answers.** `no-store, private`, `nosniff`, no cookie, `request_id`; logs carry exception classes only, events ids
   and `/24` / `/64` networks only.
+
+## Page templates and the lazy tree (2.19)
+
+**Templates are not pages.** No reader query touches `<prefix>_page_templates`: the tree, search, the SearchKit
+documents, the link picker, the hover preview, the export ZIP, the REST and client APIs, published spaces and the AI
+context never show a template. The template pages answer **404** — the same as a space that does not exist — without
+the manage rights, for a template id of another space, a malformed id and a purged space; a host template key
+(`host:<key>`) is found only when a provider returns it for that space and person. Template writes are POST + CSRF
+(`wiki_templates_<space id>`). Placeholder values are escaped as Markdown inline text (`<`, `>`, `&` as entities, the
+other CommonMark punctuation with a backslash), one pass, no Twig / `eval` / expressions; a resolver failure is logged
+with the placeholder name only. The new page's content then goes through the page sanitizer as every page. The
+escaping is for **text positions** (paragraphs, headings, list items, table cells): a placeholder inside a link
+destination, an HTML attribute or raw HTML is covered by the page sanitizer only, so keep placeholders out of those
+(audit ZWC I-1). A PCRE failure while splitting the body fails closed: nothing is filled (ZWC I-2).
+
+**Save as template widens the audience** (audit ZWC I-3): the template copies the page's current content and every
+person who may use the space's templates sees it, even without read access to that page (page restrictions do not
+carry over). Only space managers can do it, the confirm dialog says so, and the page must be readable to them; a
+missing, archived or unreadable page is the same 404, checked after the CSRF token (ZWC-5). Template-write lock
+conflicts answer 409 with `X-Conflict-Code` (REQ-RUNTIME-003 rule 6, ZWC-4). With `templates.enabled` turned off,
+the table stays in the schema and the erasure, the export and the space purge keep covering it while it exists
+(ZWC-3).
+
+**Lazy tree.** `tree/children` answers one `404 {"error":"not_found"}` for a missing, malformed, archived, trashed,
+cross-space, cyclic or unreadable parent (with any ancestor) and for a space the person may not view; an empty array is
+a readable parent without readable children (a leaf), so hidden children are never told. A row gets a disclosure only
+from a readable child; nothing (arrow, count, title, attribute) is derived from an unreadable row; a cut probe gives no
+disclosure (fail-closed). The parent and its ancestors are read and judged before any child row is read, unreadable
+rows never take a place of the cap (the "more pages" row still shows when readable rows are left out), and
+`tree.children_rate_limiter` is required with `tree.lazy` (ZWC-1, ZWC-2). Answers are `no-store, private`; requests from another origin are refused (403), as are
+requests without a trusted user. Ids are compared exactly (REQ-SEC-006). Drag keys are hints; every move is judged
+again by the move endpoint.
 
 ## Secrets and cryptography
 

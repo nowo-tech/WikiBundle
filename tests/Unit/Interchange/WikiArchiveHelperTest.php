@@ -1196,7 +1196,8 @@ final class WikiArchiveHelperTest extends TestCase
         self::assertSame(2 * WikiArchiveHelper::JSON_CONTAINER_BYTES + 2 * WikiArchiveHelper::JSON_VALUE_BYTES + 2 * 25, WikiArchiveHelper::estimateDecodedBytes('{"a":[12345678901234567]}'));
 
         $limit = ini_get('memory_limit');
-        ini_set('memory_limit', (string) (memory_get_usage() + 268435456));
+        // PHP refuses a limit under the memory it holds (a long run keeps freed chunks): never below that.
+        ini_set('memory_limit', (string) max(memory_get_usage() + 268435456, memory_get_usage(true) + 1048576));
 
         try {
             $this->helper->assertDecodedJsonFitsInMemory(1048576);

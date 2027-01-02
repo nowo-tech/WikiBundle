@@ -1,0 +1,9 @@
+{#
+  2.19 (tree.lazy, tree.context_menu): the «…» button of a page tree row that UiKit (>= 2.89) builds from the JSON of
+  tree/children: the partial's `lazy_actions` template `page`, rendered once into a <template> and cloned per row with
+  the placeholders {id}, {href}, {label} filled as text. The same button as _tree_menu_button.html.twig; the entries a
+  JSON row offers are the tree root's `data-wiki-tree-lazy-marks` (the row's own data-* cannot carry them: UiKit's
+  item_attr allow-list), read by wiki.js (wiki-tree-menu.ts). Variables: node ({id, href, label, lazy}).
+#}
+{% trans_default_domain 'NowoWikiBundle' %}
+<button type="button" class="nowo-wiki-tree__more" tabindex="-1" hidden aria-hidden="true" aria-haspopup="menu" aria-controls="nowo-wiki-tree-menu" aria-label="{{ 'wiki.tree_menu.more'|trans({'%title%': node.label}) }}" title="{{ 'wiki.tree_menu.more'|trans({'%title%': node.label}) }}" data-wiki-tree-menu-more data-wiki-lazy-menu data-testid="wiki-tree-menu-more"><span aria-hidden="true">…</span></button>

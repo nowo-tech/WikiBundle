@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Subpáginas de %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "Más páginas…"
     move: "Mover"
     move_title: "Mover «%title%»"
     move_parent: "Página superior"
@@ -423,6 +425,53 @@ wiki:
     title: "Vistas recientemente"
   backlinks:
     title: "Enlazada desde"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Plantillas"
+    intro: "Puntos de partida reutilizables para las páginas nuevas de este espacio."
+    new: "Nueva plantilla"
+    edit: "Editar"
+    edit_title: "Editar «%title%»"
+    save: "Guardar plantilla"
+    save_as: "Guardar como plantilla"
+    save_as_confirm_title: "¿Guardar esta página como plantilla?"
+    save_as_confirm_message: "El contenido actual de «%title%» pasa a ser una plantilla de este espacio. Todas las personas que pueden usar las plantillas de este espacio verán ese contenido, aunque no tengan acceso a esta página."
+    delete: "Eliminar"
+    delete_confirm_title: "¿Eliminar esta plantilla?"
+    delete_confirm_message: "Se eliminará «%title%». Las páginas creadas a partir de ella no cambian."
+    created: "Plantilla «%title%» creada."
+    saved: "Plantilla «%title%» guardada."
+    deleted: "Plantilla eliminada."
+    empty: "Aún no hay plantillas."
+    choice: "Plantilla"
+    choice_help: "Empieza la página desde una plantilla de este espacio o desde una página en blanco."
+    column:
+      title: "Título"
+      source: "Origen"
+      purpose: "Propósito"
+      updated: "Modificada"
+    source:
+      space: "Este espacio"
+      host: "Integrada"
+    form:
+      title: "Título"
+      title_help: "También el título de las páginas nuevas, con marcadores como {{date}}."
+      purpose: "Propósito"
+      purpose_help: "Clave opcional que puede pedir un flujo de la aplicación (minúsculas, dígitos, - y _; única en el espacio)."
+      body: "Cuerpo (Markdown)"
+      body_help: "El contenido de las páginas nuevas. Los marcadores dentro de bloques de código se dejan tal cual."
+      placeholders: "Marcadores: %names%."
+    error:
+      limit_reached: "Este espacio ya tiene %count% plantillas, el máximo."
+      purpose_taken: "Otra plantilla de este espacio ya tiene este propósito."
+      version_conflict: "Otra persona ha cambiado esta plantilla mientras tanto; recárgala y vuelve a aplicar tus cambios."
+      conflict: "No se ha podido guardar la plantilla; inténtalo de nuevo."
+      not_available: "Esta plantilla ya no está disponible."
+      invalid_title: "El título está vacío o es demasiado largo."
+      invalid_body: "El cuerpo es demasiado grande."
+      invalid_icon: "Este icono no está permitido."
+      invalid_purpose: "El propósito solo puede contener minúsculas, dígitos, - y _ (32 como máximo)."
+      invalid_placeholders: "El cuerpo tiene demasiados marcadores."
 wiki_page_form:
   title:
     placeholder: "Título de la página"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Empieza a escribir…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Página en blanco"

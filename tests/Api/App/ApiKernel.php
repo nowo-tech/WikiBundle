@@ -137,7 +137,7 @@ final class ApiKernel extends Kernel
             'csrf_protection'      => true,
             'form'                 => ['csrf_protection' => true],
             'session'              => ['storage_factory_id' => 'session.storage.factory.mock_file'],
-            'rate_limiter'         => ['wiki_comments' => ['policy' => 'sliding_window', 'limit' => 1000, 'interval' => '1 minute'], 'wiki_kb_search' => ['policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour']],
+            'rate_limiter'         => ['wiki_comments' => ['policy' => 'sliding_window', 'limit' => 1000, 'interval' => '1 minute'], 'wiki_kb_search' => ['policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour'], 'wiki_tree_children' => ['policy' => 'sliding_window', 'limit' => 1000, 'interval' => '1 minute']],
         ]);
         $container->extension('security', [
             'providers' => ['app' => ['entity' => ['class' => TestUserEntity::class, 'property' => 'id']]],

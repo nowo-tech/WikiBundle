@@ -58,6 +58,14 @@ services:
             - '../../Markdown/WikiRenderReachIntersection.php'
             - '../../Markdown/Milkdown/'
             - '../../Collaboration/'
+            # 2.19: registered by WikiExtension with templates.enabled / tree.lazy only (per-call values excluded too).
+            - '../../Template/'
+            - '../../Event/WikiTemplateEvent.php'
+            - '../../Event/WikiPageCreatedFromTemplateEvent.php'
+            - '../../Tree/WikiTreeLazyLoader.php'
+            - '../../Tree/WikiLazyTreeUi.php'
+            - '../../Tree/WikiLazyTree.php'
+            - '../../Tree/WikiLazyBranch.php'
             # 2.15: the import port, registered by WikiExtension with import_api.enabled only.
             - '../../Import/'
             # 1.50: the space lifecycle, registered by WikiExtension (the purge knows which tables exist).
@@ -364,6 +372,36 @@ services:
             $previews: null
             $people: null
             $rateLimiter: null
+
+    # 2.19: the children of a lazy page tree row (404 without tree.lazy: the loader is then null).
+    Nowo\WikiBundle\Controller\WikiTreeChildrenController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $routes: '%nowo_wiki.routes%'
+            $loader: null
+            $ui: null
+            $rateLimiter: null
+            $translator: '@?translator'
+            $contextMenu: '%nowo_wiki.tree.context_menu%'
+            $trash: '@?Nowo\WikiBundle\Trash\WikiTrashService'
+            $allowUnauthenticated: '%nowo_wiki.security.allow_unauthenticated%'
+
+    # 2.19: the template pages of a space (404 without templates.enabled: the service is then null).
+    Nowo\WikiBundle\Controller\WikiTemplateController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $routes: '%nowo_wiki.routes%'
+            $pageFactory: '@Nowo\WikiBundle\Ui\WikiPageFactory'
+            $templates: null
+            $translator: '@?translator'
+            $pageIconField: '%nowo_wiki.page_icon.form_field%'
+            $iconPicker: '%nowo_wiki.icon_picker%'
+            $pageIcons: '@?Nowo\WikiBundle\Service\WikiPageIconService'
+            $conflicts: '@Nowo\WikiBundle\Transaction\WikiConflictAnswer'
 
     # 2.12.0: the bulk actions of the page tree (404 without tree.multi_select: the service is then null).
     Nowo\WikiBundle\Controller\WikiTreeBulkController:

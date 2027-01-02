@@ -506,6 +506,14 @@ final class WikiSpaceLifecycleTest extends TestCase
         $hostRow = new TestUserEntity('u-host');
         $this->em->persist($hostRow);
         $this->em->flush();
+        // 2.19: a template in each space; the doomed space's goes with it, with templates.enabled off too while the table
+        // exists (audit ZWC-3: this purger has no `templates` switch).
+        foreach ([$this->keep, $this->doomed] as $n => $space) {
+            $this->em->getConnection()->executeStatement(
+                "INSERT INTO wiki_page_templates (id, space_id, slot, title, body_markdown, created_at, updated_at, version) VALUES (?, ?, 1, 'T', 'x', '2027-01-02 09:30:00', '2027-01-02 09:30:00', 1)",
+                ['00000000-0000-4000-8000-00000000000' . ($n + 1), $space->getId()],
+            );
+        }
         $lifecycle = $this->lifecycle(batchSize: 2);
 
         try {
@@ -525,6 +533,7 @@ final class WikiSpaceLifecycleTest extends TestCase
         self::assertSame(['d-a1', 'd-a2'], $this->sorted($this->events[WikiEvents::ATTACHMENT_DELETED]));
         self::assertSame(['/files/d-1.png', '/files/d-2.png'], $this->sorted($this->events[WikiEvents::PAGE_FILES_PURGED]));
         self::assertSame([$this->doomed->getId() . ':3'], $this->events[WikiEvents::SPACE_PURGED]);
+        self::assertSame([$this->keep->getId()], $this->em->getConnection()->fetchFirstColumn('SELECT space_id FROM wiki_page_templates'));
         self::assertTrue($this->em->isOpen());
         self::assertTrue($this->em->contains($hostRow), 'The host\'s rows stay managed.');
         self::assertFalse($this->em->contains($this->doomed), 'The purged rows are forgotten.');

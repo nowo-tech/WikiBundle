@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Subpagina’s van %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "Meer pagina’s…"
     move: "Verplaatsen"
     move_title: "“%title%” verplaatsen"
     move_parent: "Bovenliggende pagina"
@@ -423,6 +425,53 @@ wiki:
     title: "Recent bekeken"
   backlinks:
     title: "Gelinkt vanaf"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Sjablonen"
+    intro: "Herbruikbare startpunten voor nieuwe pagina’s in deze ruimte."
+    new: "Nieuw sjabloon"
+    edit: "Bewerken"
+    edit_title: "“%title%” bewerken"
+    save: "Sjabloon opslaan"
+    save_as: "Opslaan als sjabloon"
+    save_as_confirm_title: "Deze pagina opslaan als sjabloon?"
+    save_as_confirm_message: "De huidige inhoud van “%title%” wordt een sjabloon van deze ruimte. Iedereen die de sjablonen van deze ruimte mag gebruiken, ziet die inhoud, ook zonder toegang tot deze pagina."
+    delete: "Verwijderen"
+    delete_confirm_title: "Dit sjabloon verwijderen?"
+    delete_confirm_message: "“%title%” wordt verwijderd. Pagina’s die ermee zijn gemaakt, veranderen niet."
+    created: "Sjabloon “%title%” aangemaakt."
+    saved: "Sjabloon “%title%” opgeslagen."
+    deleted: "Sjabloon verwijderd."
+    empty: "Nog geen sjablonen."
+    choice: "Sjabloon"
+    choice_help: "Begin de pagina met een sjabloon van deze ruimte of met een lege pagina."
+    column:
+      title: "Titel"
+      source: "Herkomst"
+      purpose: "Doel"
+      updated: "Gewijzigd"
+    source:
+      space: "Deze ruimte"
+      host: "Ingebouwd"
+    form:
+      title: "Titel"
+      title_help: "Ook de titel van nieuwe pagina’s, met plaatshouders zoals {{date}}."
+      purpose: "Doel"
+      purpose_help: "Optionele sleutel die een flow van de applicatie kan opvragen (kleine letters, cijfers, - en _; uniek in de ruimte)."
+      body: "Inhoud (Markdown)"
+      body_help: "De inhoud van nieuwe pagina’s. Plaatshouders in codeblokken blijven zoals ze geschreven zijn."
+      placeholders: "Plaatshouders: %names%."
+    error:
+      limit_reached: "Deze ruimte heeft al %count% sjablonen, het maximum."
+      purpose_taken: "Een ander sjabloon van deze ruimte heeft dit doel al."
+      version_conflict: "Iemand anders heeft dit sjabloon intussen gewijzigd; laad het opnieuw en breng je wijzigingen opnieuw aan."
+      conflict: "Het sjabloon kon niet worden opgeslagen; probeer het opnieuw."
+      not_available: "Dit sjabloon is niet meer beschikbaar."
+      invalid_title: "De titel is leeg of te lang."
+      invalid_body: "De inhoud is te groot."
+      invalid_icon: "Dit pictogram is niet toegestaan."
+      invalid_purpose: "Het doel mag alleen kleine letters, cijfers, - en _ bevatten (hoogstens 32)."
+      invalid_placeholders: "De inhoud heeft te veel plaatshouders."
 wiki_page_form:
   title:
     placeholder: "Paginatitel"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Begin met schrijven…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Lege pagina"

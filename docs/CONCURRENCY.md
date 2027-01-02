@@ -11,6 +11,7 @@ in [FRANKENPHP-WORKER-AUDIT.md](FRANKENPHP-WORKER-AUDIT.md); the REST API's answ
 - [Rules every write follows](#rules-every-write-follows)
 - [Write paths](#write-paths)
   - [Favourites (2.18)](#favourites-218)
+  - [Templates (2.19)](#templates-219)
 - [Lock order](#lock-order)
 - [Conflict answers](#conflict-answers)
 - [Retries and replays](#retries-and-replays)
@@ -106,6 +107,25 @@ User ids are compared exactly in PHP (REQ-SEC-006); a row of a look-alike id (`A
 collation) keeps its slot and moves the search past it, it is never counted as the person's. Removing a favourite
 frees its slot, as does deleting the page (`ON DELETE CASCADE`). `tests/Database/WikiFavouriteStoreRaceTest.php`
 holds the last slot uncommitted on a second connection: exactly one of the two adds is stored.
+
+### Templates (2.19)
+
+`DoctrineWikiTemplateStore` gives every space template a `slot` from 1 to `templates.max_per_space`, with the unique
+keys `(space_id, slot)` and `(space_id, purpose)`:
+
+1. read the space's rows (`space_id, slot, purpose`) with a plain `SELECT` (no locking read before the insert);
+2. the purpose among them: *purpose taken* (409); as many rows as the limit: *limit reached*;
+3. otherwise `INSERT` at the lowest free slot in its own unit;
+4. a unique violation (the other request took the slot or the purpose) reads again and decides again: at most 3
+   inserts; after the third violation, rule 6 `CONFLICT_001` (nothing written).
+
+An edit is one compare-and-set `UPDATE … SET …, version = version + 1 WHERE id = ? AND space_id = ? AND version = ?`;
+0 rows is read again: gone (404) or changed (409, `version_conflict`); a purpose that hits the unique key is 409. A
+delete is one statement (a row already gone is "done"). "New page from a template" is the page create unit: with the
+page tree the mover's (space lock, the parent judged again on the locked rows, last among its siblings), without it the
+page service's with the free slug chosen again when a concurrent create took it (3 attempts). The lazy tree is
+read-only. `tests/Database/WikiTemplateStoreRaceTest.php` holds a template row uncommitted on a second connection: the
+cap and the purpose hold.
 
 ## Lock order
 

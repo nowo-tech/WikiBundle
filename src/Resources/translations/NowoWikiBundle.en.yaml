@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Sub-pages of %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "More pages…"
     move: "Move"
     move_title: "Move “%title%”"
     move_parent: "Parent page"
@@ -423,6 +425,53 @@ wiki:
     title: "Recently viewed"
   backlinks:
     title: "Linked from"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Templates"
+    intro: "Reusable starting points for new pages in this space."
+    new: "New template"
+    edit: "Edit"
+    edit_title: "Edit “%title%”"
+    save: "Save template"
+    save_as: "Save as template"
+    save_as_confirm_title: "Save this page as a template?"
+    save_as_confirm_message: "The current content of “%title%” becomes a template of this space. Everyone who may use the templates of this space will see that content, even without access to this page."
+    delete: "Delete"
+    delete_confirm_title: "Delete this template?"
+    delete_confirm_message: "“%title%” will be deleted. Pages created from it are not changed."
+    created: "Template “%title%” created."
+    saved: "Template “%title%” saved."
+    deleted: "Template deleted."
+    empty: "No templates yet."
+    choice: "Template"
+    choice_help: "Start the page from a template of this space, or from a blank page."
+    column:
+      title: "Title"
+      source: "Source"
+      purpose: "Purpose"
+      updated: "Changed"
+    source:
+      space: "This space"
+      host: "Built in"
+    form:
+      title: "Title"
+      title_help: "Also the title of new pages, with placeholders such as {{date}}."
+      purpose: "Purpose"
+      purpose_help: "Optional key a host flow can ask for (lowercase letters, digits, - and _; unique in the space)."
+      body: "Body (Markdown)"
+      body_help: "The content of new pages. Placeholders in code blocks are left as written."
+      placeholders: "Placeholders: %names%."
+    error:
+      limit_reached: "This space already has %count% templates, the maximum."
+      purpose_taken: "Another template of this space already has this purpose."
+      version_conflict: "Someone else changed this template meanwhile; reload it and apply your changes again."
+      conflict: "The template could not be saved; try again."
+      not_available: "This template is not available any more."
+      invalid_title: "The title is empty or too long."
+      invalid_body: "The body is too large."
+      invalid_icon: "This icon is not allowed."
+      invalid_purpose: "The purpose may only hold lowercase letters, digits, - and _ (32 at most)."
+      invalid_placeholders: "The body has too many placeholders."
 wiki_page_form:
   title:
     placeholder: "Page title"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Start writing…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Blank page"

@@ -3,7 +3,7 @@ import { bindThreadList } from './wiki-comments-list';
 import { bindCommentsModeration } from './wiki-comments-moderation';
 import { bindFocusTreeDrawer, bindTreeHiddenFocus, observeCardToolbar } from './wiki-layout';
 import { bindNewPageMenu } from './wiki-new-page';
-import { bindTreeMenu } from './wiki-tree-menu';
+import { bindTreeMenu, watchLazyRows } from './wiki-tree-menu';
 import { bindTreeSelect } from './wiki-tree-select';
 import WikiPreviewController from './wiki-preview';
 import { initPlainTrees } from './wiki-plain-tree';
@@ -107,6 +107,20 @@ const groupOf = (item: HTMLLIElement): HTMLUListElement | null => item.querySele
 const linkOf = (item: HTMLLIElement): HTMLElement | null => item.querySelector<HTMLElement>(':scope > .nowo-ui-tree__row > [data-nowo-ui-tree-item]');
 
 /**
+ * 2.19 (`tree.lazy`): whether the row's children are not loaded yet (a UiKit lazy group that still has its loader and
+ * no rows). A move into it goes last (the server clamps the index) and the row leaves the DOM: it comes back with the
+ * group's rows when the parent is unfolded.
+ */
+const unloaded = (item: HTMLLIElement): boolean => {
+    const group = groupOf(item);
+
+    return group !== null && group.hasAttribute('data-nowo-ui-tree-children-url') && childItems(group).length === 0;
+};
+
+/** Index sent for "last among the children" (the mover clamps it). */
+export const LAST_INDEX = 2147483647;
+
+/**
  * Turns a tree move request into a target (null when there is nowhere to go: first item up, top level out, a drop
  * onto the page itself or into its own sub-tree).
  *
@@ -130,7 +144,7 @@ export function planTreeMove(tree: HTMLElement, detail: TreeMoveDetail | TreeDro
             case 'in': {
                 const previous = siblings[index - 1];
 
-                return previous ? { item, parent: previous, index: childItems(groupOf(previous)).length } : null;
+                return previous ? { item, parent: previous, index: unloaded(previous) ? LAST_INDEX : childItems(groupOf(previous)).length } : null;
             }
             default: {
                 if (!parent) {
@@ -146,7 +160,7 @@ export function planTreeMove(tree: HTMLElement, detail: TreeMoveDetail | TreeDro
         return null;
     }
     if (detail.position === 'inside') {
-        return { item, parent: target, index: childItems(groupOf(target)).filter((el) => el !== item).length };
+        return { item, parent: target, index: unloaded(target) ? LAST_INDEX : childItems(groupOf(target)).filter((el) => el !== item).length };
     }
     const others = childItems(target.parentElement).filter((el) => el !== item);
 
@@ -165,7 +179,9 @@ export function applyTreeMove(tree: HTMLElement, plan: TreePlan): void {
     const { item, parent, index } = plan;
     const oldParent = parentNode(tree, item);
     let list: HTMLElement = tree;
-    if (parent) {
+    // 2.19 (tree.lazy): into a parent whose children are not loaded, the row leaves the DOM (it comes with the group).
+    const away = parent !== null && unloaded(parent);
+    if (parent && !away) {
         let group = groupOf(parent);
         const link = linkOf(parent);
         if (!group) {
@@ -183,7 +199,9 @@ export function applyTreeMove(tree: HTMLElement, plan: TreePlan): void {
         list = group;
     }
     item.remove();
-    list.insertBefore(item, childItems(list)[index] ?? null);
+    if (!away) {
+        list.insertBefore(item, childItems(list)[index] ?? null);
+    }
     if (oldParent && oldParent !== parent && childItems(groupOf(oldParent)).length === 0) {
         groupOf(oldParent)?.remove();
         const toggle = oldParent.querySelector(':scope > .nowo-ui-tree__row > .nowo-ui-tree__toggle');
@@ -209,9 +227,41 @@ export function applyTreeMove(tree: HTMLElement, plan: TreePlan): void {
     tree.querySelectorAll<HTMLElement>('[data-nowo-ui-tree-item]').forEach((link) => {
         link.tabIndex = -1;
     });
-    const link = linkOf(item) as HTMLElement;
+    const link = linkOf(away ? (parent as HTMLLIElement) : item) as HTMLElement;
     link.tabIndex = 0;
     link.focus();
+}
+
+/**
+ * 2.19 (`tree.lazy`): draws the `<prefix>:<name>` page icon of the rows UiKit built from JSON (`data-wiki-icon`; UiKit
+ * draws only text icons) the way the server's icon partial does for the tree's icon set (`data-wiki-icon-set`):
+ * `tabler:` with tabler-icons, `bi:` with bootstrap-icons; any other value or set draws nothing (as the partial without
+ * a fallback). Emoji icons are UiKit's text `icon`. Rows that have an icon already are left alone.
+ *
+ * @param tree - The tree root.
+ */
+export function drawLazyIcons(tree: HTMLElement): void {
+    const set = tree.dataset.wikiIconSet ?? '';
+    tree.querySelectorAll<HTMLLIElement>(`${NODE}[data-wiki-icon]`).forEach((item) => {
+        const link = linkOf(item);
+        const match = /^([a-z0-9-]+):([a-z0-9-]+)$/.exec(String(item.dataset.wikiIcon));
+        if (!link || !match || link.querySelector('.nowo-wiki-page-icon, .nowo-ui-tree__icon') !== null) {
+            return;
+        }
+        const name = (set === 'tabler-icons' && match[1] === 'tabler' && `ti ti-${match[2]}`) || (set === 'bootstrap-icons' && match[1] === 'bi' && `bi bi-${match[2]}`);
+        if (!name) {
+            return;
+        }
+        const doc = tree.ownerDocument;
+        const span = doc.createElement('span');
+        span.className = 'nowo-wiki-page-icon';
+        span.setAttribute('aria-hidden', 'true');
+        const glyph = doc.createElement('i');
+        glyph.className = name;
+        glyph.setAttribute('aria-hidden', 'true');
+        span.append(glyph);
+        link.insertBefore(span, link.querySelector('[data-nowo-ui-tree-label]'));
+    });
 }
 
 /**
@@ -309,6 +359,8 @@ export function bindWikiTree(doc: Document = document): void {
     };
     doc.addEventListener('nowo-ui:tree:move', onMove);
     doc.addEventListener('nowo-ui:tree:drop', onMove);
+    // 2.19 (tree.lazy): the page icons of the rows loaded from tree/children.
+    watchLazyRows(doc, () => doc.querySelectorAll<HTMLElement>('[data-wiki-tree-lazy]').forEach(drawLazyIcons));
 }
 
 /** The part of the nowo-tech/milkdown-editor-bundle browser API the wiki uses (1.13, `editor.type: milkdown`). */

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\WikiBundle\PageFile;
 
-use Nowo\WikiBundle\Markdown\WikiMarkdownReferenceExtractor;
+use Nowo\WikiBundle\Markdown\WikiMarkdownCodeRegions;
 
 use function count;
 use function html_entity_decode;
@@ -43,12 +43,8 @@ final readonly class WikiPageFileExtractor
     /** Longest name kept (characters). */
     private const MAX_NAME = 200;
 
-    /** Fenced code, indented code and code spans (as {@see WikiMarkdownReferenceExtractor}). */
-    private const CODE = [
-        '/^( {0,3})(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\2[`~]*[ \t]*$|\z)/ms',
-        '/^(?: {4}|\t)[^\n]*$/m',
-        '/(`+)(?!`).+?(?<!`)\1(?!`)/s',
-    ];
+    /** Fenced code, indented code and code spans (2.19: shared, {@see WikiMarkdownCodeRegions::CODE}). */
+    private const CODE = WikiMarkdownCodeRegions::CODE;
 
     /**
      * A file card on its own line, after optional block quote / list item markers (possessive: no backtracking on
@@ -59,8 +55,8 @@ final readonly class WikiPageFileExtractor
     /** An image: `![alt](url)` or `![alt](url "title")`, the URL without spaces or `<…>` wrapped; not after `\`. */
     private const IMAGE = '/(?<!\\\\)!\[([^\]\n]{0,500})\]\(\s*(?:<([^>\n]{1,2048})>|([^\s()<>]{1,2048}))(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'))?\s*\)/';
 
-    /** HTML comments (skipped like code). */
-    private const COMMENT = '/<!--.*?-->/s';
+    /** HTML comments (skipped like code; 2.19: shared, {@see WikiMarkdownCodeRegions::COMMENT}). */
+    private const COMMENT = WikiMarkdownCodeRegions::COMMENT;
 
     /** One attribute token, anchored at the offset (Milkdown's `DirectiveAttributes::TOKEN`). */
     private const TOKEN = '/\G\s*(?:([#.])([^\s"\'=<>`#.}]+)|([a-z][a-z0-9_-]{0,40})(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`}]+)))?)/';

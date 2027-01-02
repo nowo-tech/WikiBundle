@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Subpáginas de %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "Mais páginas…"
     move: "Mover"
     move_title: "Mover «%title%»"
     move_parent: "Página superior"
@@ -423,6 +425,53 @@ wiki:
     title: "Vistas recentemente"
   backlinks:
     title: "Ligada a partir de"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Modelos"
+    intro: "Pontos de partida reutilizáveis para as páginas novas deste espaço."
+    new: "Novo modelo"
+    edit: "Editar"
+    edit_title: "Editar “%title%”"
+    save: "Guardar modelo"
+    save_as: "Guardar como modelo"
+    save_as_confirm_title: "Guardar esta página como modelo?"
+    save_as_confirm_message: "O conteúdo atual de “%title%” passa a ser um modelo deste espaço. Todas as pessoas que podem usar os modelos deste espaço verão esse conteúdo, mesmo sem acesso a esta página."
+    delete: "Eliminar"
+    delete_confirm_title: "Eliminar este modelo?"
+    delete_confirm_message: "“%title%” será eliminado. As páginas criadas a partir dele não mudam."
+    created: "Modelo “%title%” criado."
+    saved: "Modelo “%title%” guardado."
+    deleted: "Modelo eliminado."
+    empty: "Ainda não há modelos."
+    choice: "Modelo"
+    choice_help: "Comece a página a partir de um modelo deste espaço ou de uma página em branco."
+    column:
+      title: "Título"
+      source: "Origem"
+      purpose: "Finalidade"
+      updated: "Alterado"
+    source:
+      space: "Este espaço"
+      host: "Integrado"
+    form:
+      title: "Título"
+      title_help: "Também o título das páginas novas, com marcadores como {{date}}."
+      purpose: "Finalidade"
+      purpose_help: "Chave opcional que um fluxo da aplicação pode pedir (minúsculas, dígitos, - e _; única no espaço)."
+      body: "Corpo (Markdown)"
+      body_help: "O conteúdo das páginas novas. Os marcadores em blocos de código ficam como estão escritos."
+      placeholders: "Marcadores disponíveis: %names%."
+    error:
+      limit_reached: "Este espaço já tem %count% modelos, o máximo."
+      purpose_taken: "Outro modelo deste espaço já tem esta finalidade."
+      version_conflict: "Outra pessoa alterou este modelo entretanto; recarregue-o e aplique de novo as suas alterações."
+      conflict: "Não foi possível guardar o modelo; tente de novo."
+      not_available: "Este modelo já não está disponível."
+      invalid_title: "O título está vazio ou é demasiado longo."
+      invalid_body: "O corpo é demasiado grande."
+      invalid_icon: "Este ícone não é permitido."
+      invalid_purpose: "A finalidade só pode conter minúsculas, dígitos, - e _ (no máximo 32)."
+      invalid_placeholders: "O corpo tem demasiados marcadores."
 wiki_page_form:
   title:
     placeholder: "Título da página"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Comece a escrever…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Página em branco"

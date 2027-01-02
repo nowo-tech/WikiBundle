@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Sottopagine di %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "Altre pagine…"
     move: "Sposta"
     move_title: "Sposta «%title%»"
     move_parent: "Pagina superiore"
@@ -423,6 +425,53 @@ wiki:
     title: "Viste di recente"
   backlinks:
     title: "Collegata da"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Modelli"
+    intro: "Punti di partenza riutilizzabili per le nuove pagine di questo spazio."
+    new: "Nuovo modello"
+    edit: "Modifica"
+    edit_title: "Modifica «%title%»"
+    save: "Salva modello"
+    save_as: "Salva come modello"
+    save_as_confirm_title: "Salvare questa pagina come modello?"
+    save_as_confirm_message: "Il contenuto attuale di «%title%» diventa un modello di questo spazio. Tutte le persone che possono usare i modelli di questo spazio vedranno questo contenuto, anche senza accesso a questa pagina."
+    delete: "Elimina"
+    delete_confirm_title: "Eliminare questo modello?"
+    delete_confirm_message: "«%title%» verrà eliminato. Le pagine create a partire da esso non cambiano."
+    created: "Modello «%title%» creato."
+    saved: "Modello «%title%» salvato."
+    deleted: "Modello eliminato."
+    empty: "Ancora nessun modello."
+    choice: "Modello"
+    choice_help: "Inizia la pagina da un modello di questo spazio o da una pagina vuota."
+    column:
+      title: "Titolo"
+      source: "Origine"
+      purpose: "Scopo"
+      updated: "Modificato"
+    source:
+      space: "Questo spazio"
+      host: "Integrato"
+    form:
+      title: "Titolo"
+      title_help: "Anche il titolo delle nuove pagine, con segnaposto come {{date}}."
+      purpose: "Scopo"
+      purpose_help: "Chiave facoltativa che un flusso dell’applicazione può richiedere (lettere minuscole, cifre, - e _; unica nello spazio)."
+      body: "Corpo (Markdown)"
+      body_help: "Il contenuto delle nuove pagine. I segnaposto nei blocchi di codice restano come sono scritti."
+      placeholders: "Segnaposto: %names%."
+    error:
+      limit_reached: "Questo spazio ha già %count% modelli, il massimo."
+      purpose_taken: "Un altro modello di questo spazio ha già questo scopo."
+      version_conflict: "Qualcun altro ha modificato questo modello nel frattempo; ricaricalo e applica di nuovo le tue modifiche."
+      conflict: "Impossibile salvare il modello; riprova."
+      not_available: "Questo modello non è più disponibile."
+      invalid_title: "Il titolo è vuoto o troppo lungo."
+      invalid_body: "Il corpo è troppo grande."
+      invalid_icon: "Questa icona non è consentita."
+      invalid_purpose: "Lo scopo può contenere solo lettere minuscole, cifre, - e _ (al massimo 32)."
+      invalid_placeholders: "Il corpo ha troppi segnaposto."
 wiki_page_form:
   title:
     placeholder: "Titolo della pagina"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Inizia a scrivere…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Pagina vuota"

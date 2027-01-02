@@ -25,6 +25,8 @@ Since **1.10** every wiki page extends a [UiKitBundle](https://github.com/nowo-t
 | `page_diff` | `@NowoWikiBundle/manage/page_diff.html.twig` | `@NowoUiKit/page/show.html.twig` | `ShowPage` from `WikiPageFactory::diff()` | `diff` (list of `{kind: same\|add\|remove, line}`), `routes`, `dashboard_route` |
 | `search` | `@NowoWikiBundle/manage/search.html.twig` | `@NowoUiKit/page/list.html.twig` | `ListPage` from `WikiPageFactory::search()` | `query`, `global_search`, `routes`, `dashboard_route` |
 | `ai_ask` | `@NowoWikiBundle/manage/ai_ask.html.twig` | `@NowoUiKit/page/form.html.twig` | `FormPage` from `WikiPageFactory::aiAsk()` | `question`, `answer`, `sources`, `error`, `csrf_token_id`, `routes`, `dashboard_route` |
+| `space_templates` (2.19, `templates.enabled`) | `@NowoWikiBundle/manage/space_templates.html.twig` | `@NowoUiKit/page/list.html.twig` | `ListPage` from `WikiPageFactory::spaceTemplates()` | `items` |
+| `space_template_edit` (2.19) | `@NowoWikiBundle/manage/space_template_edit.html.twig` | `@NowoUiKit/page/form.html.twig` | `FormPage` from `WikiPageFactory::templateForm()` | `error`, `placeholders` |
 
 Every page also reads the Twig global `nowo_wiki_web_ui` (1.21: a service, so any bundle order works; `assets`, `slots`, `import_export`, `space_index`; see [CONFIGURATION › Host hooks](CONFIGURATION.md#host-hooks-121)).
 

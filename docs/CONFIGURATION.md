@@ -66,6 +66,8 @@ Root key: `nowo_wiki`.
   - [Section anchors and the link picker (1.40)](#section-anchors-and-the-link-picker-140)
   - [Embeds (2.13)](#embeds-213)
 - [Page tree (1.14)](#page-tree-114)
+  - [Lazy page tree (2.19)](#lazy-page-tree-219)
+- [Page templates (2.19)](#page-templates-219)
 - [Trash (1.14)](#trash-114)
 - [Page files (1.20)](#page-files-120)
 - [History timeline (1.15)](#history-timeline-115)
@@ -332,6 +334,63 @@ sub-tree, including descendants the actor cannot see: their readers become those
 Decisions (2026-11-03, see [ROADMAP › Decided](ROADMAP.md#decided)): pages move within their space only (D-W1); the
 depth limit defaults to 10 (D-W2); sibling order uses sparse integers in the existing `position` column (D-W27, no
 schema change); the fold state lives in the session unless `tree.state_store` names a per-user store (D-W28).
+
+## Lazy page tree (2.19)
+
+```yaml
+nowo_wiki:
+    tree:
+        enabled: true
+        lazy: true                  # literal boolean; needs tree.enabled (silently off without it)
+        lazy_max_pages: 10000       # 100..50000: the skeleton read (id, parent) of the space's active pages
+        lazy_probe_max: 1000        # 50..5000: child rows probed for the disclosures of the rendered rows
+        children_rate_limiter: limiter.wiki_tree_children # required with lazy: a RateLimiterFactory for tree/children (per user)
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `tree.lazy` | `false` | The sidebar renders the open part only (the current path, its siblings, the open branches, at most `pagination.max_tree_pages` rows); UiKit (>= 2.89) loads the other rows from `tree/children` |
+| `tree.lazy_max_pages` | 10000 | Pages of the skeleton read; past it the "more pages" notice shows and the rest is treated as absent |
+| `tree.lazy_probe_max` | 1000 | A rendered row gets a disclosure when one of its probed children is readable; a parent past the probe gets none (its page lists its children). Also the rows read past the render cap: when more than this many hidden rows come first, the sidebar can be incomplete without a notice (fail-closed); raise it for spaces with many restricted pages |
+| `tree.children_rate_limiter` | null | **Required with `tree.lazy`** (the container build fails without it, like `tree.bulk_rate_limiter`): 429 with `Retry-After` past it (UiKit shows its Retry row), e.g. `framework.rate_limiter.wiki_tree_children: {policy: sliding_window, limit: 120, interval: "1 minute"}` |
+| `routes.space_tree_children` | `…/spaces/{spaceSlug}/tree/children` | GET, `?parent=<page id>`, `Accept: application/json`, same origin |
+
+The answer is a bare JSON array of at most min(500, `pagination.max_tree_pages`) rows (camelCase keys of the UiKit
+lazy contract: `id`, `label`, `href`, `itemAttr`, `actions`, `icon`, `hasChildren`, `childrenUrl`, `draggable`,
+`dragKind`, `drop`); when readable children are left out the last row is "more", a link to the parent page. Every
+refusal is the same `404 {"error":"not_found"}` (see [SECURITY › Page templates and the lazy tree](SECURITY.md#page-templates-and-the-lazy-tree-219)).
+With `tree.lazy` and `web_ui.children: never`, pages list their children (`always`) so a browser without JavaScript
+still reaches every page (Q-L1). With `tree.lazy: false` the tree is exactly the 2.18 one.
+
+## Page templates (2.19)
+
+```yaml
+nowo_wiki:
+    templates:
+        enabled: true               # literal boolean; off = no table, no routes, no services
+        max_per_space: 50           # 1..500, held under concurrency (unique slots)
+        max_body_bytes: 262144      # 1024..16777215
+        max_placeholders: 100       # 1..1000, filled per page (title first, then the body)
+        placeholder_resolver: null  # service id of a WikiTemplatePlaceholderResolverInterface
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `templates.enabled` | `false` | The `<prefix>_page_templates` table, the template pages, "Save as template" and the Template choice of "New page" |
+| `templates.max_per_space` | 50 | The space's templates at most (host templates do not count) |
+| `templates.max_body_bytes` | 262144 | Largest template body |
+| `templates.max_placeholders` | 100 | Placeholders a template may hold and the renderer fills |
+| `templates.placeholder_resolver` | null | Asked for the names that are neither built-ins nor the caller's variables |
+| `routes.space_templates` | `…/spaces/{spaceSlug}/templates` | The list (GET), `?new=1` the new-template form, POST creates |
+| `routes.space_template_edit` | `…/templates/{templateId}/edit` | The edit form (GET, POST + CSRF, optimistic `version`) |
+| `routes.space_template_delete` | `…/templates/{templateId}/delete` | POST + CSRF |
+| `routes.page_save_as_template` | `…/pages/{pageSlug}/save-as-template` | POST + CSRF, then the edit form |
+| `web_ui.templates.space_templates` / `space_template_edit` | null | Templates of the two pages |
+
+Who may **use** templates: the role gates `canCreate()` and `canEdit()` and `View`, `Create` and `Edit` on the space.
+Who may **manage** them: the same plus `Manage`. Everyone else meets template pages that do not exist (404). Host
+templates come from services implementing `WikiTemplateProviderInterface` (see [USAGE › Page templates](USAGE.md#page-templates-219)).
+The 1.x key `nowo_wiki.templates.<page>` (removed in 2.0) still fails with a pointer to `web_ui.templates`.
 
 ## Trash (1.14)
 

@@ -111,6 +111,8 @@ wiki:
   tree:
     # 1.38: the expand / collapse button of a parent row of the nested page tree.
     toggle_children: "Unterseiten von %title%"
+    # 2.19 (tree.lazy): the last row of a branch cut at the page limit (opens the parent page).
+    more_pages: "Weitere Seiten…"
     move: "Verschieben"
     move_title: "„%title%“ verschieben"
     move_parent: "Übergeordnete Seite"
@@ -423,6 +425,53 @@ wiki:
     title: "Zuletzt angesehen"
   backlinks:
     title: "Verlinkt von"
+  # 2.19 (templates.enabled): the space templates and "New page" from a template.
+  template:
+    title: "Vorlagen"
+    intro: "Wiederverwendbare Ausgangspunkte für neue Seiten in diesem Bereich."
+    new: "Neue Vorlage"
+    edit: "Bearbeiten"
+    edit_title: "„%title%“ bearbeiten"
+    save: "Vorlage speichern"
+    save_as: "Als Vorlage speichern"
+    save_as_confirm_title: "Diese Seite als Vorlage speichern?"
+    save_as_confirm_message: "Der aktuelle Inhalt von „%title%“ wird eine Vorlage dieses Bereichs. Alle, die die Vorlagen dieses Bereichs verwenden dürfen, sehen diesen Inhalt, auch ohne Zugriff auf diese Seite."
+    delete: "Löschen"
+    delete_confirm_title: "Diese Vorlage löschen?"
+    delete_confirm_message: "„%title%“ wird gelöscht. Daraus erstellte Seiten bleiben unverändert."
+    created: "Vorlage „%title%“ erstellt."
+    saved: "Vorlage „%title%“ gespeichert."
+    deleted: "Vorlage gelöscht."
+    empty: "Noch keine Vorlagen."
+    choice: "Vorlage"
+    choice_help: "Beginne die Seite mit einer Vorlage dieses Bereichs oder mit einer leeren Seite."
+    column:
+      title: "Titel"
+      source: "Herkunft"
+      purpose: "Zweck"
+      updated: "Geändert"
+    source:
+      space: "Dieser Bereich"
+      host: "Integriert"
+    form:
+      title: "Titel"
+      title_help: "Auch der Titel neuer Seiten, mit Platzhaltern wie {{date}}."
+      purpose: "Zweck"
+      purpose_help: "Optionaler Schlüssel, den ein Ablauf der Anwendung anfordern kann (Kleinbuchstaben, Ziffern, - und _; eindeutig im Bereich)."
+      body: "Inhalt (Markdown)"
+      body_help: "Der Inhalt neuer Seiten. Platzhalter in Codeblöcken bleiben unverändert."
+      placeholders: "Platzhalter: %names%."
+    error:
+      limit_reached: "Dieser Bereich hat bereits %count% Vorlagen, das Maximum."
+      purpose_taken: "Eine andere Vorlage dieses Bereichs hat bereits diesen Zweck."
+      version_conflict: "Jemand anderes hat diese Vorlage inzwischen geändert; lade sie neu und übernimm deine Änderungen erneut."
+      conflict: "Die Vorlage konnte nicht gespeichert werden; versuche es erneut."
+      not_available: "Diese Vorlage ist nicht mehr verfügbar."
+      invalid_title: "Der Titel ist leer oder zu lang."
+      invalid_body: "Der Inhalt ist zu groß."
+      invalid_icon: "Dieses Symbol ist nicht erlaubt."
+      invalid_purpose: "Der Zweck darf nur Kleinbuchstaben, Ziffern, - und _ enthalten (höchstens 32)."
+      invalid_placeholders: "Der Inhalt hat zu viele Platzhalter."
 wiki_page_form:
   title:
     placeholder: "Seitentitel"
@@ -431,3 +480,5 @@ wiki_page_form:
     placeholder: "Schreiben Sie los…"
   icon:
     placeholder: "tabler:book"
+  template:
+    placeholder: "Leere Seite"

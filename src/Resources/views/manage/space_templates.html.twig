@@ -1,0 +1,37 @@
+{#
+  2.19 (templates.enabled): the templates of a space, for its managers (View, Create, Edit and Manage): UiKit list
+  scaffold. Variables: page (View\ListPage from WikiPageFactory::spaceTemplates(): header wiki.template.title with
+  "New template", breadcrumbs, back link; columns Title, Source, Purpose, Changed; row actions Edit and Delete (POST +
+  CSRF behind a Confirm) on the space's own templates; host templates have none) and items (value-free rows: {id,
+  title, icon, source (space|host), purpose, description, updated, actions}). Overridable: web_ui.templates.space_templates.
+  Blocks filled: nowo_ui_styles, nowo_ui_scripts, nowo_ui_list_row.
+#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+{% trans_default_domain 'NowoWikiBundle' %}
+
+{% block nowo_ui_styles %}
+    {% if nowo_wiki_web_ui.assets.styles ?? true %}
+        {{ parent() }}
+        <link rel="stylesheet" href="{{ asset('wiki.css', 'nowo_wiki') }}">
+    {% endif %}
+{% endblock %}
+
+{% block nowo_ui_scripts %}
+    {% if nowo_wiki_web_ui.assets.scripts ?? true %}
+        {{ parent() }}
+    {% endif %}
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {% set _b = page.bundle %}
+    {% set _cell = nowo_ui_class('table_cell', _b) %}
+    {% set _muted = nowo_ui_class('muted', _b) %}
+    <td class="{{ _cell }}" data-label="{{ 'wiki.template.column.title'|trans }}" data-required="1" data-nowo-ui-phone="primary" data-sort-value="{{ row.title|lower }}" data-testid="wiki-template-title">
+        {{- include('@NowoWikiBundle/manage/_page_icon.html.twig', {icon: row.icon}, false) -}}
+        <span class="nowo-wiki-templates__title">{{ row.title }}</span>
+        {% if row.description != '' %}<span class="{{ _muted }} nowo-wiki-templates__description">{{ row.description }}</span>{% endif %}
+    </td>
+    <td class="{{ _cell }}" data-label="{{ 'wiki.template.column.source'|trans }}" data-nowo-ui-phone="meta" data-sort-value="{{ row.source }}">{{ ('wiki.template.source.' ~ row.source)|trans }}</td>
+    <td class="{{ _cell }}{{ row.purpose == '' ? ' ' ~ nowo_ui_class('table_cell_muted', _b) }}" data-label="{{ 'wiki.template.column.purpose'|trans }}" data-nowo-ui-priority="2" data-sort-value="{{ row.purpose }}">{% if row.purpose != '' %}<code>{{ row.purpose }}</code>{% else %}—{% endif %}</td>
+    <td class="{{ _cell }}{{ row.updated == '' ? ' ' ~ nowo_ui_class('table_cell_muted', _b) }}" data-label="{{ 'wiki.template.column.updated'|trans }}" data-nowo-ui-priority="2" data-sort-value="{{ row.updated }}">{% if row.updated != '' %}<time datetime="{{ row.updated|date('c') }}">{{ row.updated|date('Y-m-d H:i') }}</time>{% else %}—{% endif %}</td>
+{% endblock %}

@@ -60,7 +60,7 @@ use const PHP_VERSION_ID;
 final class XmlMappingParityTest extends TestCase
 {
     /** The wiki entities. */
-    private const ENTITIES = 17;
+    private const ENTITIES = 18;
 
     /**
      * @return iterable<string, array{0: NamingStrategy}>

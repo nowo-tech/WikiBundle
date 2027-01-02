@@ -63,6 +63,8 @@
   - [Endpoints](#endpoints)
   - [Notifications](#notifications)
   - [The host application](#the-host-application)
+- [Page templates (2.19)](#page-templates-219)
+- [Lazy page tree (2.19)](#lazy-page-tree-219)
 - [Browser console](#browser-console)
 
 ## Manage UI routes (defaults)
@@ -2721,6 +2723,81 @@ What a host application configures:
 11. No Twig override is needed: the tab row, the toggle and the panel are UiKit partials themed by the host application's UiKit
     theme (`tabs`, `side_panel`, `side_panel_toggle`, `side_panel_container`, `_avatar`); `nowo-wiki-*` classes are
     hooks only.
+
+## Page templates (2.19)
+
+With `templates.enabled`, `WikiTemplatesInterface` (service `nowo_wiki.templates`) is the host's way in:
+
+```php
+use Nowo\WikiBundle\Port\WikiUserRefs;
+use Nowo\WikiBundle\Template\WikiTemplatesInterface;
+
+$actor    = WikiUserRefs::fromUser($user);
+$template = $templates->findByPurpose($spaceId, 'postmortem', $actor);
+if ($template !== null) {
+    $page = $templates->createFromTemplate($spaceId, $template->key, $actor, [
+        'incident.id'    => $issue->getReference(),
+        'incident.title' => $issue->getTitle(),
+    ]);
+}
+```
+
+- `templates()` lists the space's templates then the host's (`WikiTemplateSummary`: `key` — a UUID or `host:<key>` —,
+  `source`, `title`, `icon`, `purpose`, `description`, `version`); `[]` without the use rights.
+- `createFromTemplate()` renders the template now (the page is a copy), asks the quota (`WikiTemplateQuotaException`),
+  checks the parent (`WikiPageNotFoundException('parent_missing')` for every refusal) and, with the page tree, puts
+  the page last among its siblings; the template's icon is applied; `nowo_wiki.page.created_from_template` follows.
+  The slug is the first free one of the title (`-2`, `-3`, …).
+- `createTemplate()`, `updateTemplate()` (the `version` it read: `WikiTemplateVersionConflictException`),
+  `deleteTemplate()`, `saveAsTemplate()` need the manage rights; every refusal is `WikiTemplateNotFoundException`.
+  `WikiTemplateLimitException`, `WikiTemplatePurposeTakenException` and `WikiTemplateInvalidException` (`field`:
+  `title`, `body`, `icon`, `purpose`, `placeholders`) are the write refusals.
+
+**Host templates.** A service implementing `WikiTemplateProviderInterface` (autoconfigured) returns
+`WikiTemplateDefinition`s for a `WikiTemplateScope` (the space snapshot, the viewer, the locale). It is asked only after
+the use rights were granted; the first provider wins a key.
+
+```php
+final class PostmortemTemplateProvider implements WikiTemplateProviderInterface
+{
+    public function templates(WikiTemplateScope $scope): iterable
+    {
+        yield new WikiTemplateDefinition(
+            'postmortem',
+            'Postmortem: {{incident.title}}',
+            "## Summary\n\n## Timeline\n\n- {{date}}: {{incident.id}} opened by {{author}}\n\n## Root cause\n\n## Actions\n",
+            'tabler:alert-triangle',
+            'postmortem',
+            'After an incident',
+        );
+    }
+}
+```
+
+**Placeholders.** `{{date}}`, `{{time}}`, `{{datetime}}` (through `web_ui.date_formatter` when set), `{{author}}` (the
+person's display name), `{{space}}`, `{{title}}` (the new page's title, body only), then the caller's variables
+(`a.b_c` names, string values), then `templates.placeholder_resolver`
+(`WikiTemplatePlaceholderResolverInterface::resolve(string $name, WikiTemplateContext $ctx): ?string`; null or an
+exception leaves the placeholder as written, the latter logged with the name only). Built-ins cannot be shadowed.
+Values are one line, escaped as Markdown text; code blocks, code spans and HTML comments are never filled (and when
+the body cannot be split, for example past a PCRE limit, nothing is filled and the body stays as written).
+
+**Write placeholders in text positions only** (audit ZWC I-1): a paragraph, a heading, a list item, a table cell. The
+escaping makes a value plain Markdown text; inside a link or image destination, an HTML attribute or raw HTML it is not
+the right escaping, and only the page sanitizer (which runs on every new page) stands between the value and the page.
+
+**Save as template shares the page** (audit ZWC I-3): the template holds a copy of the page's current content, and
+every person who may use the space's templates (the "New page" choice) sees it, including people who may not read the
+page itself. The button asks first and says so. An icon the configuration no longer allows is dropped.
+
+## Lazy page tree (2.19)
+
+With `tree.lazy`, the sidebar holds the open part of the tree and UiKit's lazy nodes fetch the rest from
+`tree/children` (see [CONFIGURATION › Lazy page tree](CONFIGURATION.md#lazy-page-tree-219)). Nothing changes for a host
+that overrides no template: the wiki's `_sidebar.html.twig` passes the rows, the `lazy_actions` map (the «…» tree menu
+of a loaded row) and the drag keys to `@NowoUiKit/components/_tree.html.twig`. `wiki.js` draws the `<prefix>:<name>`
+icons of loaded rows (`itemAttr.data-wiki-icon`) in the configured icon set, binds the tree menu to them, and sends a
+drop into an unloaded branch as "last" (the row leaves the view; the branch shows it when opened).
 
 ## Browser console
 
