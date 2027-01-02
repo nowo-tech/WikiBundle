@@ -457,6 +457,9 @@ final class WikiTemplatesTest extends TestCase
         $markdown = $this->pageService()->create($this->space, 'Notes', "# Notes\n{{keep}}", $this->ana, null, null, WikiPageRevision::FORMAT_MARKDOWN);
         $named    = $templates->saveAsTemplate($markdown->getId(), $this->ref(), 'Named', 'notes');
         self::assertSame(['Named', 'notes'], [$named->title, $named->purpose]);
+        // Audit ZWC I-6: an icon no longer allowed (only lucide now; or no icon service) is dropped, not refused.
+        self::assertNull($this->templates(allowedPrefixes: ['lucide'])->saveAsTemplate($html->getId(), $this->ref(), 'Lucide only')->icon);
+        self::assertNull($this->templates(icons: false)->saveAsTemplate($html->getId(), $this->ref(), 'No icons')->icon);
         self::assertSame("# Notes\n{{keep}}", $templates->template($this->space->getId(), $named->key, $this->ref())?->bodyMarkdown);
 
         // A page the person may not read, an archived one, a missing one: not found; read rights without Manage: not found.
@@ -510,6 +513,22 @@ final class WikiTemplatesTest extends TestCase
         $silent = $this->templates(events: 0);
         $silent->createTemplate($this->space->getId(), new WikiTemplateInput('Quiet', 'x'), $this->ref());
         self::assertSame(['created'], $seen, 'no dispatcher: nothing sent');
+    }
+
+    public function testTheFreeSlugIsFoundWithOneRead(): void
+    {
+        // Audit ZWC-7: `<slug>` and `<slug>-…` of the space in one statement; the suffix is picked in PHP.
+        foreach ([[$this->space, 'weekly'], [$this->space, 'weekly-2'], [$this->space, 'weekly-notes'], [$this->other, 'weekly-3']] as [$space, $slug]) {
+            $this->em->persist(new WikiPage($space, $slug, $slug));
+        }
+        $this->em->flush();
+        $templates = $this->templates();
+
+        self::assertSame('weekly-3', $templates->freeSlug($this->space, 'Weekly'), 'weekly-3 of another space is not taken here');
+        self::assertSame('retro', $templates->freeSlug($this->space, 'Retro'));
+        $taken = $this->store()->takenSlugs($this->space->getId(), 'weekly');
+        ksort($taken);
+        self::assertSame(['weekly' => true, 'weekly-2' => true, 'weekly-notes' => true], $taken);
     }
 
     public function testTheStoreComparesIdsExactly(): void

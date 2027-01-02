@@ -2779,7 +2779,16 @@ person's display name), `{{space}}`, `{{title}}` (the new page's title, body onl
 (`a.b_c` names, string values), then `templates.placeholder_resolver`
 (`WikiTemplatePlaceholderResolverInterface::resolve(string $name, WikiTemplateContext $ctx): ?string`; null or an
 exception leaves the placeholder as written, the latter logged with the name only). Built-ins cannot be shadowed.
-Values are one line, escaped as Markdown text; code blocks, code spans and HTML comments are never filled.
+Values are one line, escaped as Markdown text; code blocks, code spans and HTML comments are never filled (and when
+the body cannot be split, for example past a PCRE limit, nothing is filled and the body stays as written).
+
+**Write placeholders in text positions only** (audit ZWC I-1): a paragraph, a heading, a list item, a table cell. The
+escaping makes a value plain Markdown text; inside a link or image destination, an HTML attribute or raw HTML it is not
+the right escaping, and only the page sanitizer (which runs on every new page) stands between the value and the page.
+
+**Save as template shares the page** (audit ZWC I-3): the template holds a copy of the page's current content, and
+every person who may use the space's templates (the "New page" choice) sees it, including people who may not read the
+page itself. The button asks first and says so. An icon the configuration no longer allows is dropped.
 
 ## Lazy page tree (2.19)
 

@@ -28,7 +28,7 @@ final class LazyTreeWebTest extends ApiTestCase
 
     /** @var array<string, mixed> */
     protected static array $wikiConfig = [
-        'tree' => ['enabled' => true, 'lazy' => true, 'context_menu' => true],
+        'tree' => ['enabled' => true, 'lazy' => true, 'context_menu' => true, 'children_rate_limiter' => 'limiter.wiki_tree_children'],
     ];
 
     protected static bool $slugLocator = true;

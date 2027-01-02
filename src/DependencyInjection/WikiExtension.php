@@ -2084,6 +2084,10 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         if (!$tree['lazy']) {
             return;
         }
+        if (!is_string($tree['children_rate_limiter']) || $tree['children_rate_limiter'] === '') {
+            // Audit ZWC-2: every unfold is a request; like tree.bulk_rate_limiter, the limiter is not optional.
+            throw new LogicException('nowo_wiki.tree.lazy needs a rate limiter: set tree.children_rate_limiter to the service id of a Symfony RateLimiterFactory (e.g. limiter.wiki_tree_children from framework.rate_limiter.wiki_tree_children: {policy: sliding_window, limit: 120, interval: "1 minute"}). It limits GET tree/children per user.');
+        }
         $container->setDefinition(WikiTreeLazyLoader::class, (new Definition(WikiTreeLazyLoader::class))
             ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
             ->setArgument('$checker', new Reference(WikiSpaceAccessCheckerInterface::class))
@@ -2099,11 +2103,10 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->getDefinition(WikiManageController::class)
             ->setArgument('$lazyTree', new Reference(WikiTreeLazyLoader::class))
             ->setArgument('$lazyTreeUi', new Reference(WikiLazyTreeUi::class));
-        $limiter = is_string($tree['children_rate_limiter']) && $tree['children_rate_limiter'] !== '' ? new Reference($tree['children_rate_limiter']) : null;
         $container->getDefinition(WikiTreeChildrenController::class)
             ->setArgument('$loader', new Reference(WikiTreeLazyLoader::class))
             ->setArgument('$ui', new Reference(WikiLazyTreeUi::class))
-            ->setArgument('$rateLimiter', $limiter)
+            ->setArgument('$rateLimiter', new Reference($tree['children_rate_limiter']))
             ->setArgument('$movable', true);
     }
 
@@ -2119,11 +2122,23 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->registerForAutoconfiguration(WikiTemplateProviderInterface::class)->addTag(WikiTemplateProviderInterface::TAG);
         /** @var array{enabled: bool, max_per_space: int, max_body_bytes: int, max_placeholders: int, placeholder_resolver: string|null} $templates */
         $templates = $config['templates'];
+        // REQ-DATA-004 (audit ZWC-3): the person's export lists the templates they created and their erasure unsets them
+        // as creator, with the feature off too while the table exists (it stays in the schema).
+        $container->setDefinition(DoctrineWikiTemplateStore::class, (new Definition(DoctrineWikiTemplateStore::class))
+            ->setArgument('$runner', new Reference(WikiTransactionRunner::class))
+            ->setArgument('$onlyIfTableExists', !$templates['enabled']));
+        if ($container->hasDefinition(WikiCommentService::class)) {
+            $container->getDefinition(WikiCommentService::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
+        }
+        if ($container->hasDefinition(WikiCommentsEraseUserCommand::class)) {
+            $container->getDefinition(WikiCommentsEraseUserCommand::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
+        }
+        $container->setDefinition(WikiTemplateErasureListener::class, (new Definition(WikiTemplateErasureListener::class))
+            ->setArgument('$store', new Reference(DoctrineWikiTemplateStore::class))
+            ->addTag('kernel.event_listener', ['event' => WikiEvents::COMMENT_AUTHOR_ERASED, 'method' => 'onAuthorErased']));
         if (!$templates['enabled']) {
             return;
         }
-        $container->setDefinition(DoctrineWikiTemplateStore::class, (new Definition(DoctrineWikiTemplateStore::class))
-            ->setArgument('$runner', new Reference(WikiTransactionRunner::class)));
         $container->setDefinition(WikiTemplateRenderer::class, (new Definition(WikiTemplateRenderer::class))
             ->setArgument('$maxPlaceholders', $templates['max_placeholders'])
             ->setArgument('$dateFormatter', new Reference(WikiDateFormatterInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
@@ -2155,16 +2170,6 @@ final class WikiExtension extends Extension implements PrependExtensionInterface
         $container->setAlias('nowo_wiki.templates', WikiTemplates::class)->setPublic(true);
         $container->getDefinition(WikiManageController::class)->setArgument('$pageTemplates', new Reference(WikiTemplates::class));
         $container->getDefinition(WikiTemplateController::class)->setArgument('$templates', new Reference(WikiTemplates::class));
-        // REQ-DATA-004: the person's export lists the templates they created; their erasure unsets them as creator.
-        if ($container->hasDefinition(WikiCommentService::class)) {
-            $container->getDefinition(WikiCommentService::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
-        }
-        if ($container->hasDefinition(WikiCommentsEraseUserCommand::class)) {
-            $container->getDefinition(WikiCommentsEraseUserCommand::class)->setArgument('$templates', new Reference(DoctrineWikiTemplateStore::class));
-        }
-        $container->setDefinition(WikiTemplateErasureListener::class, (new Definition(WikiTemplateErasureListener::class))
-            ->setArgument('$store', new Reference(DoctrineWikiTemplateStore::class))
-            ->addTag('kernel.event_listener', ['event' => WikiEvents::COMMENT_AUTHOR_ERASED, 'method' => 'onAuthorErased']));
     }
 
     /**

@@ -30,6 +30,7 @@ use Nowo\WikiBundle\Template\WikiTemplates;
 use Nowo\WikiBundle\Template\WikiTemplateSummary;
 use Nowo\WikiBundle\Template\WikiTemplateVersionConflictException;
 use Nowo\WikiBundle\Template\WikiTemplateView;
+use Nowo\WikiBundle\Transaction\WikiConflictAnswer;
 use Nowo\WikiBundle\Ui\WikiPageFactory;
 use Nowo\WikiBundle\Ui\WikiPages;
 use Nowo\WikiBundle\ValueObject\WikiSpaceIcon;
@@ -118,7 +119,7 @@ final class WikiTemplateController extends AbstractController
 
                     return $this->redirectToRoute($this->routes['space_templates']['name'], ['spaceSlug' => $space->getSlug()]);
                 } catch (WikiTemplateInvalidException|WikiTemplateLimitException|WikiTemplatePurposeTakenException|TransientStorageFailure $exception) {
-                    return $this->renderForm($space, null, $form, $this->refusal($exception), Response::HTTP_UNPROCESSABLE_ENTITY);
+                    return $this->refused($request, $space, null, $form, $exception);
                 }
             }
 
@@ -162,8 +163,8 @@ final class WikiTemplateController extends AbstractController
                 return $this->redirectToRoute($this->routes['space_templates']['name'], ['spaceSlug' => $space->getSlug()]);
             } catch (WikiTemplateNotFoundException) {
                 throw new NotFoundHttpException('Template not found.');
-            } catch (WikiTemplateInvalidException|WikiTemplatePurposeTakenException|WikiTemplateVersionConflictException $exception) {
-                return $this->renderForm($space, $summary, $form, $this->refusal($exception), $exception instanceof WikiTemplateInvalidException ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_CONFLICT);
+            } catch (WikiTemplateInvalidException|WikiTemplatePurposeTakenException|WikiTemplateVersionConflictException|TransientStorageFailure $exception) {
+                return $this->refused($request, $space, $summary, $form, $exception);
             }
         }
 
@@ -196,22 +197,27 @@ final class WikiTemplateController extends AbstractController
      * @throws AccessDeniedHttpException without a valid token
      */
     #[Route(path: '/tools/wiki/spaces/{spaceSlug}/pages/{pageSlug}/save-as-template', name: 'nowo_wiki_page_save_as_template', requirements: ['spaceSlug' => WikiRouteLoader::SPACE_SLUG, 'pageSlug' => WikiRouteLoader::PAGE_SLUG], options: [WikiRouteLoader::ROUTE_KEY_OPTION => 'page_save_as_template'], methods: ['POST'])]
-    public function saveAsTemplate(Request $request, string $spaceSlug, string $pageSlug): RedirectResponse
+    public function saveAsTemplate(Request $request, string $spaceSlug, string $pageSlug): Response
     {
         [$templates, $user, $space] = $this->manager($spaceSlug);
-        $page                       = $this->pageRepository->findBySlug($space, $pageSlug);
-        if (!$page instanceof WikiPage || $page->isArchived()) {
-            throw new NotFoundHttpException('Page not found.');
-        }
+        // The token first (audit ZWC-5): a wrong token never tells whether a page slug exists.
         if (!$this->isValidCsrf($request, self::csrfTokenId($space))) {
             throw new AccessDeniedHttpException('Invalid CSRF token.');
+        }
+        // Missing, archived or not readable: the same 404.
+        $page = $this->pageRepository->findBySlug($space, $pageSlug);
+        if (!$page instanceof WikiPage || $page->isArchived()) {
+            throw new NotFoundHttpException('Page not found.');
         }
         $back = ['spaceSlug' => $space->getSlug(), 'pageSlug' => $page->getSlug()];
         try {
             $created = $templates->saveAsTemplate($page->getId(), WikiUserRefs::fromUser($user));
         } catch (WikiPageNotFoundException|WikiTemplateNotFoundException) {
             throw new NotFoundHttpException('Page not found.');
-        } catch (WikiTemplateInvalidException|WikiTemplateLimitException|WikiTemplatePurposeTakenException|TransientStorageFailure $exception) {
+        } catch (TransientStorageFailure $failure) {
+            // A lock conflict: 409 + X-Conflict-Code (Retry-After for CONFLICT_001), as every template write (ZWC-4).
+            return (new WikiConflictAnswer())->answer($request, $failure) ?? throw $failure;
+        } catch (WikiTemplateInvalidException|WikiTemplateLimitException|WikiTemplatePurposeTakenException $exception) {
             $this->flash('error', $this->refusal($exception));
 
             return $this->redirectToRoute($this->routes['page_view']['name'], $back);
@@ -279,6 +285,30 @@ final class WikiTemplateController extends AbstractController
         ]);
 
         return $response->setStatusCode($status);
+    }
+
+    /**
+     * The form again with the reason of a refused write: 422 for an invalid field or the space's cap, 409 for a taken
+     * purpose or a stale version; a lock conflict answers 409 with the REQ-RUNTIME-003 rule 6 headers (`X-Conflict-Code`,
+     * `Retry-After` for `CONFLICT_001`: nothing was written; {@see WikiConflictAnswer}), audit ZWC-4.
+     *
+     * @param FormInterface<WikiTemplateFormData> $form
+     */
+    private function refused(Request $request, WikiSpace $space, ?WikiTemplateSummary $summary, FormInterface $form, WikiTemplateException|TransientStorageFailure $exception): Response
+    {
+        $status   = $exception instanceof WikiTemplateInvalidException || $exception instanceof WikiTemplateLimitException ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_CONFLICT;
+        $response = $this->renderForm($space, $summary, $form, $this->refusal($exception), $status);
+        $conflict = $exception instanceof TransientStorageFailure ? (new WikiConflictAnswer())->answer($request, $exception) : null;
+        if ($conflict instanceof Response) {
+            $response->setStatusCode($conflict->getStatusCode());
+            foreach (['Retry-After', 'X-Conflict-Code', 'Cache-Control'] as $name) {
+                if ($conflict->headers->has($name)) {
+                    $response->headers->set($name, $conflict->headers->get($name));
+                }
+            }
+        }
+
+        return $response;
     }
 
     /** The sentence of a refused template write. */

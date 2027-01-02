@@ -344,7 +344,7 @@ nowo_wiki:
         lazy: true                  # literal boolean; needs tree.enabled (silently off without it)
         lazy_max_pages: 10000       # 100..50000: the skeleton read (id, parent) of the space's active pages
         lazy_probe_max: 1000        # 50..5000: child rows probed for the disclosures of the rendered rows
-        children_rate_limiter: null # service id of a RateLimiterFactory for tree/children (per user), or null
+        children_rate_limiter: limiter.wiki_tree_children # required with lazy: a RateLimiterFactory for tree/children (per user)
 ```
 
 | Key | Default | Meaning |
@@ -352,7 +352,7 @@ nowo_wiki:
 | `tree.lazy` | `false` | The sidebar renders the open part only (the current path, its siblings, the open branches, at most `pagination.max_tree_pages` rows); UiKit (>= 2.89) loads the other rows from `tree/children` |
 | `tree.lazy_max_pages` | 10000 | Pages of the skeleton read; past it the "more pages" notice shows and the rest is treated as absent |
 | `tree.lazy_probe_max` | 1000 | A rendered row gets a disclosure when one of its probed children is readable; a parent past the probe gets none (its page lists its children) |
-| `tree.children_rate_limiter` | null | 429 with `Retry-After` past it (UiKit shows its Retry row) |
+| `tree.children_rate_limiter` | null | **Required with `tree.lazy`** (the container build fails without it, like `tree.bulk_rate_limiter`): 429 with `Retry-After` past it (UiKit shows its Retry row), e.g. `framework.rate_limiter.wiki_tree_children: {policy: sliding_window, limit: 120, interval: "1 minute"}` |
 | `routes.space_tree_children` | `…/spaces/{spaceSlug}/tree/children` | GET, `?parent=<page id>`, `Accept: application/json`, same origin |
 
 The answer is a bare JSON array of at most min(500, `pagination.max_tree_pages`) rows (camelCase keys of the UiKit

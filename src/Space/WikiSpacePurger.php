@@ -208,13 +208,20 @@ final readonly class WikiSpacePurger
         $this->delete($manager, WikiPage::class, 'x.id IN (:ids)', $ids);
     }
 
+    /** Whether the templates table exists with `templates.enabled` off (audit ZWC-3). */
+    private function templatesTableExists(EntityManagerInterface $manager): bool
+    {
+        return $manager->getConnection()->createSchemaManager()->tablesExist([$manager->getClassMetadata(WikiPageTemplate::class)->getTableName()]);
+    }
+
     /**
      * The last unit: what is left under the space (attachment rows of no page), then the space row.
      */
     private function deleteSpace(EntityManagerInterface $manager, string $spaceId): void
     {
-        if ($this->tables['templates'] ?? false) {
-            // 2.19: the space's templates (the foreign key cascade is only the backstop).
+        if (($this->tables['templates'] ?? false) || $this->templatesTableExists($manager)) {
+            // 2.19: the space's templates (the foreign key cascade is only the backstop). Audit ZWC-3: with
+            // templates.enabled off too, while the table exists (it stays in the schema).
             $manager->createQueryBuilder()->delete(WikiPageTemplate::class, 'x')->where('IDENTITY(x.space) = :space')->setParameter('space', $spaceId)->getQuery()->execute();
         }
         if ($this->tables['import_refs'] ?? false) {

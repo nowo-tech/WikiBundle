@@ -163,8 +163,10 @@ final readonly class WikiMetadataListener
         if (!$this->importApiEnabled && !$this->tableExists($args->getEntityManager(), $this->importRefsTableName)) {
             $tables[] = $this->importRefsTableName;
         }
-        // 2.19: the space templates, only with templates.enabled.
-        if (!$this->templatesEnabled) {
+        // 2.19: the space templates, only with templates.enabled. Audit ZWC-3: once the table exists it stays in the
+        // schema with the option off (as the import mappings), so a schema diff never drops the templates; drop it by
+        // hand once you will never use templates again (UPGRADING).
+        if (!$this->templatesEnabled && !$this->tableExists($args->getEntityManager(), $this->templatesTableName)) {
             $tables[] = $this->templatesTableName;
         }
         if (!$this->commentsEnabled) {

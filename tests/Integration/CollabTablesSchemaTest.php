@@ -188,6 +188,35 @@ final class CollabTablesSchemaTest extends TestCase
         self::assertTrue($schema->hasTable('wiki_import_refs'));
     }
 
+    /**
+     * 2.19: `<prefix>_page_templates` only with templates.enabled; audit ZWC-3: with the option off, a table that already
+     * exists stays in the generated schema (a schema diff never drops the templates).
+     */
+    public function testTheTemplatesTableFollowsItsSwitchButIsNeverDroppedOnceItExists(): void
+    {
+        $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__, 2) . '/src/Entity', __DIR__ . '/../Stub'], true, sys_get_temp_dir() . '/wiki_sqlite_proxies');
+        if (PHP_VERSION_ID >= 80400 && method_exists($config, 'enableNativeLazyObjects')) {
+            $config->enableNativeLazyObjects(true);
+        }
+        $schemaOf = static function (bool $enabled, ?callable $prepare = null) use ($config): Schema {
+            $listener = new WikiMetadataListener('w_spaces', 'w_pages', 'w_page_revisions', TestUserEntity::class, templatesTableName: 'w_page_templates', templatesEnabled: $enabled);
+            $events   = new EventManager();
+            $events->addEventListener([Events::loadClassMetadata, ToolEvents::postGenerateSchema], $listener);
+            $em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config), $config, $events);
+            if ($prepare !== null) {
+                $prepare($em);
+            }
+
+            return (new SchemaTool($em))->getSchemaFromMetadata($em->getMetadataFactory()->getAllMetadata());
+        };
+
+        self::assertFalse($schemaOf(false)->hasTable('w_page_templates'));
+        self::assertTrue($schemaOf(true)->hasTable('w_page_templates'));
+        self::assertTrue($schemaOf(false, static function (EntityManager $em): void {
+            $em->getConnection()->executeStatement('CREATE TABLE w_page_templates (id VARCHAR(36) NOT NULL PRIMARY KEY)');
+        })->hasTable('w_page_templates'), 'An existing table is kept with the option off.');
+    }
+
     public function testOtherEntityManagersAreLeftAlone(): void
     {
         // A host's second entity manager without the wiki entities keeps its own tables, even with the same names.

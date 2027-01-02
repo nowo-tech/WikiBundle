@@ -184,7 +184,13 @@ final readonly class WikiTemplates implements WikiTemplatesInterface
         // The current revision as read now (a save after this read is not in the template).
         $body = $revision->isMarkdown() ? (string) $revision->getContentMarkdown() : $this->markdown->htmlToMarkdown($revision->getContentHtml());
 
-        return $this->insert($space, new WikiTemplateInput($title ?? $page->getTitle(), $body, $page->getIcon(), $purpose), $actor, $page->getId(), $revision->getRevisionNumber());
+        // Audit ZWC I-6: an icon the configuration no longer allows is dropped (the template has none), not refused.
+        $icon = $page->getIcon();
+        if ($icon !== null && (!$this->icons instanceof WikiPageIconService || !$this->icons->isAllowed($icon))) {
+            $icon = null;
+        }
+
+        return $this->insert($space, new WikiTemplateInput($title ?? $page->getTitle(), $body, $icon, $purpose), $actor, $page->getId(), $revision->getRevisionNumber());
     }
 
     public function createFromTemplate(string $spaceId, string $key, WikiUserRef $author, array $variables = [], ?string $parentPageId = null, ?string $title = null, ?string $locale = null): WikiPageSnapshot
@@ -270,8 +276,10 @@ final readonly class WikiTemplates implements WikiTemplatesInterface
     public function freeSlug(WikiSpace $space, string $title): string
     {
         $base = $this->baseSlug($title);
-        $slug = $base;
-        for ($n = 2; $this->pages->countBySpaceAndSlug($space, $slug) > 0; ++$n) {
+        // Audit ZWC-7: one read of the taken slugs (`<slug>` or `<slug>-…`), then the suffix in PHP.
+        $taken = $this->store->takenSlugs($space->getId(), $base);
+        $slug  = $base;
+        for ($n = 2; isset($taken[$slug]); ++$n) {
             $slug = $base . '-' . $n;
         }
 

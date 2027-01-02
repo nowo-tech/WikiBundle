@@ -52,7 +52,7 @@ final class TemplatesWebTest extends ApiTestCase
         // The same purpose again: refused with the reason, nothing written.
         $crawler = $this->client->request('GET', '/tools/wiki/spaces/eng/templates?new=1');
         $this->client->submit($this->form($crawler), $this->fields($crawler, ['title' => 'Other', 'purpose' => 'weekly', 'bodyMarkdown' => 'x']));
-        self::assertSame(422, $this->client->getResponse()->getStatusCode());
+        self::assertSame(409, $this->client->getResponse()->getStatusCode(), 'a taken purpose is a conflict (audit ZWC-4)');
         self::assertCount(1, $this->client->getCrawler()->filterXPath('//*[@data-testid="wiki-template-error"]'));
 
         // Edit with the version it opened on; a second save from the same stale form is a conflict.
@@ -157,7 +157,10 @@ final class TemplatesWebTest extends ApiTestCase
             throw new TransientStorageFailure();
         };
         $this->client->submit($this->form($crawler), $this->fields($crawler, ['title' => 'Flaky', 'purpose' => 'flaky', 'bodyMarkdown' => 'x']));
-        self::assertSame(422, $this->client->getResponse()->getStatusCode());
+        // Audit ZWC-4: 409 with the REQ-RUNTIME-003 rule 6 headers (nothing was written: CONFLICT_001, Retry-After).
+        self::assertSame(409, $this->client->getResponse()->getStatusCode());
+        self::assertSame('CONFLICT_001', $this->client->getResponse()->headers->get('X-Conflict-Code'));
+        self::assertNotNull($this->client->getResponse()->headers->get('Retry-After'));
         self::assertCount(1, $this->client->getCrawler()->filterXPath('//*[@data-testid="wiki-template-error"]'));
         self::assertSame(0, (int) $this->wikiEm()->getConnection()->fetchOne("SELECT COUNT(*) FROM wiki_page_templates WHERE purpose = 'flaky'"));
 
@@ -199,16 +202,38 @@ final class TemplatesWebTest extends ApiTestCase
         $this->wikiEm()->getConnection()->executeStatement('UPDATE wiki_pages SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [$archived->getId()]);
         $this->page($this->eng, 'Board minutes', 'x');
         $this->page($this->eng, 'Retro', "## Went well\n{{author}}");
-        $this->client->request('POST', '/tools/wiki/spaces/eng/pages/old-notes/save-as-template', ['_token' => 'wrong']);
-        self::assertSame(404, $this->client->getResponse()->getStatusCode());
-        $this->client->request('POST', '/tools/wiki/spaces/eng/pages/retro/save-as-template', ['_token' => 'wrong']);
-        self::assertSame(403, $this->client->getResponse()->getStatusCode());
-        $view                     = $this->client->request('GET', '/tools/wiki/spaces/eng/pages/board-minutes');
-        $token                    = $view->filterXPath('//form[contains(@action, "/pages/board-minutes/save-as-template")]')->form()->getValues()['_token'] ?? '';
+        // The token is checked first (audit ZWC-5): a wrong one is 403 whether the page exists or not.
+        foreach (['old-notes', 'retro', 'no-such-page'] as $slug) {
+            $this->client->request('POST', '/tools/wiki/spaces/eng/pages/' . $slug . '/save-as-template', ['_token' => 'wrong']);
+            self::assertSame(403, $this->client->getResponse()->getStatusCode(), $slug);
+        }
+        $view  = $this->client->request('GET', '/tools/wiki/spaces/eng/pages/board-minutes');
+        $token = $view->filterXPath('//form[contains(@action, "/pages/board-minutes/save-as-template")]')->form()->getValues()['_token'] ?? '';
+        // With the space's token: missing, archived and unreadable are the same 404.
+        foreach (['no-such-page', 'old-notes'] as $slug) {
+            $this->client->request('POST', '/tools/wiki/spaces/eng/pages/' . $slug . '/save-as-template', ['_token' => $token]);
+            self::assertSame(404, $this->client->getResponse()->getStatusCode(), $slug);
+        }
         ApiTestHost::$hiddenPages = ['board-minutes'];
         $this->client->request('POST', '/tools/wiki/spaces/eng/pages/board-minutes/save-as-template', ['_token' => $token]);
         self::assertSame(404, $this->client->getResponse()->getStatusCode());
         ApiTestHost::$hiddenPages = [];
+
+        // A lock conflict while saving as template: 409 with the rule 6 headers, nothing written (audit ZWC-4).
+        $before                    = (int) $this->wikiEm()->getConnection()->fetchOne('SELECT COUNT(*) FROM wiki_page_templates');
+        $checks                    = 0;
+        ApiTestHost::$raceOnManage = static function () use (&$checks): bool {
+            if (++$checks < 2) {
+                return false;
+            }
+
+            throw new TransientStorageFailure();
+        };
+        $this->client->request('POST', '/tools/wiki/spaces/eng/pages/board-minutes/save-as-template', ['_token' => $token]);
+        ApiTestHost::$raceOnManage = null;
+        self::assertSame(409, $this->client->getResponse()->getStatusCode());
+        self::assertSame('CONFLICT_001', $this->client->getResponse()->headers->get('X-Conflict-Code'));
+        self::assertSame($before, (int) $this->wikiEm()->getConnection()->fetchOne('SELECT COUNT(*) FROM wiki_page_templates'));
 
         // The space is full (templates.max_per_space: 3): Save as template goes back to the page with the reason.
         foreach (['One', 'Two', 'Three'] as $title) {

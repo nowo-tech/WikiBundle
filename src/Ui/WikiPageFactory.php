@@ -280,9 +280,24 @@ final readonly class WikiPageFactory
         if (($can['version'] ?? false) && $this->has('page_version_save')) {
             $actions[] = new Action('create', WikiPages::label('wiki.history.save_version'), $this->url('page_version_save', $params), attributes: ['data-testid' => 'wiki-save-version']);
         }
-        // 2.19 (templates.enabled): Save as template, for the space's template managers (POST + CSRF, then the edit form).
+        // 2.19 (templates.enabled): Save as template, for the space's template managers (POST + CSRF behind a Confirm
+        // that says every template user of the space will see the content (audit ZWC I-3), then the edit form).
         if ($saveAsTemplate instanceof FormView && $this->has('page_save_as_template')) {
-            $actions[] = new Action('create', WikiPages::label('wiki.template.save_as'), $this->url('page_save_as_template', $params), method: 'POST', variant: 'secondary', attributes: ['data-testid' => 'wiki-save-as-template'], form: $saveAsTemplate);
+            $actions[] = new Action(
+                'create',
+                WikiPages::label('wiki.template.save_as'),
+                $this->url('page_save_as_template', $params),
+                method: 'POST',
+                confirm: new Confirm(
+                    WikiPages::label('wiki.template.save_as_confirm_title'),
+                    WikiPages::label('wiki.template.save_as_confirm_message', ['%title%' => $page->getTitle()]),
+                    WikiPages::label('wiki.template.save_as'),
+                    cancelLabel: WikiPages::label('wiki.action.cancel'),
+                ),
+                variant: 'secondary',
+                attributes: ['data-testid' => 'wiki-save-as-template'],
+                form: $saveAsTemplate,
+            );
         }
         if (($can['move'] ?? false) && $this->has('page_move')) {
             // 1.29 compact header: Move, Delete and Archive close the "more" menu in the danger style, each with its verb icon.

@@ -506,7 +506,8 @@ final class WikiSpaceLifecycleTest extends TestCase
         $hostRow = new TestUserEntity('u-host');
         $this->em->persist($hostRow);
         $this->em->flush();
-        // 2.19: a template in each space; the doomed space's goes with it.
+        // 2.19: a template in each space; the doomed space's goes with it, with templates.enabled off too while the table
+        // exists (audit ZWC-3: this purger has no `templates` switch).
         foreach ([$this->keep, $this->doomed] as $n => $space) {
             $this->em->getConnection()->executeStatement(
                 "INSERT INTO wiki_page_templates (id, space_id, slot, title, body_markdown, created_at, updated_at, version) VALUES (?, ?, 1, 'T', 'x', '2027-01-02 09:30:00', '2027-01-02 09:30:00', 1)",
@@ -876,7 +877,6 @@ final class WikiSpaceLifecycleTest extends TestCase
             'recents'          => true,
             'backlinks'        => true,
             'api_idempotency'  => true,
-            'templates'        => true,
         ], new WikiPageFileExtractor(), new DoctrineOrmWikiPageRevisionRepository($this->em), $maxFiles);
     }
 

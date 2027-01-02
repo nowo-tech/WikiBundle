@@ -408,7 +408,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Limits: `templates.max_per_space` (50, held under concurrency by unique slots), `templates.max_body_bytes`
     (256 KiB), `templates.max_placeholders` (100).
   - Privacy: `wiki:comments:erase-user` and the comment-author erasure event unset the person as the creator; the export
-    lists the templates they created (`templates`). The space purge deletes a space's templates.
+    lists the templates they created (`templates`). The space purge deletes a space's templates. All three keep
+    covering the table while it exists with `templates.enabled` turned off, and a schema diff never drops it.
+  - "Save as template" asks first: every person who may use the space's templates will see the page's content. A
+    page icon the configuration no longer allows is dropped. A lock conflict on a template write answers 409 with
+    `X-Conflict-Code` (and `Retry-After` for `CONFLICT_001`), like a taken purpose; Save as template checks the CSRF
+    token before it looks the page up (missing, archived and unreadable pages are the same 404).
+  - Translated into de, es, fr, it, nl and pt.
   - Templates are never pages: no reader surface (tree, search, SearchKit, link picker, preview, export, REST / client
     API, published spaces, AI) reads the table.
 - **Lazy page tree** (WK-LAZY-TREE, #739, `tree.lazy`, off by default; needs `tree.enabled`): the sidebar renders only
@@ -418,8 +424,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The endpoint answers a bare JSON array of at most min(500, `pagination.max_tree_pages`) readable rows (a "more"
     row links to the parent page when readable rows are left out), and one `404 {"error":"not_found"}` for every
     refusal; `Cache-Control: no-store, private`; 403 from another origin, 406 without `Accept: application/json`,
-    429 with `Retry-After` past `tree.children_rate_limiter`.
-  - A row gets a disclosure only when it has a readable child; nothing is derived from an unreadable row.
+    429 with `Retry-After` past `tree.children_rate_limiter` (required with `tree.lazy`).
+  - A row gets a disclosure only when it has a readable child; nothing is derived from an unreadable row. Unreadable rows
+    never take a place of the cap, and the parent and its ancestors are checked before any child is read.
   - Drag and drop keeps working: rows carry UiKit's `draggable` / `drag_kind: wiki_page` / `drop` keys from the Move
     rules, a drop into an unloaded branch puts the page last, and the tree menu («…») works on loaded rows.
   - `tree.lazy_max_pages` (10,000: the skeleton read), `tree.lazy_probe_max` (1,000: the disclosure probe).
@@ -431,7 +438,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in 2.0 in favour of `web_ui.templates`) is no longer reported by name; its old sub-keys (`templates.layout`,
   `templates.index`, …) still fail with the pointer to `web_ui.templates`.
 - The fenced / indented code and HTML comment patterns of the page file extractor moved to the internal
-  `WikiMarkdownCodeRegions` (shared with the template placeholders); no behaviour change.
+  `WikiMarkdownCodeRegions` (shared with the template placeholders); no behaviour change. A PCRE failure while
+  splitting a template body leaves the body as written (nothing is filled).
 
 ## [2.18.0] - 2027-01-02
 

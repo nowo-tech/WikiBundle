@@ -8,6 +8,7 @@ use LogicException;
 use Nowo\WikiBundle\Controller\WikiManageController;
 use Nowo\WikiBundle\Controller\WikiPreviewController;
 use Nowo\WikiBundle\Controller\WikiTreeBulkController;
+use Nowo\WikiBundle\Controller\WikiTreeChildrenController;
 use Nowo\WikiBundle\DependencyInjection\WikiExtension;
 use Nowo\WikiBundle\LinkPicker\WikiLinkTenantResolverInterface;
 use Nowo\WikiBundle\LinkPicker\WikiTenantPathsLinkTenantResolver;
@@ -16,6 +17,9 @@ use Nowo\WikiBundle\Preview\WikiPagePreviewService;
 use Nowo\WikiBundle\Preview\WikiPersonCardProviderInterface;
 use Nowo\WikiBundle\Preview\WikiPersonCards;
 use Nowo\WikiBundle\QuickAccess\WikiReadableSpaces;
+use Nowo\WikiBundle\Template\DoctrineWikiTemplateStore;
+use Nowo\WikiBundle\Template\WikiTemplateErasureListener;
+use Nowo\WikiBundle\Template\WikiTemplates;
 use Nowo\WikiBundle\Tree\WikiTreeBulk;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -126,6 +130,29 @@ final class WikiExtensionPreviewBulkTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('tree.bulk_rate_limiter');
         $this->load(['tree' => ['enabled' => true, 'context_menu' => true, 'multi_select' => true]]);
+    }
+
+    public function testTheLazyTreeNeedsARateLimiter(): void
+    {
+        // 2.19 (audit ZWC-2): the limiter of tree/children is required, like tree.bulk_rate_limiter.
+        $container = $this->load(['tree' => ['enabled' => true, 'lazy' => true, 'children_rate_limiter' => 'limiter.wiki_tree_children']]);
+        self::assertSame('limiter.wiki_tree_children', (string) $container->getDefinition(WikiTreeChildrenController::class)->getArgument('$rateLimiter'));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('tree.children_rate_limiter');
+        $this->load(['tree' => ['enabled' => true, 'lazy' => true]]);
+    }
+
+    public function testTheTemplateErasureIsWiredWithTheFeatureOffToo(): void
+    {
+        // 2.19 (audit ZWC-3): the table stays in the schema with templates.enabled off, so the erasure and the export
+        // keep covering it while it exists (the store checks that it is there).
+        foreach ([false, true] as $enabled) {
+            $container = $this->load(['templates' => ['enabled' => $enabled]]);
+            self::assertSame(!$enabled, $container->getDefinition(DoctrineWikiTemplateStore::class)->getArgument('$onlyIfTableExists'));
+            self::assertTrue($container->hasDefinition(WikiTemplateErasureListener::class));
+            self::assertSame($enabled, $container->hasDefinition(WikiTemplates::class));
+        }
     }
 
     public function testMultiSelectNeedsTheContextMenu(): void

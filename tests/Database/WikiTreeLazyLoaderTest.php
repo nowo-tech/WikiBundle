@@ -139,7 +139,8 @@ final class WikiTreeLazyLoaderTest extends TestCase
         $this->setUp();
 
         self::assertSame($counts['S'], $counts['L']);
-        self::assertSame(['home' => 2, 'page' => 2, 'children' => 2], $counts['S'], 'the skeleton and one hydration chunk');
+        // tree/children reads the parent and its ancestors before the children (audit ZWC-2): one more statement.
+        self::assertSame(['home' => 2, 'page' => 2, 'children' => 3], $counts['S'], 'the skeleton and one hydration chunk (two for children)');
     }
 
     public function testTheFoldStateOpensBranchesAndUnknownIdsAreIgnored(): void
@@ -249,7 +250,7 @@ final class WikiTreeLazyLoaderTest extends TestCase
         self::assertSame([], $branch->parents);
         self::assertFalse($branch->more);
         self::assertSame(3, $branch->level);
-        self::assertSame(2, $this->selects());
+        self::assertSame(3, $this->selects(), 'the skeleton, the parent with its ancestors, the children');
 
         $root = $this->read(fn (WikiTreeLazyLoader $loader): ?WikiLazyBranch => $loader->children($this->user(), $this->space(), $this->pages['r1']->getId()));
         self::assertSame(['c1a', 'c1b'], array_map(static fn (WikiPage $p): string => $p->getTitle(), (array) $root?->children));
@@ -283,6 +284,43 @@ final class WikiTreeLazyLoaderTest extends TestCase
         }
         $this->hidden = ['r1'];
         self::assertNull($this->read(fn (WikiTreeLazyLoader $loader): ?WikiLazyBranch => $loader->children($this->user(), $this->space(), $this->pages['c1b']->getId())), 'a hidden ancestor');
+        // Audit ZWC-2: a refused parent reads the skeleton and the parent with its ancestors only, never its children.
+        self::assertSame(2, $this->selects());
+        self::assertNull($this->read(fn (WikiTreeLazyLoader $loader): ?WikiLazyBranch => $loader->children($this->user(), $this->space(), $this->pages['r1']->getId())), 'a hidden parent');
+        self::assertSame(2, $this->selects());
+        self::assertFalse($this->em->getUnitOfWork()->tryGetById($this->pages['c1a']->getId(), WikiPage::class), 'no child was read');
+    }
+
+    public function testHiddenRootsDoNotTakePlacesOfTheCap(): void
+    {
+        // Audit ZWC-1: 650 roots, the first 100 hidden; the cap (500) holds 500 readable roots and the notice shows for
+        // the 50 readable roots left out; with 600 roots (500 readable) nothing is left out and no notice shows.
+        for ($i = 1; $i <= 650; ++$i) {
+            $this->add(sprintf('r%03d', $i), null, $i);
+            if ($i <= 100) {
+                $this->hidden[] = sprintf('r%03d', $i);
+            }
+        }
+        $this->em->flush();
+
+        $tree   = $this->read(fn (WikiTreeLazyLoader $loader): WikiLazyTree => $loader->skeleton($this->user(), $this->space(), []));
+        $titles = array_keys($this->titles($tree->tree));
+        self::assertCount(500, $titles);
+        self::assertSame(['r101', 'r600'], [$titles[0], $titles[499]]);
+        self::assertTrue($tree->truncated, 'readable roots were left out');
+
+        $this->em->getConnection()->executeStatement("UPDATE wiki_pages SET archived_at = CURRENT_TIMESTAMP WHERE title > 'r600'");
+        $tree = $this->read(fn (WikiTreeLazyLoader $loader): WikiLazyTree => $loader->skeleton($this->user(), $this->space(), []));
+        self::assertCount(500, $this->titles($tree->tree));
+        self::assertFalse($tree->truncated, 'every readable root is there');
+
+        // Past the over-read (the cap + lazy_probe_max candidates), rows are not known: no notice, one debug line.
+        $logger = new RecordingLogger();
+        $tree   = $this->read(fn (): WikiLazyTree => $this->loader(maxTreePages: 10, probeMax: 50, logger: $logger)->skeleton($this->user(), $this->space(), []));
+        self::assertSame([], $this->titles($tree->tree), 'the 60 candidates are hidden');
+        self::assertFalse($tree->truncated);
+        self::assertCount(1, $logger->records);
+        self::assertSame(['bundle' => 'nowo_wiki', 'space_id' => $this->space->getId(), 'max_tree_pages' => 10], $logger->records[0]['context']);
     }
 
     public function testTheChildrenCapEndsWithTheMoreRow(): void
@@ -297,7 +335,7 @@ final class WikiTreeLazyLoaderTest extends TestCase
         self::assertTrue($branch?->more);
         self::assertCount(WikiTreeLazyLoader::MAX_CHILDREN - 1, (array) $branch?->children);
         self::assertSame('k499', $branch?->children[498]->getTitle());
-        self::assertLessThanOrEqual(3, $this->selects(), 'the skeleton and two hydration chunks');
+        self::assertLessThanOrEqual(4, $this->selects(), 'the skeleton, the parent, two hydration chunks');
 
         $small = $this->read(fn (): ?WikiLazyBranch => $this->loader(maxTreePages: 10)->children($this->user(), $this->space(), $big->getId()));
         self::assertTrue($small?->more);

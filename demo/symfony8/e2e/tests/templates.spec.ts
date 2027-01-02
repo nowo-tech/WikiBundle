@@ -32,6 +32,9 @@ test.describe('Page templates', () => {
   test('"Save as template" copies a page into the space templates', async ({ page }) => {
     await page.goto(`${space}/pages/deploy`);
     await (await headerAction(page, page.getByTestId('wiki-save-as-template'))).click();
+    const dialog = page.locator('dialog[open]');
+    await expect(dialog).toContainText('Everyone who may use the templates of this space');
+    await dialog.getByRole('button', { name: 'Save as template' }).click();
     await expect(page).toHaveURL(/\/templates\/[0-9a-f-]{36}\/edit$/);
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Deploy');
   });

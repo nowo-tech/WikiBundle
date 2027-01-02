@@ -11,6 +11,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Query\QueryBuilder;
 use Doctrine\DBAL\Types\Types;
 use Nowo\TransactionContract\TransientStorageFailure;
+use Nowo\WikiBundle\Entity\WikiPage;
 use Nowo\WikiBundle\Entity\WikiPageTemplate;
 use Nowo\WikiBundle\Transaction\WikiTransactionRunner;
 use Nowo\WikiBundle\ValueObject\Uuid;
@@ -54,7 +55,12 @@ final readonly class DoctrineWikiTemplateStore
     /** The columns every read returns. */
     private const COLUMNS = ['id', 'space_id', 'slot', 'purpose', 'title', 'icon', 'body_markdown', 'created_by', 'created_at', 'updated_at', 'version'];
 
-    public function __construct(private WikiTransactionRunner $runner)
+    /**
+     * @param bool $onlyIfTableExists audit ZWC-3: true with `templates.enabled: false`: the erasure and the export
+     *                                still cover the table while it exists (it stays in the schema), and do nothing
+     *                                without it
+     */
+    public function __construct(private WikiTransactionRunner $runner, private bool $onlyIfTableExists = false)
     {
     }
 
@@ -241,6 +247,9 @@ final readonly class DoctrineWikiTemplateStore
      */
     public function createdBy(string $userId): array
     {
+        if (!$this->tableIsThere()) {
+            return [];
+        }
         $out = [];
         foreach ($this->createdRows($userId) as $row) {
             $out[] = ['id' => $row['id'], 'space_id' => $row['space_id'], 'title' => $row['title']];
@@ -256,6 +265,9 @@ final readonly class DoctrineWikiTemplateStore
      */
     public function forgetCreator(string $userId): int
     {
+        if (!$this->tableIsThere()) {
+            return 0;
+        }
         $ids = [];
         foreach ($this->createdRows($userId) as $row) {
             $ids[] = $row['id'];
@@ -278,6 +290,48 @@ final readonly class DoctrineWikiTemplateStore
     }
 
     /** The table's name (`<prefix>_page_templates`). */
+    /**
+     * Audit ZWC-7: the slugs of the space's pages that are `$base` or start with `$base-`, in one read (archived pages
+     * included: their slugs are taken too). Matched exactly in PHP (a folding collation never answers for another slug).
+     *
+     * @return array<string, true>
+     */
+    public function takenSlugs(string $spaceId, string $base): array
+    {
+        $manager  = $this->runner->manager();
+        $metadata = $manager->getClassMetadata(WikiPage::class);
+        $slug     = $metadata->getColumnName('slug');
+        $space    = $metadata->getSingleAssociationJoinColumnName('space');
+        /** @var list<array{slug: mixed, space_id: mixed}> $rows */
+        $rows = $this->connection()->createQueryBuilder()
+            ->select('p.' . $slug . ' AS slug', 'p.' . $space . ' AS space_id')
+            ->from($metadata->getTableName(), 'p')
+            ->where('p.' . $space . ' = :space')
+            ->andWhere('p.' . $slug . ' = :base OR p.' . $slug . ' LIKE :prefix')
+            ->setParameter('space', $spaceId)
+            ->setParameter('base', $base)
+            ->setParameter('prefix', $base . '-%')
+            ->executeQuery()
+            ->fetchAllAssociative();
+        $taken = [];
+        foreach ($rows as $row) {
+            if ((string) $row['space_id'] === $spaceId && is_string($row['slug'])) {
+                $taken[$row['slug']] = true;
+            }
+        }
+
+        return $taken;
+    }
+
+    /**
+     * Whether the table is there to read: always with `templates.enabled`; with the feature off, whether it exists (a
+     * database that cannot be asked fails the erasure loudly rather than skip rows).
+     */
+    public function tableIsThere(): bool
+    {
+        return !$this->onlyIfTableExists || $this->connection()->createSchemaManager()->tablesExist([$this->table()]);
+    }
+
     public function table(): string
     {
         return $this->runner->manager()->getClassMetadata(WikiPageTemplate::class)->getTableName();

@@ -22,8 +22,6 @@ use function strlen;
 use function substr;
 use function trim;
 
-use const PREG_OFFSET_CAPTURE;
-
 /**
  * 2.19 (WK-TEMPLATES): fills the `{{placeholders}}` of a template, once. One pass of {@see self::PLACEHOLDER} over the
  * title and over the open parts of the body: a value is never scanned again (no recursion, no Twig, no `eval`, no
@@ -150,19 +148,23 @@ final readonly class WikiTemplateRenderer
 
                     continue;
                 }
-                $matches = [];
-                if (preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE) < 1) {
+                $found = WikiMarkdownCodeRegions::find($pattern, $text);
+                if ($found === null) {
+                    // Audit ZWC I-2: PCRE failed; fail closed, the whole body stays as written (nothing is filled).
+                    return [[true, $markdown]];
+                }
+                if ($found === []) {
                     $next[] = [false, $text];
 
                     continue;
                 }
                 $offset = 0;
-                foreach ($matches[0] as [$found, $start]) {
+                foreach ($found as [$match, $start]) {
                     if ($start > $offset) {
                         $next[] = [false, substr($text, $offset, $start - $offset)];
                     }
-                    $next[] = [true, $found];
-                    $offset = $start + strlen($found);
+                    $next[] = [true, $match];
+                    $offset = $start + strlen($match);
                 }
                 if ($offset < strlen($text)) {
                     $next[] = [false, substr($text, $offset)];

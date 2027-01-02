@@ -20,7 +20,6 @@ use function preg_match;
 use function preg_replace;
 use function sort;
 use function sprintf;
-use function str_starts_with;
 
 /**
  * Guards against untranslated strings: in every non-en catalogue (all domains) a key must exist, and a value identical to
@@ -31,14 +30,6 @@ use function str_starts_with;
 final class TranslationCatalogueTest extends TestCase
 {
     private const DIR = __DIR__ . '/../../../src/Resources/translations';
-
-    /**
-     * 2.19 (WK-TEMPLATES, WK-LAZY-TREE; design §11): the new texts ship in English in every locale until a reviewer
-     * translates them. A key prefix here is English everywhere by decision, not by oversight; remove it with the review.
-     *
-     * @var list<string>
-     */
-    private const PENDING_REVIEW_PREFIXES = ['wiki.template.', 'wiki.tree.more_pages', 'wiki_page_form.template.'];
 
     /**
      * Keys that are correctly identical to English in a locale (brands, product and technical names, codes, loanwords
@@ -184,17 +175,6 @@ final class TranslationCatalogueTest extends TestCase
         ],
     ];
 
-    private static function pendingReview(string $key): bool
-    {
-        foreach (self::PENDING_REVIEW_PREFIXES as $prefix) {
-            if (str_starts_with($key, $prefix)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /** @return iterable<string, array{string, string}> */
     public static function catalogues(): iterable
     {
@@ -225,7 +205,7 @@ final class TranslationCatalogueTest extends TestCase
         $gaps    = [];
 
         foreach ($english as $key => $value) {
-            if (!isset($target[$key]) || $target[$key] !== $value || in_array($key, $allowed, true) || self::pendingReview($key)) {
+            if (!isset($target[$key]) || $target[$key] !== $value || in_array($key, $allowed, true)) {
                 continue;
             }
 

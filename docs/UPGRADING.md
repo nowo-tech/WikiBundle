@@ -215,8 +215,11 @@ a host that does not override the kit's tree partial.
 - **The root key `templates` is new.** 1.x had a removed `templates` node (the page template paths): it now answers the
   removed-key error as `templates.layout`, `templates.index`, … A config that still has one of those old keys under
   `templates` fails with the same message as before.
-- **Schema:** a new table `<prefix>_page_templates`. With `templates.enabled: false` it stays out of the generated
-  schema (a later `doctrine:migrations:diff` after turning the feature off contains `DROP TABLE wiki_page_templates`).
+- **Schema:** a new table `<prefix>_page_templates`. With `templates.enabled: false` it is not created; once it exists
+  it stays in the generated schema with the feature off (as the import mappings), so a later
+  `doctrine:migrations:diff` never drops the templates. While it exists, the space purge still deletes a space's
+  templates and `wiki:comments:erase-user` still exports and unlinks the person's. Drop it by hand
+  (`DROP TABLE wiki_page_templates`) once you will never use templates again.
 - **Routes:** `routes.space_templates`, `routes.space_template_edit`, `routes.space_template_delete` and
   `routes.page_save_as_template` (manage area, space managers only). The new page form gains a "Template" field when the
   space has templates the person may use.
@@ -266,6 +269,22 @@ CREATE INDEX IDX_8A096FCB23575340 ON wiki_page_templates (space_id);
 - **New options** `tree.lazy` (default `false`), `tree.lazy_max_pages`, `tree.lazy_probe_max`,
   `tree.children_rate_limiter`, and the route `routes.space_tree_children` (registered only with `tree.lazy`; see
   [CONFIGURATION › Lazy page tree](CONFIGURATION.md#lazy-page-tree-219)). No schema change.
+- **`tree.children_rate_limiter` is required with `tree.lazy`:** the container build fails without it (as
+  `tree.bulk_rate_limiter` with `tree.multi_select`). Define a limiter and name it, for example:
+
+  ```yaml
+  framework:
+      rate_limiter:
+          wiki_tree_children: { policy: sliding_window, limit: 120, interval: '1 minute' }
+  nowo_wiki:
+      tree:
+          lazy: true
+          children_rate_limiter: limiter.wiki_tree_children
+  ```
+- **Readable rows fill the cap:** the sidebar keeps at most `pagination.max_tree_pages` readable rows; rows the
+  person may not read do not use it up (up to `tree.lazy_probe_max` rows are read past it), and the "more pages"
+  notice shows when a readable row is left out. `tree/children` checks the parent and its ancestors before it reads
+  the children.
 - **`web_ui.children`:** with `tree.lazy` on, the page view lists its children even when `web_ui.children` is `never`
   (a browser without JavaScript reaches the folded pages through them). Keep it in mind if a host template hides that
   list.

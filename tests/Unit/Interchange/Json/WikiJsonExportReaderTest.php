@@ -7,6 +7,7 @@ namespace Nowo\WikiBundle\Tests\Unit\Interchange\Json;
 use Nowo\WikiBundle\Interchange\Json\WikiJsonExportReader;
 use Nowo\WikiBundle\Interchange\WikiArchiveHelper;
 use Nowo\WikiBundle\Interchange\WikiInterchangeException;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -137,7 +138,11 @@ final class WikiJsonExportReaderTest extends TestCase
         (new WikiJsonExportReader(new WikiArchiveHelper(maxJsonBytes: 1024)))->read($this->dir);
     }
 
-    /** Audit ZKU-L-1: dense JSON (small objects decode at over 50 bytes per byte) is refused before it is decoded. */
+    /**
+     * Audit ZKU-L-1: dense JSON (small objects decode at over 50 bytes per byte) is refused before it is decoded. In its
+     * own process: a long run (coverage) holds freed chunks, so the real heap can sit far above memory_get_usage().
+     */
+    #[RunInSeparateProcess]
     public function testDenseJsonThatWouldNotFitInMemoryIsRefusedCleanly(): void
     {
         file_put_contents($this->dir . '/metadata.json', '{}');

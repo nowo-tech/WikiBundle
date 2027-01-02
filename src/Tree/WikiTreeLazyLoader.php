@@ -102,12 +102,15 @@ final readonly class WikiTreeLazyLoader
             $open[$id] = true;
         }
 
-        $rendered = $this->renderedRows($roots, $children, $open, $path, $current?->getId());
-        $probe    = [];
-        $cut      = false;
-        foreach ($rendered as $id => $unused) {
+        // The candidates: the rows to render in priority order, read past the cap by at most `lazy_probe_max` rows, so
+        // unreadable rows do not use up the cap (audit ZWC-1); only readable rows are kept, at most `max_tree_pages`.
+        $cap        = max(1, $this->maxTreePages);
+        $candidates = $this->renderedRows($roots, $children, $open, $path, $current?->getId(), $cap + $this->probeMax);
+        $probe      = [];
+        $cut        = false;
+        foreach ($candidates as $id => $unused) {
             foreach ($children[$id] ?? [] as $child) {
-                if (isset($rendered[$child]) || isset($probe[$child])) {
+                if (isset($candidates[$child]) || isset($probe[$child])) {
                     continue;
                 }
                 if (count($probe) >= $this->probeMax) {
@@ -119,7 +122,7 @@ final readonly class WikiTreeLazyLoader
             }
         }
         $windowIds = $window && $current instanceof WikiPage && array_key_exists($current->getId(), $parentOf) ? $this->window($roots, $children, $current->getId()) : [];
-        $want      = $rendered + $probe;
+        $want      = $candidates + $probe;
         foreach ($windowIds as $id) {
             $want[$id] = true;
             foreach (self::ancestors($id, $parentOf) as $ancestor) {
@@ -132,10 +135,15 @@ final readonly class WikiTreeLazyLoader
             return isset($pages[$id]) && WikiPageVisibility::isReadable($this->checker, $user, $space, $pages[$id], $decisions);
         };
 
+        [$rendered, $rowsCut, $arrows] = $this->selectReadable($candidates, $parentOf, $readable, $cap);
+        if (!$rowsCut && count($candidates) >= $cap + $this->probeMax) {
+            // The over-read ended before the cap of readable rows was reached: what lies past it is not known (no notice).
+            $this->logger->debug('Wiki: the lazy tree candidates were cut before the cap of readable rows.', ['bundle' => 'nowo_wiki', 'space_id' => $space->getId(), 'max_tree_pages' => $cap]);
+        }
+
         // The disclosures of rendered rows: a readable probe child (the first one found ends the search for that row).
-        $arrows = [];
         foreach ($probe as $child => $parent) {
-            if (!isset($arrows[$parent]) && $readable($parent) && $readable($child)) {
+            if (!isset($arrows[$parent]) && isset($rendered[$parent]) && $readable($parent) && $readable($child)) {
                 $arrows[$parent] = true;
             }
         }
@@ -167,8 +175,8 @@ final readonly class WikiTreeLazyLoader
             [$prev, $next] = $this->neighbours($windowIds, $current->getId(), $pages, $readable);
         }
 
-        // The notice counts readable pages only for the cap of the rendered rows: a cut of hidden rows shows nothing.
-        $truncated = $skeleton['truncated'] || $this->renderedCut($rendered, $children, $open, $readable);
+        // The notice counts readable pages only: a readable row the cap left out shows it, a cut of hidden rows does not.
+        $truncated = $skeleton['truncated'] || $rowsCut;
 
         return new WikiLazyTree($tree, $arrows, $truncated, $prev, $next);
     }
@@ -185,8 +193,19 @@ final readonly class WikiTreeLazyLoader
         if (!array_key_exists($parentId, $parentOf) || self::inCycle($parentId, $parentOf)) {
             return null;
         }
+        // The parent and its ancestors first: a refusal reads nothing more (audit ZWC-2).
+        $ancestors = self::ancestors($parentId, $parentOf);
+        $pages     = $this->hydrate([$parentId, ...$ancestors], $parentOf);
+        $decisions = [];
+        $readable  = function (string $id) use (&$pages, $user, $space, &$decisions): bool {
+            return isset($pages[$id]) && WikiPageVisibility::isReadable($this->checker, $user, $space, $pages[$id], $decisions);
+        };
+        if (!$readable($parentId)) {
+            return null;
+        }
+        // The children, read past the cap by at most `lazy_probe_max` rows so hidden children do not use it up.
         $cap        = max(1, min(self::MAX_CHILDREN, $this->maxTreePages));
-        $candidates = array_slice($skeleton['children'][$parentId] ?? [], 0, $cap);
+        $candidates = array_slice($skeleton['children'][$parentId] ?? [], 0, $cap + $this->probeMax);
         $probe      = [];
         $cut        = false;
         foreach ($candidates as $child) {
@@ -199,31 +218,23 @@ final readonly class WikiTreeLazyLoader
                 $probe[$grandchild] = $child;
             }
         }
-        $want      = [$parentId => true];
-        $ancestors = self::ancestors($parentId, $parentOf);
-        foreach ($ancestors as $ancestor) {
-            $want[$ancestor] = true;
-        }
+        $want = [];
         foreach ($candidates as $child) {
             $want[$child] = true;
         }
-        $pages     = $this->hydrate(array_keys($want + $probe), $parentOf);
-        $decisions = [];
-        $readable  = function (string $id) use ($pages, $user, $space, &$decisions): bool {
-            return isset($pages[$id]) && WikiPageVisibility::isReadable($this->checker, $user, $space, $pages[$id], $decisions);
-        };
-        if (!$readable($parentId)) {
-            return null;
-        }
+        $pages += $this->hydrate(array_keys(array_diff_key($want + $probe, $pages)), $parentOf, $pages);
         $rows = [];
         foreach ($candidates as $child) {
             if ($readable($child)) {
                 $rows[] = $pages[$child];
+                if (count($rows) >= $cap) {
+                    break;
+                }
             }
         }
         $arrows = [];
         foreach ($probe as $grandchild => $child) {
-            if (!isset($arrows[$child]) && $readable($child) && $readable($grandchild)) {
+            if (!isset($arrows[$child]) && isset($pages[$child]) && $readable($child) && $readable($grandchild)) {
                 $arrows[$child] = true;
             }
         }
@@ -286,7 +297,7 @@ final readonly class WikiTreeLazyLoader
 
     /**
      * The rows to render: the current path, then its siblings (the roots included), then the other open branches in
-     * tree order, at most `max_tree_pages`; a row is taken only when its parent is.
+     * tree order, at most `$cap`; a row is taken only when its parent is.
      *
      * @param list<string> $roots
      * @param array<string, list<string>> $children
@@ -295,9 +306,8 @@ final readonly class WikiTreeLazyLoader
      *
      * @return array<string, true>
      */
-    private function renderedRows(array $roots, array $children, array $open, array $path, ?string $current): array
+    private function renderedRows(array $roots, array $children, array $open, array $path, ?string $current, int $cap): array
     {
-        $cap   = max(1, $this->maxTreePages);
         $taken = [];
         $take  = static function (string $id) use (&$taken, $cap): bool {
             if (count($taken) >= $cap) {
@@ -340,30 +350,43 @@ final readonly class WikiTreeLazyLoader
     }
 
     /**
-     * Whether an open rendered row has a readable child that the cap left out (the "more pages" notice).
+     * The rows kept from the candidates, in their priority order: a readable row whose parent is kept (or a root), at
+     * most `$cap`. Whether a readable row was left out by the cap (the "more pages" notice; hidden rows never count),
+     * and the kept rows that get a disclosure from it.
      *
-     * @param array<string, true> $rendered
-     * @param array<string, list<string>> $children
-     * @param array<string, true> $open
+     * @param array<string, true> $candidates in priority order, every parent before its children
+     * @param array<string, string|null> $parentOf
      * @param callable(string): bool $readable
+     *
+     * @return array{0: array<string, true>, 1: bool, 2: array<string, true>}
      */
-    private function renderedCut(array $rendered, array $children, array $open, callable $readable): bool
+    private function selectReadable(array $candidates, array $parentOf, callable $readable, int $cap): array
     {
-        if (count($rendered) < max(1, $this->maxTreePages)) {
-            return false;
-        }
-        foreach ($rendered as $id => $unused) {
-            if (!isset($open[$id])) {
+        $kept   = [];
+        $cut    = false;
+        $arrows = [];
+        foreach ($candidates as $id => $unused) {
+            $parent = $parentOf[$id] ?? null;
+            $root   = $parent === null || $parent === $id || !array_key_exists($parent, $parentOf);
+            if (!$root && !isset($kept[$parent])) {
                 continue;
             }
-            foreach ($children[$id] ?? [] as $child) {
-                if (!isset($rendered[$child]) && $readable($id) && $readable($child)) {
-                    return true;
-                }
+            if (!$readable($id)) {
+                continue;
             }
+            if (count($kept) >= $cap) {
+                $cut = true;
+                if (!$root) {
+                    // A kept row whose readable child was left out still unfolds (the branch is cut, not empty).
+                    $arrows[(string) $parent] = true;
+                }
+
+                continue;
+            }
+            $kept[$id] = true;
         }
 
-        return false;
+        return [$kept, $cut, $arrows];
     }
 
     /**
@@ -438,10 +461,11 @@ final readonly class WikiTreeLazyLoader
      *
      * @param list<string> $ids
      * @param array<string, string|null> $parentOf
+     * @param array<string, WikiPage> $known pages already read in this call (their rows are not read again)
      *
      * @return array<string, WikiPage> by id
      */
-    private function hydrate(array $ids, array $parentOf): array
+    private function hydrate(array $ids, array $parentOf, array $known = []): array
     {
         $pages = [];
         $want  = $ids;
@@ -463,7 +487,7 @@ final readonly class WikiTreeLazyLoader
             $missing = [];
             foreach ($want as $id) {
                 $parent = isset($pages[$id]) ? ($parentOf[$id] ?? $pages[$id]->getParent()?->getId()) : null;
-                if ($parent !== null && !isset($pages[$parent])) {
+                if ($parent !== null && !isset($pages[$parent]) && !isset($known[$parent])) {
                     $missing[$parent] = true;
                 }
             }

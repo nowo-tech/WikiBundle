@@ -17,6 +17,8 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 use function implode;
+use function ini_get;
+use function ini_set;
 use function str_repeat;
 
 /**
@@ -96,6 +98,25 @@ final class WikiTemplateRendererTest extends TestCase
         self::assertSame([[false, 'a '], [true, '`b`'], [false, " c\n"], [true, "```\nopen fence {{x}}"]], WikiTemplateRenderer::segments($body));
         self::assertSame([[false, '']], WikiTemplateRenderer::segments(''));
         self::assertSame([[true, '`x`']], WikiTemplateRenderer::segments('`x`'));
+    }
+
+    public function testAPcreFailureFailsClosed(): void
+    {
+        // Audit ZWC I-2: a PCRE limit hit while splitting the body leaves the whole body as written (nothing filled).
+        $body      = "{{date}} text\n```\n" . str_repeat("line {{date}}\n", 200) . "```\n{{author}}";
+        $renderer  = new WikiTemplateRenderer();
+        $context   = $this->context();
+        $backtrack = ini_get('pcre.backtrack_limit');
+        $jit       = ini_get('pcre.jit');
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '1');
+        try {
+            self::assertSame([[true, $body]], WikiTemplateRenderer::segments($body));
+            self::assertSame($body, $renderer->render('T', $body, null, $context)['body']);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $backtrack);
+            ini_set('pcre.jit', (string) $jit);
+        }
     }
 
     public function testValuesAreEscapedOneLineAndCut(): void

@@ -434,6 +434,8 @@ wiki:
     edit_title: "Edit “%title%”"
     save: "Save template"
     save_as: "Save as template"
+    save_as_confirm_title: "Save this page as a template?"
+    save_as_confirm_message: "The current content of “%title%” becomes a template of this space. Everyone who may use the templates of this space will see that content, even without access to this page."
     delete: "Delete"
     delete_confirm_title: "Delete this template?"
     delete_confirm_message: "“%title%” will be deleted. Pages created from it are not changed."
